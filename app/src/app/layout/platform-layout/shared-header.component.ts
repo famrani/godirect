@@ -8,7 +8,7 @@ import {PLATFORM_ADMIN_TEXT} from '../../platform-admin/platform-admin.text';
 import {Component,OnInit} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
-import {Router,RouterModule} from '@angular/router';
+import {NavigationEnd,Router,RouterModule} from '@angular/router';
 import {ServicesService} from 'godigital-lib';
 import {AssetAccessService} from '../../services/asset-access.service';
 import {LanguageService} from '../../services/language.service';
@@ -32,7 +32,7 @@ export class SharedHeaderComponent implements OnInit {
  get managementMenu(): boolean { return this.authenticated && this.access.isManager && this.access.viewMode==='owner'; }
  get assetActionPath(){const s=this.site;return s?boatPath(this.managementMenu?'/admin/reservations':'/reserver',s.assetId,s.assetType):'/';}
  get calendarPath(){const s=this.site;return s?boatPath('/admin/calendar',s.assetId,s.assetType):'/';}
- get bookingPath(){const s=this.site;return s?boatPath(this.access.viewMode==='owner'&&this.access.isManager?'/admin/reservations':'/my-bookings',s.assetId,s.assetType):this.access.viewMode==='owner'&&this.access.isManager?(this.access.isOwner?'/owner/activity/reservations':'/concierge/activity/reservations'):'/account/bookings';}
+ get bookingPath(){const s=this.site;if(!this.managementMenu)return '/account/bookings';if(this.access.isOwner)return '/owner/activity/reservations';return s?boatPath('/admin/reservations',s.assetId,s.assetType):'/concierge/activity/reservations';}
  messageLabel(){return messagingText(this.language.currentLanguage,0);}
   get adminLabel(){return this.text.tFromContent(this.content,'ui.platformAdmin.title',this.language.currentLanguage,this.language.currentLanguage==='fr'?'Administration GoDirect':'GoDirect administration');}
   adminNav(key:string){const lang=this.language.currentLanguage;return this.text.tFromContent(this.content,'ui.platformAdmin.'+key,lang,PLATFORM_ADMIN_TEXT[lang]?.[key]||PLATFORM_ADMIN_TEXT.en[key]||key);}
@@ -40,7 +40,28 @@ export class SharedHeaderComponent implements OnInit {
   readonly year=new Date().getFullYear();
   content:any;leaving=false;error='';
   constructor(public access:AssetAccessService,public language:LanguageService,private text:SiteContentService,private router:Router,private main:ServicesService){}
-  async ngOnInit(){try{this.content=await this.text.getContent();}catch{}}
+  private pages:string[]=[];
+  private pageIndex=-1;
+  private replaying=false;
+  get canGoBack(){return !this.replaying&&this.pageIndex>0;}
+  get canGoForward(){return !this.replaying&&this.pageIndex+1<this.pages.length;}
+  async moveHistory(offset:number){
+   const index=this.pageIndex+offset;
+   if(this.replaying||index<0||index>=this.pages.length)return;
+   this.replaying=true;
+   try{if(await this.router.navigateByUrl(this.pages[index],{replaceUrl:true})){this.pageIndex=index;this.pages[index]=this.router.url;}}
+   finally{this.replaying=false;}
+  }
+  async ngOnInit(){
+   this.pages=[this.router.url];this.pageIndex=0;
+   this.router.events.subscribe(event=>{
+    if(!(event instanceof NavigationEnd)||this.replaying||this.pages[this.pageIndex]===event.urlAfterRedirects)return;
+    this.pages=this.pages.slice(0,this.pageIndex+1);
+    this.pages.push(event.urlAfterRedirects);
+    if(this.pages.length>50)this.pages.shift();
+    this.pageIndex=this.pages.length-1;
+   });
+   try{this.content=await this.text.getContent();}catch{}}
   accountText(key:string){return accountHeaderText(this.language.currentLanguage,key);}
   get authenticated(){return this.access.isAuthenticated;}
   setLanguage(value:string){if(this.language.isSupportedLanguage(value))this.language.setLanguage(value);}

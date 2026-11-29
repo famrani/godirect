@@ -96,6 +96,7 @@
           </div>
           <h3>{{wx('deposit')}}</h3><p class="muted">{{wx('depositHint')}}</p>
           <div class="fields"><label>{{lx('depositType')}}<select name="depositType" [(ngModel)]="form.depositType"><option value="percentage">{{lx('percent')}}</option><option value="fixed">{{lx('fixed')}}</option></select></label><label>{{form.depositType==='percentage'?wx('depositPercent'):wx('depositFixed')}}<input name="deposit" type="number" min="0" [max]="form.depositType==='percentage'?100:1000000" step="0.01" [(ngModel)]="form.depositPercent"></label></div>
+          <label><input type="checkbox" name="acceptCash" [(ngModel)]="form.properties.acceptCash"> {{'Autoriser les paiements en espèces à la remise du bien' | siteText}}</label>
           <label>{{'ui.labels.t83e815fcfbdc' | siteText:'Montant maximal de caution (EUR)'}}<input name="security" type="number" min="0" max="1000000" step="0.01" [(ngModel)]="form.securityDeposit"><small>{{wx('warrantyHint')}}</small></label>
           <aside class="subscription-note"><strong>{{wx('subscription')}}</strong><p>{{prices[form.assetType]/100 | number:'1.2-2'}} {{language.currentLanguage==='fr'?'€ TTC/an':'€ incl. tax/year'}} · {{wx('commission')}}</p><p>{{wx('publicationHint')}}</p></aside>
           <ng-container *ngIf="editing"><ng-container *ngTemplateOutlet="impactWarning"></ng-container></ng-container>
@@ -127,14 +128,18 @@
   <nav class="list-toolbar"><button class="quiet" type="button" (click)="refresh()" [disabled]="busy">{{'ui.labels.t9d3b2a7d8b0d' | siteText:'Actualiser'}}</button></nav>
   <p *ngIf="!busy && !error && !visibleRows.length">{{'ui.labels.t8a71f9afe03f' | siteText:'Vous n’avez pas encore d’annonce.'}}</p>
   <article *ngFor="let a of visibleRows">
-    <img class="gd-cover" *ngIf="cover(a) as photo" [src]="photo" alt="" loading="lazy" (error)="$any($event.target).hidden=true"><button *ngIf="!adminScope" type="button" (click)="openManaged(a)">Ouvrir mon site</button><header><div><h2>{{a.name}}</h2><p>{{label(a.assetType) | siteText}} · {{a.public?('ui.labels.t2810e213c9b3' | siteText:'En ligne'):('ui.labels.t2b3e7dcedd58' | siteText:'Hors ligne')}}</p><p *ngIf="carOffer(a) as offer">{{offer}}</p><p *ngIf="a.moderation">{{moderationLabel(a)}}<span *ngIf="a.moderation.reason"> — {{a.moderation.reason}}</span></p></div></header>
+    <div class="listing-card-top"><img class="gd-cover" *ngIf="cover(a) as photo" [src]="photo" alt="" loading="lazy" (error)="$any($event.target).hidden=true"><button *ngIf="!adminScope && !onDedicatedSite" type="button" (click)="openManaged(a)">Ouvrir mon site</button><header><div><h2>{{a.name}}</h2>
+    <div class="listing-rating-links" *ngIf="!adminScope">
+      <a *ngIf="a.ratings?.goDirect as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · GoDirect · {{score.count}} {{language.currentLanguage==='fr'?'avis':'reviews'}}</a>
+      <a *ngIf="a.ratings?.clickAndBoat as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · Click&amp;Boat · {{score.count}} {{language.currentLanguage==='fr'?'résumés':'summaries'}}</a>
+    </div><p>{{label(a.assetType) | siteText}} · {{a.public?('ui.labels.t2810e213c9b3' | siteText:'En ligne'):('ui.labels.t2b3e7dcedd58' | siteText:'Hors ligne')}}</p><p *ngIf="carOffer(a) as offer">{{offer}}</p><p *ngIf="a.moderation">{{moderationLabel(a)}}<span *ngIf="a.moderation.reason"> — {{a.moderation.reason}}</span></p></div></header></div>
     <nav class="listing-checks" aria-label="État du bien">
     <button type="button" (click)="openSubscription(a)" [class.ready]="a.billing?.active" [attr.aria-expanded]="subscriptionAsset?.id===a.id">{{a.billing?.active?'✓':'○'}} Abonnement</button>
     <a [routerLink]="['/owner/listings',a.assetType,a.id,'documents']" [class.ready]="['exempted','validated'].includes(a.documents?.status)">{{['exempted','validated'].includes(a.documents?.status)?'✓':'○'}} Justificatifs</a>
     <span *ngIf="a.moderation?.status==='approved';else needsReview" class="ready">✓ Modération</span>
     <ng-template #needsReview><a *ngIf="!a.deletedAt;else archived" routerLink="/messages" [queryParams]="{kind:'subscription',audience:'management',type:a.assetType,assetId:a.id,open:'moderation'}" title="Contacter l’administration pour ce bien">○ Modération ↗</a><ng-template #archived><span>○ Modération</span></ng-template></ng-template>
     </nav>
-    <p *ngIf="a.prefix"><a [href]="'/b/'+a.prefix" target="_blank" rel="noopener" (click)="adminScope ? null : openManagedLink($event,a)">{{a.prefix}}.godirect.fr</a></p>
+    <p *ngIf="showSiteLink(a.prefix)"><a [href]="'/b/'+a.prefix" target="_blank" rel="noopener" (click)="adminScope ? null : openManagedLink($event,a)">{{a.prefix}}.godirect.fr</a></p>
     <p *ngIf="a.location?.city">{{a.location.city}} · {{a.location.country}}</p>
     <p *ngIf="a.billing?.paidUntil">{{'ui.labels.t0d63aefb4029' | siteText:'Échéance :'}} {{a.billing.paidUntil*1000 | date:'dd/MM/yyyy'}}</p>
     <p class="reservation-warning" *ngIf="a.reservationSummary?.active>0">{{lx('pending')}} {{a.reservationSummary.pending}} · {{lx('confirmed')}} {{a.reservationSummary.confirmed}}</p>

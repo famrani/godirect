@@ -151,11 +151,12 @@ export class BookingDetailComponent implements OnInit {
     }catch(e:any){this.r21Message=e?.error?.error||e?.message||'Enregistrement impossible';}
     finally{this.r21Busy=false;}
   }
+  r21RefundDeposit=false;
   async r21Cancel(): Promise<void> {
-    if(!this.carBooking||this.r21Busy||!window.confirm(this.uiText.text('Annuler et rembourser intégralement les paiements ? La réservation restera active jusqu’à confirmation des remboursements Stripe.')))return;
+    if(!this.carBooking||this.r21Busy||!window.confirm(this.uiText.text('Confirmer l’annulation ? Le solde et toute caution débitée seront remboursés s’ils ont été encaissés. L’acompte suit votre choix.')))return;
     this.r21Busy=true;this.r21Message='';
     try{
-      this.carBooking=await firstValueFrom(this.http.delete<any>(this.r21Url(),{headers:await this.r21Headers()}));
+      this.carBooking=await firstValueFrom(this.http.delete<any>(this.r21Url(),{headers:await this.r21Headers(),params:{depositPolicy:this.r21RefundDeposit?'refund':'keep'}}));
       this.r21Edit=false;this.r21Message=this.carBooking.status==='cancelled'?'Réservation annulée, remboursements vérifiés.':'Annulation en cours : remboursements à confirmer. Actualisez ou reprenez l’action pour vérifier.';
     }catch(e:any){this.r21Message=e?.error?.error||e?.message||'Annulation impossible';}
     finally{this.r21Busy=false;}

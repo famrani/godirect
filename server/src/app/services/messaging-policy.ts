@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+export const threadKey=(s:any)=>createHash('sha256').update(JSON.stringify([s.kind,s.type,s.assetId,s.bookingId||'',s.audience,s.ownerId,s.customerId,...(s.kind==='asset'?[s.recipientId,...(s.prebooking?[s.prebooking]:[])]:[])])).digest('hex');
 import {customerConcierge} from './messaging-contact.js';
 import {activeDelegation,platformManagement} from './asset-delegation.js';
 export interface MessageScope{kind:'reservation'|'subscription'|'asset';type:string;assetId:string;bookingId?:string;audience:'rental'|'management';customerId?:string;recipientId?:string;}

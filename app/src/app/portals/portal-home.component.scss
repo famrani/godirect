@@ -12,3 +12,51 @@
 
 .store-sign-in{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #c4d1c5;border-radius:8px;color:#173b36;text-decoration:none}
 .store-sign-in:hover{background:#eef5f1}
+
+.store-categories{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+.store-categories button{min-height:44px;padding:6px 12px;border:1px solid #b9cec4;border-radius:8px;background:#eef5f1;color:#174c40;font:inherit;cursor:pointer}
+.store-categories button[aria-pressed=true]{background:#174c40;color:#fff}
+.store-categories button:focus-visible{outline:2px solid #39725c;outline-offset:2px}
+
+.store-home{box-sizing:border-box;max-width:80rem;color:#173b36}
+.store-hero{padding:clamp(22px,4.5vw,58px);border:1px solid #d1dfd4;border-radius:22px;background:linear-gradient(120deg,#e9f2ea,#f7f4e9)}
+.store-kicker,.listing-category{margin:0;color:#426559;font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.store-hero h1{max-width:24ch;margin:10px 0;font-size:clamp(1.85rem,5vw,3.5rem);line-height:1.08;letter-spacing:-.045em;overflow-wrap:anywhere}
+.store-hero .intro{margin:12px 0 0;line-height:1.55;color:#39574d;overflow-wrap:anywhere}
+.store-hero .store-sign-in{margin-top:14px}
+.store-listings{margin-top:clamp(24px,4vw,46px)}
+.store-listings-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin-bottom:14px}
+.store-listings-heading h2{margin:0;font-size:clamp(1.2rem,3.3vw,1.9rem);line-height:1.2}
+.store-count{border-radius:999px;background:#e5eee7;padding:4px 9px;color:#36594c;font-size:.75rem}
+.store-empty{padding:16px;border:1px solid #d6e1db;border-radius:12px}
+.catalog{grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr))}
+.catalog article{overflow:hidden;padding:0;display:flex;flex-direction:column;box-shadow:0 6px 20px #173b360a}
+.catalog .listing-photo{display:block;overflow:hidden;background:#e5eee7}
+.catalog .listing-photo[hidden]{display:none}
+.catalog .listing-photo img{display:block;border-radius:0;aspect-ratio:16/10;max-height:18rem}
+.listing-copy{min-width:0;padding:clamp(14px,2.5vw,26px);display:flex;flex-direction:column;align-items:flex-start;flex:1}
+.listing-copy h3{margin:7px 0;font-size:clamp(1.05rem,2.4vw,1.4rem);line-height:1.25;overflow-wrap:anywhere}
+.listing-location,.listing-headline{margin:0 0 8px;color:#466259;line-height:1.45;overflow-wrap:anywhere}
+.catalog nav{margin-top:auto;padding-top:9px;gap:8px}
+.catalog .listing-action{display:inline-flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:7px 12px;border:1px solid #afc7bb;border-radius:8px;background:#eef5f1;color:#174c40;text-decoration:none;font-size:.875rem;line-height:1.25}
+.catalog .listing-action.primary{border-color:#174c40;background:#174c40;color:white;font-weight:650}
+.catalog a:focus-visible{outline:2px solid #39725c;outline-offset:2px}
+@media(min-width:760px){.catalog.single-listing article:has(.listing-photo:not([hidden])){display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}.catalog.single-listing .listing-photo img{height:100%;min-height:15rem;max-height:22rem}.catalog.single-listing .listing-copy{justify-content:center}.catalog.single-listing nav{margin-top:8px}}
+
+.owner-section-heading{margin:0 0 1rem}
+.owner-section-heading h2{font-size:clamp(1.6rem,4vw,2.55rem);letter-spacing:-.035em;margin:.25rem 0 0}
+.owner-benefits,.owner-faq{margin:clamp(1.5rem,4vw,3rem) 0}
+.owner-tools h2{margin:.35rem 0 .65rem}
+.owner-tools .owner-commission{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:1.25rem;background:#e7efe2}
+.owner-commission p{max-width:64ch}
+.owner-commission>strong{font-size:clamp(2.75rem,8vw,5.5rem);letter-spacing:-.065em;white-space:nowrap}
+.owner-faq details{border-bottom:1px solid #d4e1d8;padding:.9rem .25rem}
+.owner-faq summary{cursor:pointer;font-weight:700;padding:.25rem 0}
+.owner-faq summary:focus-visible{outline:3px solid #966229;outline-offset:4px}
+.owner-faq details p{max-width:72ch;line-height:1.6;margin:.65rem 0 .25rem}
+@media(max-width:480px){.owner-tools .owner-commission{align-items:flex-start}.owner-commission>strong{display:none}}
+.listing-reviews{margin:.5rem 0}
+.listing-reviews summary,#customer-reviews summary{cursor:pointer}
+.listing-reviews summary span{color:#865a14}
+.store-listings .listing-reviews article{padding:.6rem;margin:.4rem 0;border:1px solid #d4e1d8;border-radius:8px}
+.listing-reviews p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.25rem 0}

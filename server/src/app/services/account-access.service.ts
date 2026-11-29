@@ -1,10 +1,12 @@
+import {reservationViewFromLedger} from './reservation-compatibility.js';
+import {updateExisting} from './existing-transaction.js';
 import {domainAssetId} from './asset-domain.js';
 import {matchesSite,customerScopeFilter} from './portal-sites.js';
 import {queueNotification,queueBookingChange,emitNotification} from './email-notifications.js';
 import {documentSummary,assetDocumentStatus} from './asset-documents.js';
 import {LegalAcceptanceService} from './legal-acceptance.service.js';
 import {delegatedAssets,activeDelegation,hasAssetPermission} from './asset-delegation.js';
-import {feedbackRows,publicFeedback} from './workspace-feedback.js';
+import {clickAndBoatReviewDisplay,feedbackRows,publicFeedback} from './workspace-feedback.js';
 import {moderationView,listingRevision} from './listing-moderation.js';
 import {randomUUID} from 'node:crypto';
 import {ASSET_TYPES} from './asset-paths.service.js';
@@ -147,16 +149,61 @@ export class AccountAccessService {
  const u=await this.identity(req),type=String(req.params.type),id=String(req.params.id),bookingId=String(req.params.bookingId),body=req.body||{};
  if(!isAssetType(type)||![id,bookingId].every(v=>/^[-a-zA-Z0-9_]{1,128}$/.test(v))||!Number.isInteger(body.rating)||body.rating<1||body.rating>5||typeof body.comments!=='string'||body.comments.length>2000)throw fail(400,'invalid_review');
  if(!await matchesSite(this.store,String(req.headers.host||''),type,id))throw fail(404,'asset_not_found');
- const read=async(path:string)=>(await this.store.db.ref(path).once('value')).val();
- const [a,b]=await Promise.all([read('assets/'+type+'/'+id),read('bookings/'+type+'/'+id+'/'+bookingId)]);
- const role=body.role;if(!b||!a||b.ownerId===b.customerId||!(role==='owner'&&a.ownerId===u.uid&&b.ownerId===u.uid||role==='client'&&b.customerId===u.uid))throw fail(403,'booking_access_required');
- if(!['confirmed','completed'].includes(b.status)||!(Date.parse(b.endAt)<=Date.now()))throw fail(409,'stay_not_finished');
- const row={bookingId,userId:u.uid,ownerId:b.ownerId,customerId:b.customerId,customerName:String(b.customerName||'').slice(0,150),rating:body.rating,comments:body.comments.trim(),date:new Date().toISOString(),authorRole:role};
- const result=await this.store.db.ref('backendfeedbacks/'+type+'/'+id+'/'+bookingId+'_'+role).transaction(old=>old===null?row:undefined,undefined,false);
- if(!result.committed)throw fail(409,'review_already_exists');
+ const role=body.role;let failure='booking_access_required',status=403;
+ const result=await updateExisting(this.store.db.ref(),(root:any)=>{
+  const a=root.assets?.[type]?.[id],b=root.bookings?.[type]?.[id]?.[bookingId];
+  failure='booking_access_required';status=403;
+  if(!b||!a||a.deletedAt||a.ownerId!==b.ownerId||!(role==='owner'&&b.ownerId===u.uid||role==='client'&&b.customerId===u.uid))return;
+  failure='stay_not_finished_or_unpaid';status=409;
+  const ledger=b.workflow?.version===25?[]:Object.values<any>(root.payments||{}).filter(p=>p?.bookingId===bookingId);
+  if(!reservationViewFromLedger(b,ledger).reviewEligible)return;
+  root.backendfeedbacks??={};root.backendfeedbacks[type]??={};const rows=root.backendfeedbacks[type][id]??={};
+  failure='review_already_exists';
+  const key=bookingId+'_'+role;if(rows[key])return;
+  rows[key]={bookingId,userId:u.uid,ownerId:b.ownerId,customerId:b.customerId,customerName:String(b.customerName||'').slice(0,150),rating:body.rating,comments:body.comments.trim(),date:new Date().toISOString(),authorRole:role};
+  return root;
+ });
+ if(!result.committed)throw fail(status,failure);
  return res.json({ok:true});};
-  myFeedbacks=async(req:Request,res:Response)=>{const u=await this.identity(req);const within=await customerScopeFilter(this.store,String(req.headers.host||''),u.uid,req.query.preview==='owner');return res.json((await this.feedbackData()).filter(within).filter(r=>r.authorRole==='owner'?r.customerId===u.uid:[r.userId,r.guestId,r.customerId].some(id=>id===u.uid)).map(publicFeedback));};
-  assetFeedbacks=async(req:Request,res:Response)=>{const u=await this.identity(req),type=String(req.params.type||''),id=String(req.params.id||'');if(!isAssetType(type)||!/^[a-z0-9][a-z0-9_-]*$/.test(id))throw fail(400,'invalid_asset_scope');const a=(await this.store.db.ref(assetPath(type,id)).once('value')).val();const p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};if(!a||(a.ownerId!==u.uid&&!await hasAssetPermission(this.store,u.uid,type,id,'bookings')))throw fail(403,'owner_required');return res.json((await this.feedbackData()).filter(r=>r.assetType===type&&r.assetId===id&&(r.authorRole!=='owner'||r.userId===u.uid)).map(r=>({...publicFeedback(r),customerName:r.authorRole==='owner'?String(r.customerName||''):''})));};
+  private async namedFeedbacks(rows:any[]){
+    const unique=new Map<string,any>();for(const row of rows)unique.set(row.assetType+'/'+row.assetId,row);
+    const names=new Map<string,string>();
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+      await Promise.race([
+        Promise.allSettled([...unique].map(async ([key,row])=>{
+          if(!/^[a-z0-9][a-z0-9_-]*$/.test(row.assetId))return;
+          const asset=(await this.store.db.ref(assetPath(row.assetType,row.assetId)).once('value')).val();
+          if(typeof asset?.name==='string')names.set(key,asset.name.trim());
+        })),
+        new Promise<void>(resolve=>{timer=setTimeout(resolve,1500);})
+      ]);
+    }finally{clearTimeout(timer);}
+    return rows.map(row=>({...publicFeedback(row),assetName:names.get(row.assetType+'/'+row.assetId)||''}));
+  }
+  myFeedbacks=async(req:Request,res:Response)=>{const u=await this.identity(req);const within=await customerScopeFilter(this.store,String(req.headers.host||''),u.uid,req.query.preview==='owner');return res.json(await this.namedFeedbacks((await this.feedbackData()).filter(within).filter(r=>r.authorRole==='owner'?r.customerId===u.uid:[r.userId,r.guestId,r.customerId].some(id=>id===u.uid))));};
+  assetFeedbacks=async(req:Request,res:Response)=>{
+    const u=await this.identity(req),type=String(req.params.type||''),id=String(req.params.id||'');
+    if(!isAssetType(type)||!/^[a-z0-9][a-z0-9_-]*$/.test(id))throw fail(400,'invalid_asset_scope');
+    const a=(await this.store.db.ref(assetPath(type,id)).once('value')).val();
+    if(!a||(a.ownerId!==u.uid&&!await hasAssetPermission(this.store,u.uid,type,id,'bookings')))throw fail(403,'owner_required');
+    res.setHeader('Cache-Control','private, no-store');
+    const reviews=(await this.feedbackData()).filter(r=>r.assetType===type&&r.assetId===id&&(r.authorRole!=='owner'||r.userId===u.uid)).map(r=>({...publicFeedback(r),assetName:typeof a.name==='string'?a.name.trim():'',customerName:r.authorRole==='owner'?String(r.customerName||''):''}));
+    if(req.query.includeExternal!=='1')return res.json(reviews);
+    let external:ReturnType<typeof clickAndBoatReviewDisplay>=null;
+    if(a.ownerId===u.uid){
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      try{
+        const data=await Promise.race([
+          this.store.db.ref('externalListingReviews/'+type+'/'+id+'/clickandboat').once('value').then(s=>s.val()),
+          new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),1500);})
+        ]);
+        external=clickAndBoatReviewDisplay(data);
+      }catch{/* GoDirect reviews remain available when the external source cannot be read. */}
+      finally{clearTimeout(timer);}
+    }
+    return res.json({reviews,clickAndBoat:external});
+  };
   saveProfile=async(req:Request,res:Response)=>{
     const user=await this.identity(req),input=profileSchema.parse(req.body);
     const ref=this.store.db.ref(`backendusers/${user.uid}`);

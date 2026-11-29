@@ -11,7 +11,17 @@ export class ListingPublicationGuard implements CanActivateChild{
  async canActivateChild(_route:ActivatedRouteSnapshot,state:RouterStateSnapshot):Promise<boolean|UrlTree>{
   const parts=internalAssetUrl(state.url).split(/[?#]/)[0].split('/').filter(Boolean);const [type,id,section]=parts;
   if(!['boat','car','property','parking','pool'].includes(type)||!id)return true;
-  const site=dedicatedAsset();if(site&&(site.assetType!==type||site.assetId!==id))return this.router.parseUrl('/__asset_unavailable');
+  const site=dedicatedAsset(),differentAsset=!!site&&(site.assetType!==type||site.assetId!==id);
+  // Authorize the requested booking scope directly. Header refreshes may change the shared UI scope while this guard runs.
+  if(section==='admin'&&parts[3]==='reservations'){
+   try{
+    const headers=await this.auth.headers();
+    const context=await firstValueFrom(this.http.get<any>('/api/me/context',{headers,params:{type,id}}));
+    if(context?.scope===type+'/'+id&&(context.ownsAsset===true&&(!differentAsset||context.ownsSite===true)||!differentAsset&&parts.length===4&&context.managementPermissions?.bookings===true))return true;
+   }catch{}
+   return this.router.createUrlTree(['/__asset_unavailable'],{queryParams:{reason:'management'}});
+  }
+  if(differentAsset)return this.router.parseUrl('/__asset_unavailable');
   // The public landing page needs no Firebase login, including on a fresh dedicated hostname.
   const landing=!section||section==='home';
   const visibility='/api/listings/'+encodeURIComponent(type)+'/'+encodeURIComponent(id)+'/visibility';
@@ -21,7 +31,7 @@ export class ListingPublicationGuard implements CanActivateChild{
   await this.access.refresh(type,id);
   const manager=this.access.canManageFor(type,id);
   if(section==='admin'&&['site-content','content','pricing-model'].includes(parts[3]||'')&&this.access.canManageFor(type,id,'content')){if(this.access.isPlatformAdmin)return this.router.parseUrl('/platform/admin/assets/'+type+'/'+id+'?action=edit');if(this.access.isOwnerOf(type,id))return this.router.parseUrl('/owner/listings?editType='+type+'&editId='+id);}
-  if(section==='admin'){const tail=parts[3]||'';const delegatedRoute=parts.length===4&&(['site-content','content'].includes(tail)?this.access.canManageFor(type,id,'content'):tail==='reservations'?this.access.canManageFor(type,id,'bookings'):false);const allowed=this.access.isPlatformAdmin?delegatedRoute:this.access.isOwnerOf(type,id)||delegatedRoute;return allowed?true:this.router.createUrlTree(['/__asset_unavailable'],{queryParams:{reason:'management'}});}
+  if(section==='admin'){const tail=parts[3]||'';const delegatedRoute=parts.length===4&&(['site-content','content'].includes(tail)?this.access.canManageFor(type,id,'content'):tail==='reservations'?this.access.canManageFor(type,id,'bookings'):false);const allowed=this.access.isOwnerOf(type,id)||delegatedRoute;return allowed?true:this.router.createUrlTree(['/__asset_unavailable'],{queryParams:{reason:'management'}});}
   // Authorized private preview never changes public listing eligibility.
   if(manager)return true;
   // Existing customer and owner reservations, payments and account pages remain available.

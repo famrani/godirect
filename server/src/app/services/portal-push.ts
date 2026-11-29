@@ -29,11 +29,13 @@ export async function notifyDevices(root:any,uids:string[],type:string,id:string
 
 export async function sendEventPush(store:any,device:any,event:{id:string;title:string;body:string;path:string}){
  const token=String(device.token||'');
- if(!token)return;
+ if(!token)return false;
  try{
   await admin.messaging().send({token,data:{kind:'event',eventId:event.id,title:event.title,body:event.body,path:event.path},webpush:{headers:{TTL:'600'}}});
+  return true;
  }catch(e:any){
   if(e.code!=='messaging/registration-token-not-registered')throw e;
   await store.db.ref(base+'/'+hash(token)).transaction((v:any)=>v?.uid===device.uid&&v?.token===token&&v?.host===device.host?null:undefined);
+  return false;
  }
 }

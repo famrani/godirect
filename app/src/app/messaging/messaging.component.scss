@@ -59,3 +59,21 @@
 .reply-preview{display:flex;align-items:center;gap:4px;margin:8px 0}
 .reply-preview .message-quote{flex:1;margin:0}
 @media(max-width:760px){.message-icon{min-width:44px;min-height:44px}}
+
+@media(max-width:600px){
+ .messaging-shell{padding:8px 10px 20px;font-size:.8125rem}
+ header{margin-bottom:8px}
+ header h1{font-size:1.1875rem}
+ .direct-contact{padding:10px}
+ .direct-contact .contact-title{font-size:.9375rem;line-height:1.25;overflow-wrap:anywhere}
+ .direct-contact label{gap:4px;font-size:.75rem}
+ .direct-contact select{min-height:44px;padding:6px 8px}
+ .project-dates{margin:8px 0 2px;gap:6px 8px}
+ .project-dates>p{margin:0;line-height:1.4}
+ .project-dates input[type=number]{min-height:44px}
+ .project-date-display{gap:4px;padding-inline:6px;font-size:.75rem;white-space:nowrap}
+ .project-actions{gap:6px;align-items:stretch}
+ .project-actions button,.direct-contact .project-actions a{display:inline-flex;align-items:center;min-height:44px;box-sizing:border-box;margin:0;padding:6px 9px;line-height:1.2}
+ .direct-contact .all-messages{display:inline-flex;align-items:center;min-height:44px;margin:0;color:#185449}
+ .inquiry-note{font-size:.75rem}
+}

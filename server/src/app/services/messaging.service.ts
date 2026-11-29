@@ -8,9 +8,8 @@ import {verifyMessagingRules} from './messaging-storage.js';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Request,Response,Express} from 'express';
 import type {FirebaseService} from './firebase.service.js';
-import {messageScope,messageContext,canMessage,messageParticipants} from './messaging-policy.js';
+import {messageScope,messageContext,canMessage,messageParticipants,threadKey} from './messaging-policy.js';
 const fail=(code:string,status=403)=>Object.assign(Error(code),{status});
-const threadKey=(s:any)=>createHash('sha256').update(JSON.stringify([s.kind,s.type,s.assetId,s.bookingId||'',s.audience,s.ownerId,s.customerId,...(s.kind==='asset'?[s.recipientId,...(s.prebooking?[s.prebooking]:[])]:[])])).digest('hex');
 export class MessagingService{
  public ready=false;
  async init(){try{this.ready=String(process.env.MESSAGING_ENABLED||'true')!=='false'&&await verifyMessagingRules();}catch{this.ready=false;}console.log(this.ready?'[Messaging] WebSocket messaging ready':'[Messaging] Disabled: private Firebase rules required (or MESSAGING_ENABLED=false)');}

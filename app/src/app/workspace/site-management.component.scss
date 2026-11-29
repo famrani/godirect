@@ -7,3 +7,17 @@
  .identity img{flex:none}
  .identity h2{overflow-wrap:anywhere}
 }
+@media(max-width:1100px){
+ .portfolio nav.portfolio-shortcuts{display:none}
+ .portfolio{font-size:.875rem}
+ .portfolio h1{font-size:1.25rem;line-height:1.2}
+ .portfolio h2{font-size:1rem;line-height:1.25}
+ .portfolio header small,.identity small{font-size:.6875rem}
+ .actions a,.actions summary{padding:8px;line-height:1.25}
+}
+@media(max-width:600px){
+ .portfolio article{gap:8px;padding:10px;margin:8px 0}
+ .identity{gap:8px}
+ .identity img{width:56px;height:44px}
+ .actions{gap:5px}
+}

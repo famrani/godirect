@@ -1,3 +1,4 @@
+import {recordBookingAcceptance} from './message-prebooking.js';
 import {queueNotification,queueBookingChange,emitNotification} from './email-notifications.js';
 import {createHash} from 'node:crypto';
 import Stripe from 'stripe';
@@ -6,7 +7,7 @@ import {z} from 'zod';
 import {FirebaseService} from './firebase.service.js';
 import {assetPath} from './asset-paths.service.js';
 import {ownerStripeAccountId,ownerStripeTestMode,assertOwnerTestAccount} from './owner-stripe-mode.js';
-import {cancellationLocked} from './cancellation.service.js';
+import {cancellationBlocksPayment} from './cancellation.service.js';
 const fail=(message:string,status=409)=>Object.assign(new Error(message),{status});
 const objectId=(v:any):string=>typeof v==='string'?v:String(v?.id||'');
 export const WARRANTY_TERMS_VERSION='gd-warranty-v1';
@@ -23,7 +24,7 @@ export function warrantySummary(b:any,payments:any[]=[]){
  const limit=Math.max(0,warrantyMinor(b.securityDeposit)),proof=b.workflow?.warrantyProvidedProof;
  const card=!!(b.workflow?.warrantyProvided&&proof?.kind==='security_deposit'&&String(proof.intentId||'').startsWith('seti_')&&proof.paymentMethodId&&proof.customerId);
  const consent=!!(b.warrantyConsent?.version===WARRANTY_TERMS_VERSION&&b.warrantyConsent.acceptedBy===b.customerId&&b.warrantyConsent.intentId===proof?.intentId&&b.warrantyConsent.limitMinor===limit&&b.warrantyConsent.currency===String(b.currency).toLowerCase());
- return{reviewRequired,limitMinor:limit,chargedMinor:spent+legacy,reservedMinor:reserved+legacyReserved,remainingMinor:reviewRequired?0:Math.max(0,limit-spent-legacy-reserved-legacyReserved),hasCard:card,consent,charges:entries.map(([id,v])=>({id,amountMinor:v.amountMinor,reason:v.reason,status:v.status,intentId:v.intentId||null,createdAt:v.createdAt,updatedAt:v.updatedAt||v.createdAt})),canCharge:!reviewRequired&&String(b.currency).toLowerCase()==='eur'&&card&&consent&&limit>spent+legacy+reserved+legacyReserved&&!b.financialReviewRequired&&!['cancelled','rejected'].includes(b.status)&&!cancellationLocked(b)};
+ return{reviewRequired,limitMinor:limit,chargedMinor:spent+legacy,reservedMinor:reserved+legacyReserved,remainingMinor:reviewRequired?0:Math.max(0,limit-spent-legacy-reserved-legacyReserved),hasCard:card,consent,charges:entries.map(([id,v])=>({id,amountMinor:v.amountMinor,reason:v.reason,status:v.status,intentId:v.intentId||null,createdAt:v.createdAt,updatedAt:v.updatedAt||v.createdAt})),canCharge:!reviewRequired&&String(b.currency).toLowerCase()==='eur'&&card&&consent&&limit>spent+legacy+reserved+legacyReserved&&!b.financialReviewRequired&&!['cancelled','rejected'].includes(b.status)&&!cancellationBlocksPayment(b)};
 }
 export function publicWarrantyBooking(b:any):any{return {...b,...(b.warrantyCharges?{warrantyCharges:Object.fromEntries(warrantySummary(b).charges.map(c=>[c.id,c]))}:{})};}
 export class WarrantyChargeService{
@@ -35,20 +36,25 @@ export class WarrantyChargeService{
   const s=await this.scope(req,false);const p=z.object({accepted:z.literal(true),version:z.literal(WARRANTY_TERMS_VERSION),limitMinor:z.number().int().positive(),currency:z.string().regex(/^[a-z]{3}$/),intentId:z.string().regex(/^seti_[a-zA-Z0-9]+$/)}).parse(req.body);
   const payment=(await this.store.db.ref(`payments/${p.intentId}`).once('value')).val();
   if(!payment||payment.kind!=='security_deposit'||payment.bookingPath!==s.path||payment.bookingId!==s.b.id||payment.ownerId!==s.b.ownerId)throw fail('warranty_setup_required');
-  const now=new Date().toISOString();const result=await this.store.db.ref(s.path).transaction((b:any)=>{if(b===null)return null;if(b.customerId!==s.uid||b.ownerId!==s.b.ownerId||b.stripeConnectedAccountId!==payment.stripeConnectedAccountId||p.limitMinor!==warrantyMinor(b.securityDeposit)||p.currency!==String(b.currency).toLowerCase()||['cancelled','rejected'].includes(b.status)||cancellationLocked(b)||warrantyMinor(b.securityDeposit)<=0)return;return {...b,warrantyConsent:{version:WARRANTY_TERMS_VERSION,terms:WARRANTY_TERMS,acceptedBy:s.uid,acceptedAt:now,intentId:p.intentId,limitMinor:warrantyMinor(b.securityDeposit),currency:String(b.currency).toLowerCase()}};},undefined,false);
+  const now=new Date().toISOString();const result=await this.store.db.ref(s.path).transaction((b:any)=>{if(b===null)return null;if(b.customerId!==s.uid||b.ownerId!==s.b.ownerId||b.stripeConnectedAccountId!==payment.stripeConnectedAccountId||p.limitMinor!==warrantyMinor(b.securityDeposit)||p.currency!==String(b.currency).toLowerCase()||['cancelled','rejected'].includes(b.status)||cancellationBlocksPayment(b)||warrantyMinor(b.securityDeposit)<=0)return;return {...b,warrantyConsent:{version:WARRANTY_TERMS_VERSION,terms:WARRANTY_TERMS,acceptedBy:s.uid,acceptedAt:now,intentId:p.intentId,limitMinor:warrantyMinor(b.securityDeposit),currency:String(b.currency).toLowerCase()}};},undefined,false);
   if(!result.committed||!result.snapshot.val()?.warrantyConsent)throw fail('booking_changed_reload_required');return res.json({accepted:true});
  };
  private async reserve(s:any,p:any){
   const mode=String(process.env.STRIPE_SECRET_KEY||'').startsWith('sk_test_')?'test':'live';let error='warranty_limit_exceeded';
+  const messageKey=this.store.db.ref('messageMessages').push().key,requestedAt=Date.now();
   const result=await this.store.db.ref().transaction((root:any)=>{if(root===null)return null;const b=root.bookings?.[s.t]?.[s.id]?.[s.bookingId],asset=root.assets?.[s.t]?.[s.id];
    if(!b||b.ownerId!==s.uid||asset?.ownerId!==s.uid){error='owner_required';return;}
    const existing=b.warrantyCharges?.[p.requestId];if(existing){if(existing.amountMinor!==p.amountMinor||existing.reason!==p.reason){error='warranty_request_changed';return;}return root;}
-   if(['cancelled','rejected'].includes(b.status)||cancellationLocked(b)||b.financialReviewRequired){error='booking_closed';return;}
+   if(['cancelled','rejected'].includes(b.status)||cancellationBlocksPayment(b)||b.financialReviewRequired){error='booking_closed';return;}
    const accountId=ownerStripeAccountId(root.owners?.[s.uid]);const proof=b.workflow?.warrantyProvidedProof;
    if(!accountId||accountId!==b.stripeConnectedAccountId||accountId!==proof?.accountId||b.stripeMode!==mode){error='booking_stripe_account_mismatch';return;}
    const summary=warrantySummary(b,Object.values(root.payments||{}));if(summary.reviewRequired){error='warranty_manual_review_required';return;}if(String(b.currency).toLowerCase()!=='eur'){error='unsupported_currency';return;}if(!summary.hasCard){error='warranty_setup_required';return;}if(!summary.consent){error='warranty_consent_required';return;}if(p.amountMinor>summary.remainingMinor)return;
    const op={id:p.requestId,amountMinor:p.amountMinor,reason:p.reason,status:'creating',createdAt:new Date().toISOString(),createdBy:s.uid,accountId,mode,ownerId:s.uid,customerUid:b.customerId,customerId:proof.customerId,paymentMethodId:proof.paymentMethodId,setupIntentId:proof.intentId,currency:String(b.currency).toLowerCase(),bookingPath:s.path,bookingId:b.id,assetId:s.id,assetType:s.t,email:String(b.customerEmail||'')};
-   b.warrantyCharges??={};b.warrantyCharges[p.requestId]=op;b.checkoutOperations??={};b.checkoutOperations['warranty_'+p.requestId]=true;return root;
+   b.warrantyCharges??={};b.warrantyCharges[p.requestId]=op;b.checkoutOperations??={};b.checkoutOperations['warranty_'+p.requestId]=true;
+   const amount=(op.amountMinor/100).toFixed(2)+' '+op.currency.toUpperCase();
+   if(messageKey)recordBookingAcceptance(root,b,messageKey,requestedAt,false,{fr:'Frais de dommages demandés : '+amount+'. Motif : '+op.reason+'\nConsultez la réservation pour suivre le paiement.',en:'Damage charge requested: '+amount+'. Reason: '+op.reason+'\nOpen the booking to track payment.'});
+   queueNotification(root,{key:b.id+'|'+p.requestId,kind:'payment.damage_requested',type:s.t,assetId:s.id,ownerId:s.uid,customerId:b.customerId,actorId:s.uid,bookingId:b.id,amount:op.amountMinor/100,currency:op.currency,reason:op.reason});
+   return root;
   },undefined,false);
   if(!result.committed)throw fail(error,error==='owner_required'?403:409);const op=result.snapshot.val()?.bookings?.[s.t]?.[s.id]?.[s.bookingId]?.warrantyCharges?.[p.requestId];if(!op)throw fail('booking_changed_reload_required');return op;
  }
@@ -84,6 +90,6 @@ export class WarrantyChargeService{
  }
  charge=async(req:Request,res:Response)=>{const s=await this.scope(req,true);const p=z.object({requestId:z.string().uuid(),amountMinor:z.number().int().positive().max(100000000),reason:z.string().trim().min(10).max(2000),acknowledged:z.literal(true)}).parse(req.body);const op=await this.reserve(s,p);try{return res.status(202).json(this.publicOperation(await this.execute(op)));}catch(e:any){if(!e.status)return res.status(202).json({...this.publicOperation(op),status:'unknown',message:'warranty_status_unknown'});throw e;}};
  reconcile=async(req:Request,res:Response)=>{const s=await this.scope(req,true);const id=z.string().uuid().parse(req.params.requestId),op=s.b.warrantyCharges?.[id];if(!op||op.ownerId!==s.uid)throw fail('warranty_charge_not_found',404);try{return res.json(this.publicOperation(await this.execute(op)));}catch(e:any){if(!e.status)return res.status(202).json({...this.publicOperation(op),status:'unknown'});throw e;}};
- authenticate=async(req:Request,res:Response)=>{const s=await this.scope(req,false);const id=z.string().uuid().parse(req.params.requestId),op=s.b.warrantyCharges?.[id];if(!op?.intentId||['cancelled','rejected'].includes(s.b.status)||cancellationLocked(s.b))throw fail('warranty_charge_not_found',404);const pi:any=await this.stripe.paymentIntents.retrieve(op.intentId,{stripeAccount:op.accountId});await this.applyIntent(pi,op.accountId);if(!['requires_action','requires_confirmation'].includes(pi.status))throw fail('payment_confirmation_pending');return res.json({clientSecret:pi.client_secret,connectedAccountId:op.accountId,paymentId:pi.id,mode:'payment',stripeMode:op.mode});};
+ authenticate=async(req:Request,res:Response)=>{const s=await this.scope(req,false);const id=z.string().uuid().parse(req.params.requestId),op=s.b.warrantyCharges?.[id];if(!op?.intentId||['cancelled','rejected'].includes(s.b.status)||cancellationBlocksPayment(s.b))throw fail('warranty_charge_not_found',404);const pi:any=await this.stripe.paymentIntents.retrieve(op.intentId,{stripeAccount:op.accountId});await this.applyIntent(pi,op.accountId);if(!['requires_action','requires_confirmation'].includes(pi.status))throw fail('payment_confirmation_pending');return res.json({clientSecret:pi.client_secret,connectedAccountId:op.accountId,paymentId:pi.id,mode:'payment',stripeMode:op.mode});};
  private publicOperation(op:any){return{id:op.id,amountMinor:op.amountMinor,reason:op.reason,status:op.status,intentId:op.intentId||null};}
 }

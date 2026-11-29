@@ -30,10 +30,16 @@ export class GenericAssetBookingComponent implements OnInit {
  private validatedPayload(requireCustomer=false):any {
   const startAt=this.dateTime(this.form.startDate,this.form.startTime);
   const endAt=this.dateTime(this.form.endDate,this.form.endTime);
-  if(new Date(endAt).getTime()<=new Date(startAt).getTime()) throw new Error('end_before_start');
+  if(this.form.endDate<this.form.startDate||new Date(endAt).getTime()<=new Date(startAt).getTime()) throw new Error('end_before_start');
   if(requireCustomer && (!String(this.form.customerName||'').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(this.form.customerEmail||'')))) throw new Error('missing_customer_details');
-  return {...(!this.admin?prebookingRelation(this.route.snapshot.queryParamMap,startAt,endAt):{}),assetId:this.ctx.resourceId,customerId:this.form.customerId||'guest',customerName:this.form.customerName,customerEmail:this.form.customerEmail,customerPhone:this.form.customerPhone,startAt,endAt,guests:Number(this.form.guests||1),vehiclePlate:this.form.vehiclePlate,comments:this.form.comments};
+  return {paymentMode:this.paymentMode,...(!this.admin?prebookingRelation(this.route.snapshot.queryParamMap,startAt,endAt):{}),assetId:this.ctx.resourceId,customerId:this.form.customerId||'guest',customerName:this.form.customerName,customerEmail:this.form.customerEmail,customerPhone:this.form.customerPhone,startAt,endAt,guests:Number(this.form.guests||1),vehiclePlate:this.form.vehiclePlate,comments:this.form.comments};
  }
+ setBookingDay(which:'start'|'end',day:string){
+  if(which==='start'){this.form.startDate=day;if(this.form.endDate<day)this.form.endDate='';}
+  else if(day>=this.form.startDate)this.form.endDate=day;
+  this.quote=null;
+ }
+ paymentMode:'online'|'cash'='online';
  private explain(e:any):string {
   const code=e?.error?.error||e?.message;const publication=bookingPublicationMessage(code,this.language.currentLanguage);if(publication)return publication;
   if(code==='missing_booking_dates') return this.uiText.text('Sélectionnez les dates et heures d’entrée et de sortie.');

@@ -1,3 +1,4 @@
+import {BookingDayPickerComponent} from '../../../../shared/booking-day-picker.component';
 import {BookingQuestionComponent} from '../../../../messaging/booking-question.component';import {applyInquiryForm,prebookingRelation} from '../../../../messaging/booking-inquiry';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
@@ -16,7 +17,7 @@ import { StoreDbService } from 'godigital-lib';
 import { HttpHeaders } from '@angular/common/http';
 import { HttpClient } from '@angular/common/http';
 
-@Component({selector:'app-car-booking',templateUrl:'./car-booking.component.html',styleUrls:['./car-booking.component.scss'],standalone:true,imports:[CommonModule,FormsModule,BookingQuestionComponent,SiteTextPipe,ResourceRoutePipe]})
+@Component({selector:'app-car-booking',templateUrl:'./car-booking.component.html',styleUrls:['./car-booking.component.scss'],standalone:true,imports:[BookingDayPickerComponent,CommonModule,FormsModule,BookingQuestionComponent,SiteTextPipe,ResourceRoutePipe]})
 export class CarBookingComponent implements OnInit {
  private readonly uiText=inject(UiTextService);private readonly ctx=inject(ResourceContextService);private readonly manager=inject(BookingManagerService);public readonly language=inject(LanguageService);canManage=false;managementReady=false;managerText(i:number){return bookingManagerMessage(i,this.language.currentLanguage);}
   assetId=''; adminMode=false; authRequired=false; asset:any=null; quote:any=null; quotedPayload=''; saving=false; calculating=false; message=''; error='';
@@ -33,7 +34,7 @@ export class CarBookingComponent implements OnInit {
   async detectManager(){this.canManage=await this.manager.allowed('car',this.assetId);this.adminMode=this.canManage;this.managementReady=true;if(this.adminMode){this.form.customerId='guest';if(this.form.customerEmail===this.authUser?.email){this.form.customerEmail='';this.form.customerName='';}}else this.syncCustomer();this.authRequired=!this.authUser;}
   bookingModeChanged(){this.form.customerId='guest';this.form.customerName='';this.form.customerEmail='';this.form.customerPhone='';if(!this.adminMode)this.syncCustomer();}
   get quoteIsCurrent():boolean { return !!this.quote && this.quotedPayload === this.pricingSignature(); }
-  private pricingSignature():string { const p=this.payload(); return JSON.stringify({assetId:p.assetId,startAt:p.startAt,endAt:p.endAt,additionalDriver:p.additionalDriver,childSeat:p.childSeat}); }
+  private pricingSignature():string { const p=this.payload(); return JSON.stringify({paymentMode:p.paymentMode,assetId:p.assetId,startAt:p.startAt,endAt:p.endAt,additionalDriver:p.additionalDriver,childSeat:p.childSeat}); }
   onBookingChanged(){this.quoteRequestId++;this.quote=null;this.quotedPayload='';this.message='';this.error='';this.calculating=false;}
   onCustomerChanged(){this.message='';this.error='';}
   onOptionChanged(){
@@ -41,13 +42,19 @@ export class CarBookingComponent implements OnInit {
     this.onBookingChanged();
     if(shouldRecalculate) this.calculate();
   }
-  private payload(){const startAt=new Date(`${this.form.startDate}T${this.form.startTime}:00`).toISOString(),endAt=new Date(`${this.form.endDate}T${this.form.endTime}:00`).toISOString();return {...(!this.adminMode?prebookingRelation(this.route.snapshot.queryParamMap,startAt,endAt):{}),assetId:this.assetId,customerId:this.adminMode ? (this.form.customerId||'external') : (this.authUser?.uid||''),customerName:this.form.customerName,customerEmail:this.form.customerEmail,customerPhone:this.form.customerPhone,startAt:new Date(`${this.form.startDate}T${this.form.startTime}:00`).toISOString(),endAt:new Date(`${this.form.endDate}T${this.form.endTime}:00`).toISOString(),pickupLocation:this.form.pickupLocation,returnLocation:this.form.returnLocation,driverAge:Number(this.form.driverAge),licenseCountry:this.form.licenseCountry,additionalDriver:!!this.form.additionalDriver,childSeat:!!this.form.childSeat,comments:this.form.comments};}
+ setBookingDay(which:'start'|'end',day:string){
+  if(which==='start'){this.form.startDate=day;if(this.form.endDate<day)this.form.endDate='';}
+  else if(day>=this.form.startDate)this.form.endDate=day;
+  this.onBookingChanged();
+ }
+ paymentMode:'online'|'cash'='online';
+  private payload(){const startAt=new Date(`${this.form.startDate}T${this.form.startTime}:00`).toISOString(),endAt=new Date(`${this.form.endDate}T${this.form.endTime}:00`).toISOString();return {paymentMode:this.paymentMode,...(!this.adminMode?prebookingRelation(this.route.snapshot.queryParamMap,startAt,endAt):{}),assetId:this.assetId,customerId:this.adminMode ? (this.form.customerId||'external') : (this.authUser?.uid||''),customerName:this.form.customerName,customerEmail:this.form.customerEmail,customerPhone:this.form.customerPhone,startAt:new Date(`${this.form.startDate}T${this.form.startTime}:00`).toISOString(),endAt:new Date(`${this.form.endDate}T${this.form.endTime}:00`).toISOString(),pickupLocation:this.form.pickupLocation,returnLocation:this.form.returnLocation,driverAge:Number(this.form.driverAge),licenseCountry:this.form.licenseCountry,additionalDriver:!!this.form.additionalDriver,childSeat:!!this.form.childSeat,comments:this.form.comments};}
   private datesValid():boolean {
     const start=String(this.form.startDate||''); const end=String(this.form.endDate||'');
     const timeStart=String(this.form.startTime||''); const timeEnd=String(this.form.endTime||'');
     if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||!/^\d{2}:\d{2}$/.test(timeStart)||!/^\d{2}:\d{2}$/.test(timeEnd)) return false;
     const a=new Date(`${start}T${timeStart}:00`),b=new Date(`${end}T${timeEnd}:00`);
-    return Number.isFinite(a.getTime())&&Number.isFinite(b.getTime())&&b.getTime()>a.getTime();
+    return Number.isFinite(a.getTime())&&Number.isFinite(b.getTime())&&end>=start&&b.getTime()>a.getTime();
   }
   async calculate(){
     this.error='';this.quote=null;this.quotedPayload='';

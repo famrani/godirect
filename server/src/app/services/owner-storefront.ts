@@ -1,3 +1,4 @@
+import {clickAndBoatReviewDisplay,listingReviewCards,ratingSummary} from './workspace-feedback.js';
 import {listingPublic} from './listing-billing.service.js';
 import {domainAssetId} from './asset-domain.js';
 const types=['boat','car','pool','property','parking'];
@@ -24,7 +25,7 @@ export function installOwnerStorefront(app:any,store:any){
   const rows=all.filter(x=>x.a.ownerId===uid&&!x.a.deletedAt);
   const photo=(a:any)=>{const raw=a.media?.cover||a.media?.gallery?.[0],v=typeof raw==='string'?raw:raw?.path||'';return typeof v==='string'&&/^assets\/[\w/ .-]+$/.test(v)&&!v.includes('..')?'<img loading="lazy" alt="" style="width:100%;max-height:20rem;object-fit:cover;border-radius:8px" src="/api/media/object?path='+esc(encodeURIComponent(v))+'">':'';};
   const detail=(x:any)=>'/bien/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id);
-  if(path==='/api/site-home'){const home=await read('owners/'+uid+'/siteHome')||{};const cards=await Promise.all(rows.map(async x=>{if(!await listingPublic(store,x.type,x.id,x.a))return null;const image=photo(x.a).match(/src="([^"]+)"/)?.[1];return {name:x.a.name,city:x.a.location?.city||'',headline:x.a.headline||'',image:image||'',base:'/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id),type:x.type,id:x.id};}));return res.json({title:home.title||slug,intro:home.intro||'',cards:cards.filter(Boolean)});}
+  if(path==='/api/site-home'){const home=await read('owners/'+uid+'/siteHome')||{};const cards=await Promise.all(rows.map(async x=>{if(!await listingPublic(store,x.type,x.id,x.a))return null;const [feedback,external]=await Promise.all([read('backendfeedbacks/'+x.type+'/'+x.id).catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/clickandboat').catch(()=>null)]);const reviews=listingReviewCards(feedback,uid);const image=photo(x.a).match(/src="([^"]+)"/)?.[1];return {name:x.a.name,city:x.a.location?.city||'',headline:x.a.headline||'',image:image||'',base:'/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id),type:x.type,id:x.id,reviews,rating:ratingSummary(reviews),clickAndBoat:clickAndBoatReviewDisplay(external)};}));return res.json({title:home.title||slug,intro:home.intro||'',cards:cards.filter(Boolean)});}
   const x=rows.find(r=>detail(r)===path);if(!x||!await listingPublic(store,x.type,x.id,x.a))return res.sendStatus(404);
   return page(x.a.name,`<article>${photo(x.a)}<p>${esc(x.a.description)}</p><a href="/${encodeURIComponent(x.type)}/${encodeURIComponent(x.id)}/home">Disponibilités et réservation sur GoDirect</a></article>`);
  }catch(e){next(e);}});

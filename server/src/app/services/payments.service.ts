@@ -1,6 +1,6 @@
 import {connectedCustomer} from './connected-customer.js';
 import { randomUUID } from 'node:crypto';
-import { cancellationLocked } from './cancellation.service.js';
+import { cancellationBlocksPayment } from './cancellation.service.js';
 import { ownerStripeTestMode, ownerStripeAccountId, assertOwnerTestAccount } from './owner-stripe-mode.js';
 import { updateExisting } from './existing-transaction.js';
 import { ensureReservationWorkflow, bookingPayments } from './reservation-compatibility.js';
@@ -30,7 +30,8 @@ export class PaymentsService {
     if(![b.customerId,b.userId,b.customerUid].includes(uid)) return res.status(403).json({error:'booking_access_denied'});
     b=await ensureReservationWorkflow(this.firebase,bookingPath);
     if(!b)return res.status(404).json({error:'booking_not_found'});
-    if(cancellationLocked(b))return res.status(409).json({error:'cancellation_in_progress'});
+    if(b.paymentMode==='cash'&&(p.kind!=='balance'||!b.cashSettlement||b.cashSettlement.rentReturnedAt))return res.status(409).json({error:'cash_handover_required'});
+    if(cancellationBlocksPayment(b))return res.status(409).json({error:'cancellation_in_progress'});
     if(b.financialReviewRequired)return res.status(409).json({error:'legacy_payment_review_required'});
     if((['cancelled','rejected'].includes(b.status)||(b.status==='completed'&&p.kind!=='balance')))return res.status(409).json({error:'booking_closed'});
     const stripeMode=String(process.env.STRIPE_SECRET_KEY||'').startsWith('sk_test_')?'test':'live';
@@ -56,9 +57,9 @@ export class PaymentsService {
     for(const r of existing){if(r?.kind===p.kind&&r?.status==='succeeded')return res.status(409).json({error:'already_completed'});if(r?.kind===p.kind&&r?.status==='canceled')attempt++;}
     const operation=randomUUID();
     const locked=await updateExisting(this.firebase.db.ref(bookingPath),(current:any)=>{
-      if(cancellationLocked(current))return;
+      if(cancellationBlocksPayment(current)||current?.paymentMode==='cash'&&(p.kind!=='balance'||!current.cashSettlement||current.cashSettlement.rentReturnedAt))return;
       if(!current||(current.stripeMode&&current.stripeMode!==stripeMode)||(current.stripeConnectedAccountId&&current.stripeConnectedAccountId!==accountId)||![current.customerId,current.userId,current.customerUid].includes(uid)||(['cancelled','rejected'].includes(current.status)||(current.status==='completed'&&p.kind!=='balance'))||current.workflow?.[proof])return;
-      if(['bookingDeposit','balanceAmount','securityDeposit','currency','startAt','endAt','ownerId'].some(k=>current[k]!==b[k]))return;
+      if(['bookingDeposit','balanceAmount','securityDeposit','balanceAmount','currency','startAt','endAt','ownerId'].some(k=>current[k]!==b[k]))return;
       return {...current,checkoutOperations:{...(current.checkoutOperations||{}),[operation]:true},stripeMode,stripeConnectedAccountId:accountId,paymentCheckoutStartedAt:current.paymentCheckoutStartedAt||new Date().toISOString()};
     });
     if(locked.missing)return res.status(404).json({error:'booking_not_found'});

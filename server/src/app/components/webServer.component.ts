@@ -216,6 +216,8 @@ export class WebServerComponent {
     this.app.get('/api/me/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.customerMyBooking));
     this.app.patch('/api/me/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.customerBookingPatch));
     this.app.post('/api/me/bookings/:type/:assetId/:bookingId/cancellation-request', this.asyncRoute(this.bookings.customerCancelRequest));
+    this.app.delete('/api/me/bookings/:type/:assetId/:bookingId/cancellation-request', this.asyncRoute(this.bookings.customerWithdrawCancellation));
+    this.app.post('/api/admin/bookings/:type/:assetId/:bookingId/cash-handover',this.asyncRoute(this.bookings.adminCashHandover));
     this.app.get('/api/admin/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.adminBookingGet));
     this.app.patch('/api/admin/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.adminBookingPatch));
     this.app.post('/api/admin/bookings/:type/:assetId/:bookingId/cancellation/reconcile', this.asyncRoute(this.bookings.adminCancellationReconcile));
@@ -230,7 +232,6 @@ export class WebServerComponent {
 
     this.app.get('/api/payments/config', this.asyncRoute(this.payments.config));
     this.app.post('/api/payments/checkout', this.asyncRoute(this.payments.checkout));
-    this.app.post('/api/reviews', this.asyncRoute(this.reviews.create));
     this.app.get('/api/assets/:assetId/reviews', this.asyncRoute(this.reviews.byAsset));
 
     // Unknown API routes must remain API 404s and must never fall through to Angular.

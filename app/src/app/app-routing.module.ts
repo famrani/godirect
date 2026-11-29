@@ -1,3 +1,5 @@
+import {inject} from '@angular/core';
+import {assetDomainSlug} from './services/asset-domain';
 import {PortalHomeComponent} from './portals/portal-home.component';
 import {PortalGuard} from './services/portal.guard';
 import {SiteTextPipe} from './home/site-text.pipe';
@@ -7,7 +9,7 @@ import {PlatformLayoutComponent} from './layout/platform-layout/platform-layout.
 import { OwnerListingsComponent } from './owner-listings.component';
 import { ListingPublicationGuard } from './services/listing-publication.guard';
 import { NgModule } from '@angular/core';
-import { PreloadAllModules, RouterModule, Routes } from '@angular/router';
+import { PreloadAllModules, Router, RouterModule, Routes } from '@angular/router';
 import { HomelayoutComponent } from './layout/home/homelayout/homelayout.component';
 import { Page404Component } from './page404/page404.component';
 import { LegacyRouteRedirectComponent } from './legacy-route-redirect/legacy-route-redirect.component';
@@ -36,6 +38,7 @@ const routes: Routes = [
   {path:'account/accept-terms',pathMatch:'full',loadComponent:()=>import('./legal/legal-page.component').then(m=>m.LegalPageComponent),data:{accept:true}},
   {path:'account/rental-history',component:PlatformLayoutComponent,canActivate:[ManagementWorkspaceGuard],children:[{path:'',loadComponent:()=>import('./workspace/rental-history.component').then(m=>m.RentalHistoryComponent)}]},
   {path:'account',children:[
+    {path:'about',loadComponent:()=>import('./workspace/about.component').then(m=>m.AboutComponent)},
     {path:'profile',loadComponent:()=>import('./workspace/workspace.component').then(m=>m.WorkspaceComponent),data:{kind:'profile'}},
     {path:'bookings',loadComponent:()=>import('./workspace/workspace.component').then(m=>m.WorkspaceComponent),data:{kind:'bookings'}},
     {path:'payments',loadComponent:()=>import('./workspace/workspace.component').then(m=>m.WorkspaceComponent),data:{kind:'payments'}},
@@ -64,7 +67,7 @@ const routes: Routes = [
     {path:'listings',component:OwnerListingsComponent,canActivate:[OwnerWorkspaceGuard]},
     {path:'payments',component:OwnerPaymentsComponent,canActivate:[OwnerWorkspaceGuard]}
   ]},
-  {path:'locations',component:ResourceDashboardComponent},
+  {path:'locations',component:ResourceDashboardComponent,canActivate:[()=>typeof location==='undefined'||!assetDomainSlug(location.hostname)||inject(Router).parseUrl('/')]},
   { path: '', component: PortalHomeComponent, pathMatch: 'full' },
 
   ...['login','signup','forgotpwd'].map(path=>({path,redirectTo:'account/'+path,pathMatch:'full' as const})),

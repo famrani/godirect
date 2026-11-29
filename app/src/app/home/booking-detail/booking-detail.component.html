@@ -688,7 +688,8 @@
       <div class="admin-toolbar">
         <button class="btn btn-secondary" type="button" (click)="goBack()">{{ 'ui.pages.t480b5fb5042f' | siteText }}</button>
         <button class="btn btn-primary" type="button" (click)="r21StartEdit()" [disabled]="r21Busy || b.status === 'cancelled' || !!b.cancellation">{{ 'ui.pages.tf260e757cec7' | siteText }}</button>
-        <button class="btn btn-danger" type="button" (click)="r21Cancel()" [disabled]="r21Busy || b.status === 'cancelled'">{{ 'ui.pages.td05bbb93c567' | siteText }}</button>
+        <label *ngIf="b.workflow?.depositPaid && b.bookingDeposit>0 && !b.cancellation"><input type="checkbox" [(ngModel)]="r21RefundDeposit"> {{ 'Rembourser aussi l’acompte' | siteText }}</label>
+        <button class="btn btn-danger" type="button" (click)="r21Cancel()" [disabled]="r21Busy || b.status === 'cancelled'">{{ 'Confirmer l’annulation' | siteText }}</button>
       </div>
       <section *ngIf="b.cancellation" class="cockpit-section" aria-live="polite">
         <h2>{{b.cancellation.status==='completed'?('ui.messages.t9c2476dff2f5' | siteText):('ui.messages.t71acc6e6dc14' | siteText)}}</h2>

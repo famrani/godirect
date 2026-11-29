@@ -1,3 +1,4 @@
+import {BookingDayPickerComponent} from '../shared/booking-day-picker.component';
 import {BookingQuestionComponent} from '../messaging/booking-question.component';
 import {MessageLinkComponent} from '../messaging/message-link.component';
 import {CarBookingComponent} from '../assets/car/pages/booking/car-booking.component';
@@ -102,7 +103,7 @@ import { ResourceRoutePipe } from '../services/resource-route.pipe';
     GenericAssetHomeComponent,
     GenericAssetBookingComponent,
   ],
-  imports: [BookingQuestionComponent,MessageLinkComponent,CarBookingComponent,SimpleListingComponent,ProfileRolesComponent,
+  imports: [BookingDayPickerComponent,BookingQuestionComponent,MessageLinkComponent,CarBookingComponent,SimpleListingComponent,ProfileRolesComponent,
     CommonModule,
     ResourceRoutePipe,
     FormsModule,

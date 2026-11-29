@@ -6,6 +6,13 @@ export class PortalHomeComponent implements OnInit {
  readonly portal=typeof window==='undefined'?'owner':portalFor(window.location.hostname);
  constructor(public language:LanguageService,public access:AssetAccessService,private router:Router,private auth:ReservationAuthService){}
  site:any;failed=false;restoringSession=true;
+ selectedType='';
+ get assetTypes():string[]{return [...new Set<string>((this.site?.cards||[]).map((card:any)=>String(card.type||'other')))];}
+ get visibleCards(){return (this.site?.cards||[]).filter((card:any)=>!this.selectedType||String(card.type||'other')===this.selectedType);}
+ categoryLabel(type:string):string{
+  const labels:Record<string,[string,string]>={boat:['Bateaux','Boats'],car:['Voitures','Cars'],property:['Logements','Accommodation'],parking:['Parkings','Parking'],pool:['Piscines','Pools'],other:['Autres','Other']};
+  return (labels[type]||labels['other'])[this.fr?0:1];
+ }
  private async restoreSiteSession(){
   try{await this.auth.user();await this.access.refresh();}
   catch{/* A visitor without a session can still use the public storefront. */}

@@ -16,3 +16,19 @@
  .gd-full{display:none!important}
  .gd-short{display:inline!important}
 }
+
+.cancel-dialog{box-sizing:border-box;width:min(30rem,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;padding:0;border:1px solid #e0e7e2;border-radius:20px;background:#fff;color:#173b36;box-shadow:0 24px 80px #102b2750}
+.cancel-dialog:not([open]){display:none}
+.cancel-dialog::backdrop{background:#102b2799}
+.cancel-dialog-body{padding:clamp(17px,5vw,28px);font:inherit}
+.cancel-symbol{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;color:#844729;background:#faeee6}
+.cancel-dialog .cancel-kicker{margin:12px 0 4px;font-size:.6875rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#516863}
+.cancel-dialog h2{margin:0 0 8px;font-size:clamp(1.125rem,4.5vw,1.5rem);line-height:1.2}
+.cancel-dialog p{margin:0 0 12px;font-size:.875rem;line-height:1.45}
+#cancel-dialog-note{padding:10px 12px;border-radius:9px;background:#f1f5f3}
+.cancel-dialog-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+.cancel-dialog-actions button{min-height:44px;padding:8px 12px;border:1px solid #bccdc6;border-radius:9px;background:#fff;color:#173b36;font:inherit;font-size:.8125rem;font-weight:650;cursor:pointer}
+.cancel-dialog-actions .send-cancellation{background:#854326;border-color:#854326;color:#fff}
+.cancel-dialog-actions button:focus-visible{outline:2px solid #376c59;outline-offset:2px}
+.cancel-dialog-actions button:disabled{opacity:.6;cursor:default}
+@media(max-width:390px){.cancel-dialog-actions button{flex:1 1 auto}}

@@ -1,13 +1,68 @@
-<main class="store-home" *ngIf="portal==='asset';else platform">
+<ng-container *ngIf="portal==='asset';else platform">
+<app-owner-listings *ngIf="!restoringSession && access.siteManagerMode;else store"></app-owner-listings>
+<ng-template #store><main class="store-home">
 <p *ngIf="restoringSession" role="status">{{fr?"Vérification de la connexion…":"Checking your session…"}}</p>
-<ng-container *ngIf="!restoringSession"><app-site-management-home *ngIf="access.siteManagerMode;else publicStore"></app-site-management-home><ng-template #publicStore><ng-container *ngIf="site;else waiting"><a *ngIf="!access.isAuthenticated" class="store-sign-in" routerLink="/account/login" [queryParams]="{returnUrl:'/'}">{{fr?'Se connecter':'Sign in'}}</a><h1>{{site.title}}</h1><p class="intro">{{site.intro}}</p><h2>Nos biens en location</h2><p *ngIf="!site.cards.length">Aucun bien disponible à la location pour le moment.</p>
-<div class="catalog"><article *ngFor="let a of site.cards"><a [href]="a.base+'/home?view=client'"><img *ngIf="a.image" [src]="a.image" alt=""><h3>{{a.name}}</h3></a><p>{{a.city}}</p><p>{{a.headline}}</p><nav><a [href]="a.base+'/home?view=client'">Voir le bien et réserver</a><a routerLink="/messages" [queryParams]="{contactType:a.type,contactAsset:a.id}">Contacter l’hôte</a></nav></article></div><p><a href="/account/bookings">Mes réservations</a> · <a href="/account/ratings">Mes avis</a></p></ng-container><ng-template #waiting><p role="status">{{failed?'Impossible de charger ce site.':'Chargement des biens…'}}</p></ng-template></ng-template></ng-container></main><ng-template #platform><app-resource-dashboard *ngIf="portal==='client';else owners"></app-resource-dashboard>
+<ng-container *ngIf="!restoringSession">
+<ng-container *ngIf="site;else waiting">
+  <section class="store-hero" aria-labelledby="store-title">
+    <p class="store-kicker">{{fr?'Location en direct':'Rent directly'}}</p>
+    <h1 id="store-title">{{site.title}}</h1>
+    <p *ngIf="site.intro" class="intro">{{site.intro}}</p>
+    <a *ngIf="!access.isAuthenticated" class="store-sign-in" routerLink="/account/login" [queryParams]="{returnUrl:'/'}">{{fr?'Se connecter':'Sign in'}}</a>
+  </section>
+  <section class="store-listings" aria-labelledby="store-listings-title">
+    <div class="store-listings-heading">
+      <h2 id="store-listings-title">{{fr?'Nos biens en location':'Our rentals'}}</h2>
+      <span *ngIf="visibleCards.length" class="store-count" aria-live="polite">{{visibleCards.length}} {{fr?(visibleCards.length===1?'bien':'biens'):(visibleCards.length===1?'listing':'listings')}}</span>
+    </div>
+    <p *ngIf="!site.cards.length" class="store-empty">{{fr?'Aucun bien disponible à la location pour le moment.':'No rentals are currently available.'}}</p>
+    <div class="store-categories" *ngIf="assetTypes.length>1" role="group" [attr.aria-label]="fr?'Types de biens':'Rental categories'">
+      <button type="button" [attr.aria-pressed]="!selectedType" (click)="selectedType=''">{{fr?'Tous':'All'}}</button>
+      <button type="button" *ngFor="let type of assetTypes" [attr.aria-pressed]="selectedType===type" (click)="selectedType=type">{{categoryLabel(type)}}</button>
+    </div>
+    <div class="catalog" [class.single-listing]="visibleCards.length===1">
+      <article *ngFor="let a of visibleCards">
+        <a *ngIf="a.image" class="listing-photo" [href]="a.base+'/home?view=client'" [attr.aria-label]="a.name"><img [src]="a.image" alt="" decoding="async" (error)="$any($event.target).parentElement.hidden=true"></a>
+        <div class="listing-copy">
+          <p class="listing-category">{{categoryLabel(a.type || 'other')}}</p>
+          <h3>{{a.name}}</h3>
+          <details class="listing-reviews" *ngIf="a.rating">
+            <summary><span aria-hidden="true">★</span> {{a.rating.average | number:'1.1-1'}} / 5 · {{a.rating.count}} {{fr?'avis':'reviews'}}</summary>
+            <article *ngFor="let review of a.reviews">
+              <strong>{{review.rating}} / 5</strong><small *ngIf="review.date"> · {{review.date.slice(0,10)}}</small>
+              <p *ngIf="review.comments">{{review.comments}}</p>
+            </article>
+          </details>
+          <details class="listing-reviews" *ngIf="a.clickAndBoat as external">
+            <summary><span aria-hidden="true">★</span> {{external.overallRating | number:'1.1-1'}} / 5 · Click&amp;Boat</summary>
+            <p>{{external.reviews.length}} {{fr?'résumés d’avis de voyageurs':'guest review summaries (in French)'}}</p>
+            <ul>
+              <li *ngFor="let review of external.reviews">
+                <small>{{review.date | date:'dd/MM/yyyy':'UTC'}}</small>
+                <p>{{review.summary}}</p>
+              </li>
+            </ul>
+            <a [href]="external.sourceUrl" target="_blank" rel="noopener noreferrer">{{fr?'Voir les avis originaux sur Click&Boat':'Read the original reviews on Click&Boat'}}</a>
+          </details>
+          <p *ngIf="a.city" class="listing-location">{{a.city}}</p>
+          <p *ngIf="a.headline" class="listing-headline">{{a.headline}}</p>
+          <nav [attr.aria-label]="a.name">
+            <a class="listing-action primary" [href]="a.base+'/home?view=client'">{{fr?'Voir le bien et réserver':'View and book'}} <span aria-hidden="true">→</span></a>
+            <a class="listing-action" routerLink="/messages" [queryParams]="{contactType:a.type,contactAsset:a.id}">{{fr?'Contacter l’hôte':'Contact the host'}}</a>
+          </nav>
+        </div>
+      </article>
+    </div>
+  </section>
+</ng-container>
+<ng-template #waiting><p role="status">{{failed?(fr?'Impossible de charger ce site.':'Unable to load this site.'):(fr?'Chargement des biens…':'Loading rentals…')}}</p></ng-template>
+</ng-container></main></ng-template></ng-container><ng-template #platform><app-resource-dashboard *ngIf="portal==='client';else owners"></app-resource-dashboard>
 <ng-template #owners><div class="portal-page owner-landing" *ngIf="!concierge;else conciergeLanding">
 <main>
 <section class="owner-hero" aria-labelledby="owner-title">
 <div><p class="eyebrow">{{fr?'Pour les propriétaires':'For rental owners'}}</p>
-<h1 id="owner-title">{{fr?'Louez en direct.':'Rent direct.'}}<br><span>{{fr?'Gardez le lien.':'Stay in touch.'}}</span></h1>
-<p class="owner-lead">{{fr?'Vos clients échangent et réservent directement avec vous.':'Your customers talk and book directly with you.'}}</p>
+<h1 id="owner-title">{{fr?'Louez en direct.':'Rent direct.'}}<br><span>{{fr?'0 % de commission.':'0% commission.'}}</span></h1>
+<p class="owner-lead">{{fr?'Votre propre site, une application mobile et tout ce qu’il faut pour gérer vos locations en direct.':'Your own website, a mobile app, and the tools to manage your rentals directly.'}}</p>
 <p>{{fr?'Bateaux, voitures, places de parking, appartements et piscines.':'Boats, cars, parking spaces, apartments and pools.'}} <small>{{fr?'Motos : pas encore disponibles sur GoDirect.':'Motorcycles are not yet available on GoDirect.'}}</small></p>
 <div class="owner-points">
 <div><strong>0 %</strong><span>{{fr?'de commission GoDirect':'GoDirect commission'}}</span></div>
@@ -18,9 +73,21 @@
 </div>
 <div class="owner-photos"><img class="villa" src="/assets/img/owner-landing/villa.webp" alt="" width="1200" height="800" fetchpriority="high"><img src="/assets/img/owner-landing/boat.webp" alt="" width="600" height="400"><img src="/assets/img/owner-landing/car.webp" alt="" width="600" height="400"></div>
 </section>
-<section class="owner-tools" aria-label="GoDirect">
-<article><p class="eyebrow">{{fr?'Pour vos clients':'For your customers'}}</p><h2>{{fr?'Votre site. Votre adresse.':'Your site. Your address.'}}</h2><p>{{fr?'Un seul lien pour découvrir vos biens, vous écrire, réserver et payer.':'One link to view your rentals, message you, book and pay.'}}</p><strong class="example-address">monbateau.godirect.fr</strong></article>
-<article><p class="eyebrow">{{fr?'Pour vous':'For you'}}</p><h2>{{fr?'Vos locations dans votre poche.':'Your rentals in your pocket.'}}</h2><p>{{fr?'Gérez vos calendriers, tarifs, réservations et messages sur le web ou depuis l’application GoDirect.':'Manage calendars, prices, bookings and messages on the web or in the GoDirect app.'}}</p><a href="/assets/pwa/install.html">{{fr?'Installer l’application sur mon téléphone':'Install the app on my phone'}} →</a></article>
+<section class="owner-benefits" aria-labelledby="owner-benefits-title">
+<header class="owner-section-heading"><p class="eyebrow">{{fr?'Ce qui change avec GoDirect':'What GoDirect gives you'}}</p><h2 id="owner-benefits-title">{{fr?'De la première question au paiement':'From the first question to payment'}}</h2></header>
+<div class="owner-tools">
+<article><p class="eyebrow">{{fr?'01 · Site web dédié':'01 · Dedicated website'}}</p><h2>{{fr?'Votre site. Votre adresse.':'Your site. Your address.'}}</h2><p>{{fr?'Un seul lien pour découvrir vos biens, vous écrire, réserver et payer.':'One link to view your rentals, message you, book and pay.'}}</p><strong class="example-address">monbateau.godirect.fr</strong></article>
+<article><p class="eyebrow">{{fr?'02 · Application mobile':'02 · Mobile app'}}</p><h2>{{fr?'Vos locations dans votre poche.':'Your rentals in your pocket.'}}</h2><p>{{fr?'Installez GoDirect sur votre téléphone et gérez vos calendriers, tarifs et réservations où que vous soyez.':'Install GoDirect on your phone and manage calendars, rates and bookings wherever you are.'}}</p><a href="/assets/pwa/install.html">{{fr?'Installer l’application sur mon téléphone':'Install the app on my phone'}} →</a></article>
+<article><p class="eyebrow">{{fr?'03 · Messagerie intégrée':'03 · Built-in messaging'}}</p><h2>{{fr?'Ne manquez plus un échange.':'Keep track of every conversation.'}}</h2><p>{{fr?'Retrouvez les questions, les réponses et les messages liés à chaque réservation au même endroit. Activez les notifications pour être prévenu des nouveaux messages.':'Keep questions, replies and booking messages in one place. Enable notifications to hear about new messages.'}}</p></article>
+<article><p class="eyebrow">{{fr?'04 · Paiement sécurisé en ligne':'04 · Secure online payments'}}</p><h2>{{fr?'De l’acompte au solde, avec Stripe.':'From deposit to balance, with Stripe.'}}</h2><p>{{fr?'Vos clients paient en ligne et les paiements arrivent sur votre compte Stripe connecté. Vous pouvez aussi demander l’enregistrement d’une carte pour la caution, sans débit immédiat.':'Customers pay online and payments go to your connected Stripe account. You can also ask them to save a card for a security deposit, without charging it upfront.'}}</p></article>
+<article class="owner-commission"><div><p class="eyebrow">{{fr?'05 · Zéro commission':'05 · Zero commission'}}</p><h2>{{fr?'Votre chiffre d’affaires reste le vôtre.':'Your rental revenue stays yours.'}}</h2><p>{{fr?'GoDirect ne prélève rien sur vos réservations. Vous payez 99 € TTC par an et par annonce, quel que soit le nombre de locations. Les frais de traitement Stripe sont distincts.':'GoDirect takes no commission on bookings. Pay €99 per listing per year, tax included, regardless of how many rentals you book. Stripe processing fees are separate.'}}</p></div><strong aria-hidden="true">0 %</strong></article>
+</div>
+</section>
+<section class="owner-faq" id="faq-godirect" aria-labelledby="owner-faq-title">
+<header class="owner-section-heading"><p class="eyebrow">FAQ</p><h2 id="owner-faq-title">{{fr?'Questions fréquentes':'Frequently asked questions'}}</h2></header>
+<details open><summary>{{fr?'Comment GoDirect gagne de l’argent sans commission ?':'How does GoDirect make money without commission?'}}</summary><p>{{fr?'On fait le pari du volume : notre revenu vient du nombre d’annonces abonnées, à 99 € TTC par an chacune. L’idée est de garder un prix fixe accessible à beaucoup de propriétaires. Si vous louez davantage, votre abonnement ne change pas et GoDirect ne prend aucune part de vos réservations.':'We’re betting on volume: our revenue comes from the number of listings subscribed at €99 a year each, tax included. A fixed price keeps GoDirect accessible to more owners. If you get more bookings, your subscription stays the same and GoDirect takes no cut.'}}</p></details>
+<details><summary>{{fr?'0 % de commission : y a-t-il quand même des frais de paiement ?':'With 0% commission, are there still payment fees?'}}</summary><p>{{fr?'Oui. Stripe facture le traitement des paiements en ligne. Ces frais sont distincts de l’abonnement et ne constituent pas une commission GoDirect.':'Yes. Stripe charges for processing online payments. Those fees are separate from your subscription and are not a GoDirect commission.'}}</p></details>
+<details><summary>{{fr?'Mes clients doivent-ils installer l’application ?':'Do my customers need to install the app?'}}</summary><p>{{fr?'Non. Ils peuvent consulter votre site, vous écrire et réserver depuis leur navigateur. L’application GoDirect s’installe en option sur le téléphone.':'No. They can browse your site, message you and book from their browser. Installing GoDirect on their phone is optional.'}}</p></details>
 </section>
 <section class="owner-delegate" id="role-concierge"><h2>{{fr?'Besoin d’un coup de main ?':'Need a hand?'}}</h2><p>{{fr?'Autorisez un concierge à gérer les biens de votre choix.':'Let a concierge manage the rentals you choose.'}}</p><a routerLink="/concierge-role">{{fr?'Découvrir le rôle du concierge':'Learn what a concierge can do'}} →</a></section>
 </main>
