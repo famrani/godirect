@@ -1,3 +1,4 @@
+import { configureRuntimeFirebase } from './app/services/runtime-firebase';
 import { assetDomainSlug, setDomainAsset } from './app/services/asset-domain';
 import { initializeBoatRouting } from './app/services/boat-routing';
 import { enableProdMode } from '@angular/core';
@@ -13,6 +14,10 @@ if (environment.production) {
 }
 
 async function start():Promise<void>{
+ const configResponse=await fetch('/assets/config/adf.json?ngsw-bypass=true',{cache:'no-store',credentials:'same-origin'});
+ if(!configResponse.ok)throw new Error('deployment_config_failed:'+configResponse.status);
+ const config=await configResponse.json();
+ configureRuntimeFirebase(config,location.hostname);
  if(assetDomainSlug(window.location.hostname)&&!/^\/account\/(bookings|login|signup|forgotpwd|accept-terms)\/?$/.test(window.location.pathname)){
   const q=new URLSearchParams(location.search),parts=location.pathname.split('/');
   const type=location.pathname==='/site-management'?q.get('type'):parts[1],id=location.pathname==='/site-management'?q.get('id'):parts[2];
@@ -29,6 +34,10 @@ async function start():Promise<void>{
 start().catch(err=>{
  console.error(err);
  const message=document.createElement('p');message.setAttribute('role','alert');
+ if(/^(deployment_|invalid_firebase)/.test(String(err?.message||''))){
+  message.textContent='Configuration GoDirect indisponible. Vérifiez le déploiement. / GoDirect configuration unavailable. Check the deployment.';
+  document.body.replaceChildren(message);return;
+ }
  message.textContent='Ce sous-domaine ne peut pas être résolu. Vérifiez le déploiement du backend et le préfixe enregistré / Could not resolve this subdomain. Check the deployed backend and saved prefix.'+(String(err?.message||'').startsWith('asset_domain_lookup_failed:')?' (HTTP '+String(err.message).split(':')[1]+')':'');
  document.body.replaceChildren(message);
 });

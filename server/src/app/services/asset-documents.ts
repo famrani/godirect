@@ -5,7 +5,7 @@ export function today(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe
 export function validDate(s:any){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s;}
 export function fileKind(b:Buffer){if(b.subarray(0,5).toString()==='%PDF-')return {ext:'pdf',mime:'application/pdf'};if(b[0]===255&&b[1]===216&&b[2]===255)return {ext:'jpg',mime:'image/jpeg'};if(b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return {ext:'png',mime:'image/png'};return null;}
 export function legacyDocumentName(owner:string,type:string,id:string,doc:string,ext:string){scope(type,id);if(!/^[a-f0-9-]{36}$/.test(doc)||!['pdf','jpg','png'].includes(ext))throw Error('invalid_document_path');return `private/asset-documents/${createHash('sha256').update(owner).digest('hex')}/${type}/${id}/${doc}.${ext}`;}
-export const DOCUMENT_BUCKET='ailla-poc.appspot.com';
+export const DOCUMENT_BUCKET=process.env.GCS_BUCKET||process.env.GCS_MEDIA_BUCKET||'ailla-poc.appspot.com';
 export const DOCUMENT_FOLDERS:Record<string,string>={boat:'boats',car:'cars',property:'lodging',parking:'parkings',pool:'pools'};
 export function objectName(_owner:string,type:string,id:string,doc:string,ext:string){scope(type,id);if(!/^[a-f0-9-]{36}$/.test(doc)||!['pdf','jpg','png'].includes(ext))throw Error('invalid_document_path');return `assets/${DOCUMENT_FOLDERS[type]}/${id}/documents/${doc}.${ext}`;}
 export function catalogOK(c:any,type:string){return c?.version&&Array.isArray(c?.types?.[type])&&c.types[type].length>0&&c.types[type].every((r:any)=>/^[a-zA-Z0-9_-]+$/.test(r.id)&&['required','conditional','recommended'].includes(r.policy)&&typeof r.expiryRequired==='boolean');}

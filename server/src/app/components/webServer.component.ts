@@ -1,4 +1,6 @@
-import {installOwnerStorefront} from '../services/owner-storefront.js';
+import {createSignupEmailHandler} from '../services/signup-email.js';
+import { browserFirebaseConfig, godirectHostnameMode, hostnameRoutingInverted } from '../services/deployment-config.js';
+import {installOwnerStorefront,ownerContactRecipient} from '../services/owner-storefront.js';
 import {installManagementEntry} from '../services/management-entry.js';
 import {installPush} from '../services/portal-push.js';
 import {MobileAlerts} from '../services/mobile-alerts.js';
@@ -52,7 +54,17 @@ export class WebServerComponent {
 
   async initWebServer(): Promise<void> {
 
+    const browser = browserFirebaseConfig();
     this.app.set('trust proxy', 1);
+    if (browser) {
+      this.app.use((req: Request, res: Response, next: NextFunction) => {
+        const requested = godirectHostnameMode(req.get('host') || '');
+        if (requested && requested !== browser.mode) {
+          return res.set('Cache-Control', 'no-store').status(421).json({ error: 'godirect_environment_mismatch' });
+        }
+        return next();
+      });
+    }
     this.app.use(helmet({
       contentSecurityPolicy: {
         directives: {
@@ -94,7 +106,7 @@ export class WebServerComponent {
 
     this.app.post('/api/billing/webhook',express.raw({type:'application/json'}),this.asyncRoute(this.billing.webhook));
 
-    this.app.post('/api/contact',express.json({limit:'32kb'}),this.asyncRoute(createContactHandler()));
+    this.app.post('/api/contact',express.json({limit:'32kb'}),this.asyncRoute(createContactHandler(undefined,slug=>ownerContactRecipient(this.accounts.store,slug))));
     this.app.use(express.json({ limit: '2mb' }));
     this.app.use(express.urlencoded({ extended: true }));
     installManagementEntry(this.app,this.accounts.store,express.urlencoded({extended:false,limit:'1kb'}));
@@ -173,6 +185,7 @@ export class WebServerComponent {
     this.app.put('/api/stay-reviews/:type/:id/:bookingId',this.asyncRoute(this.accounts.writeStayReview));
     this.app.get('/api/me/feedbacks',this.asyncRoute(this.accounts.myFeedbacks));
     this.app.get('/api/manage/assets/:type/:id/feedbacks',this.asyncRoute(this.accounts.assetFeedbacks));
+    this.app.post('/api/me/verification-email',this.asyncRoute(createSignupEmailHandler(this.accounts.store)));
     this.app.put('/api/me/profile',this.asyncRoute(this.accounts.saveProfile));
     this.app.get('/api/account-roles',this.asyncRoute(this.accounts.registrationRoles));
     const cms=new SiteContentManagementService(this.accounts.store);
@@ -260,6 +273,21 @@ export class WebServerComponent {
       console.log(`[WebServer] serving Angular frontend from ${frontendPath}`);
       this.app.get('/godirect-sw.js', (_req: Request, res: Response) => {
         res.set('Cache-Control', 'no-cache').sendFile(path.join(frontendPath, 'assets/pwa/worker.js'));
+      });
+      this.app.get('/assets/config/adf.json', (req: Request, res: Response) => {
+        if (!browser) return res.set('Cache-Control', 'no-store').status(503).json({ error: 'firebase_web_config_missing' });
+        const origin = godirectHostnameMode(req.hostname) ? 'https://' + req.hostname : '';
+        const entry = {
+          firebaseMasterConfig: browser.config,
+          firebaseStorageConfig: browser.config,
+          backendURL: origin,
+          refreshUrl: '/stripe-account-failed',
+          returnUrl: '/stripe-account-confirm',
+        };
+        return res.set('Cache-Control', 'no-store').json({
+          application: { name: 'godirect front-end', platform: browser.mode === 'live' ? 'prod' : 'test', release: '1.01', deploymentMode: browser.mode, hostnameRoutingInverted: hostnameRoutingInverted() },
+          dev: entry, test: entry, prod: entry,
+        });
       });
       this.app.use(express.static(frontendPath, { index: 'index.html' }));
 

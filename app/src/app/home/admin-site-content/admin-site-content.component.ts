@@ -30,7 +30,6 @@ export class AdminSiteContentComponent implements OnInit {
  get moderationLink(){return ['/platform/admin/assets',this.resourceContext.resourceType,this.resourceContext.resourceId];}
  contentLoaded=false;private revision='';
  private readonly uiText=inject<UiTextService>(UiTextService);
-  private readonly firebaseDatabaseUrl = 'https://ailla-poc-default-rtdb.firebaseio.com';
   private readonly rawFirebaseOptions = {
     headers: new HttpHeaders({ 'X-Skip-Media-Resolution': 'true' }),
   };
@@ -132,7 +131,6 @@ export class AdminSiteContentComponent implements OnInit {
   private cmsUrl():string { return `/api/manage/assets/${encodeURIComponent(this.resourceContext.resourceType)}/${encodeURIComponent(this.resourceContext.resourceId)}/content`; }
   private async cmsData():Promise<any>{return firstValueFrom(this.http.get<any>(this.cmsUrl(),{...this.rawFirebaseOptions,headers:(await this.reservationAuth.headers()).set('X-Skip-Media-Resolution','true')}).pipe(timeout(15000)));}
   private async cmsSave(data:any):Promise<any>{const result=await firstValueFrom(this.http.patch<any>(this.cmsUrl(),{...data,...(this.revision?{expectedRevision:this.revision}:{})},{headers:await this.reservationAuth.headers()}).pipe(timeout(15000)));if(result?.revision)this.revision=result.revision;this.contentCache.invalidate?.();return result;}
-  private assetUrl():string { return `${this.firebaseDatabaseUrl}/assets/${encodeURIComponent(this.resourceContext.resourceType)}/${encodeURIComponent(this.resourceContext.resourceId)}.json`; }
   private async loadAssetContent():Promise<void> {
     this.loading=true;this.contentLoaded=false;this.error='';this.message='';this.assetDraft=null;
     try {

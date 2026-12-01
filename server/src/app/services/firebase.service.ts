@@ -1,3 +1,5 @@
+import {storageNamespace} from './storage-namespace.js';
+import { browserFirebaseConfig } from './deployment-config.js';
 import fs from 'fs';
 import path from 'path';
 import admin from 'firebase-admin';
@@ -12,11 +14,17 @@ export class FirebaseService {
 
   async initFirebase(): Promise<void> {
     if (this.initialized) return;
+    storageNamespace();
     const databaseURL = this.utils.requiredEnv('FIREBASE_DATABASE_URL');
     const configuredPath = this.utils.requiredEnv('FIREBASE_SERVICE_ACCOUNT');
     const serviceAccountPath = path.resolve(process.cwd(), configuredPath);
     if (!fs.existsSync(serviceAccountPath)) throw new Error(`Firebase service account not found: ${serviceAccountPath}`);
     const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8')) as admin.ServiceAccount;
+
+    const browser = browserFirebaseConfig();
+    if (browser && browser.config.projectId !== (serviceAccount as admin.ServiceAccount & {project_id?: string}).project_id) {
+      throw new Error('Firebase browser project does not match the service account');
+    }
 
     if (!admin.apps.length) {
       admin.initializeApp({

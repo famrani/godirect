@@ -1,3 +1,4 @@
+import {godirectHostnameMode} from './deployment-config.js';
 import {WebSocketServer,WebSocket,type RawData} from 'ws';
 import type {IncomingMessage} from 'node:http';
 import type {Duplex} from 'node:stream';
@@ -10,6 +11,8 @@ export class MessagingWebSocket{
   server.on('upgrade',(req:IncomingMessage,socket:Duplex,head:Buffer)=>{
    socket.on('error',()=>{});
    if(req.url!=='/api/messaging/ws'||this.wss.clients.size>=1000){socket.destroy();return;}
+   const mode=godirectHostnameMode(String(req.headers.host||''));
+   if(process.env.FIREBASE_WEB_CONFIG_FILE&&mode&&mode!==process.env.STRIPE_OWNER_MODE){socket.write('HTTP/1.1 421 Misdirected Request\r\nConnection: close\r\n\r\n');socket.destroy();return;}
    try{const origin=new URL(String(req.headers.origin||''));if(origin.host!==req.headers.host||!(origin.protocol==='https:'||(origin.protocol==='http:'&&['localhost','127.0.0.1'].includes(origin.hostname))))throw Error('origin');}catch{socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');socket.destroy();return;}
    this.wss.handleUpgrade(req,socket,head,ws=>this.accept(ws));
   });

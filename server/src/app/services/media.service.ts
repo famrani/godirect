@@ -1,3 +1,4 @@
+import {storageObjectPath} from './storage-namespace.js';
 import {hasAssetPermission} from './asset-delegation.js';
 import { hostnameMatches } from './asset-domain.js';
 import {outingMediaFolder} from './outing-media-folder.js';
@@ -162,7 +163,7 @@ export class MediaService {
       }
 
       const object = this.storage
-        .bucket('ailla-poc.appspot.com')
+        .bucket(tenant.bucket)
         .file(this.getPhysicalPath(tenant, logicalPath));
       await object.save(file.buffer, {
         resumable: false,
@@ -347,7 +348,7 @@ export class MediaService {
 
     try {
       const file = this.storage
-        .bucket('ailla-poc.appspot.com')
+        .bucket(tenant.bucket)
         .file(this.getPhysicalPath(tenant, objectPath));
       const [metadata] = await file.getMetadata();
 
@@ -370,7 +371,7 @@ export class MediaService {
       console.error('====================================');
       console.error('[Media] GET /api/media/object FAILED');
       console.error('[Media] requested path:', objectPath);
-      console.error('[Media] bucket:', 'ailla-poc.appspot.com');
+      console.error('[Media] bucket:', tenant.bucket);
       console.error('[Media] physical path:', physicalPath);
       console.error('[Media] error:', error);
       console.error('====================================');
@@ -388,7 +389,7 @@ export class MediaService {
   private getPhysicalPath(tenant: ResolvedStorageTenant, objectPath: string): string {
     const path = gcsPhotoPath(objectPath);
     if (!path) throw new Error('invalid_media_path');
-    return path;
+    return storageObjectPath(path);
   }
 
   private isAllowedPath(objectPath: string, _tenant: ResolvedStorageTenant): boolean {
@@ -424,7 +425,7 @@ export class MediaService {
       return null;
     }
 
-    const bucket = 'ailla-poc.appspot.com';
+    const bucket = this.legacyBucketName;
     const root = 'assets';
     const mediaPrefix = 'assets/';
     if (!this.isSafeBucket(bucket) || !this.isSafeRoot(root) || !this.isSafePrefix(mediaPrefix)) {
@@ -469,7 +470,7 @@ export class MediaService {
         bucket: this.legacyBucketName,
         root: this.legacyTenantRoot,
         mediaPrefix: this.legacyAllowedPrefix,
-        hostnames: ['alegriaboat.eu', 'www.alegriaboat.eu', 'localhost', '127.0.0.1'],
+        hostnames: ['godirect.fr', '*.godirect.fr', 'alegriaboat.eu', 'www.alegriaboat.eu', 'localhost', '127.0.0.1'],
       };
     }
 

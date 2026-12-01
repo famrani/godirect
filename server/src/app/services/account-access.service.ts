@@ -1,3 +1,6 @@
+import {Storage} from '@google-cloud/storage';
+import {storageNamespace,storageObjectPath} from './storage-namespace.js';
+import {createHash as avatarHash,randomUUID as avatarId} from 'node:crypto';
 import {reservationViewFromLedger} from './reservation-compatibility.js';
 import {updateExisting} from './existing-transaction.js';
 import {domainAssetId} from './asset-domain.js';
@@ -119,6 +122,14 @@ export class AccountAccessService {
     res.setHeader('Cache-Control','no-store');return res.json({uid:user.uid,primaryRole:roles[0],roles,delegatedAssetCount:delegated.length});
   };
   getProfile=async(req:Request,res:Response)=>{const u=await this.identity(req),p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};return res.json({firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||''),phone:String(p.phone||''),address:String(p.address||''),email:String(u.email||p.email||'')});};
+  private avatarFile(uid:string,id:string){
+    if(!/^[a-f0-9-]{36}$/.test(id)||!storageNamespace())throw fail(503,'avatar_storage_unavailable');
+    const bucket=process.env.GCS_BUCKET||process.env.GCS_MEDIA_BUCKET;
+    if(!bucket)throw fail(503,'avatar_storage_unavailable');
+    const owner=avatarHash('sha256').update(uid).digest('hex');
+    return new Storage({keyFilename:process.env.GCS_SERVICE_ACCOUNT||process.env.FIREBASE_SERVICE_ACCOUNT}).bucket(bucket)
+      .file(storageObjectPath(`users/${owner}/${id}.jpg`));
+  }
   getAvatar=async(req:Request,res:Response)=>{
     const u=await this.identity(req);
     const [saved,account]=await Promise.all([
@@ -128,11 +139,17 @@ export class AccountAccessService {
     const google=account.providerData.find(p=>p.providerId==='google.com')?.photoURL||'';
     const googlePhoto=/^https:\/\/lh[0-9]+\.googleusercontent\.com\/[^\s]+$/.test(google)?google:'';
     const avatar=saved.val();
-    return res.set('Cache-Control','no-store').json({photo:avatar?.source==='google'?googlePhoto:avatar?.source==='upload'?avatar.photo:'',googleAvailable:!!googlePhoto});
+    let photo=avatar?.source==='google'?googlePhoto:avatar?.source==='upload'?(avatar.photo||''):'';
+    if(avatar?.source==='upload' && avatar.objectId){
+      const [bytes]=await this.avatarFile(u.uid,avatar.objectId).download();
+      photo='data:image/jpeg;base64,'+bytes.toString('base64');
+    }
+    return res.set('Cache-Control','no-store').json({photo,googleAvailable:!!googlePhoto});
   };
   saveAvatar=async(req:Request,res:Response)=>{
     const u=await this.identity(req),{source,photo}=req.body||{};
     const ref=this.store.db.ref('profileAvatars/'+u.uid);
+    const previous=(await ref.once('value')).val();
     if(source==='none') await ref.remove();
     else if(source==='google'){
       const account=await this.store.auth.getUser(u.uid);
@@ -140,8 +157,13 @@ export class AccountAccessService {
       await ref.set({source});
     }else if(source==='upload'){
       if(typeof photo!=='string'||photo.length>95000||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(photo))throw fail(400,'invalid_avatar');
-      await ref.set({source,photo});
+      if(storageNamespace()){
+        const objectId=avatarId(),file=this.avatarFile(u.uid,objectId);
+        await file.save(Buffer.from(photo.split(',')[1],'base64'),{resumable:false,contentType:'image/jpeg',metadata:{cacheControl:'private, no-store'},preconditionOpts:{ifGenerationMatch:0}});
+        try{await ref.set({source,objectId});}catch(e){await file.delete({ignoreNotFound:true}).catch(()=>{});throw e;}
+      }else await ref.set({source,photo});
     }else throw fail(400,'invalid_avatar');
+    if(previous?.objectId&&storageNamespace())await this.avatarFile(u.uid,previous.objectId).delete({ignoreNotFound:true}).catch(()=>{});
     return res.set('Cache-Control','no-store').json({ok:true});
   };
   private async feedbackData(){return feedbackRows((await this.store.db.ref('backendfeedbacks').once('value')).val());}

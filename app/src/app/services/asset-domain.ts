@@ -5,7 +5,7 @@ export function setDomainAsset(asset:DomainAsset|null):void {domainAsset=asset;}
 export function dedicatedAsset():DomainAsset|null{return domainAsset;}
 export function assetDomainSlug(hostname:string):string|null {
  const match=/^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.godirect\.fr$/i.exec(hostname);
- return match&&!['www','owner','client','concierge','admin'].includes(match[1].toLowerCase())?match[1].toLowerCase():null;
+ return match&&!['www','owner','client','concierge','admin','admin-test','test-platform'].includes(match[1].toLowerCase())?match[1].toLowerCase():null;
 }
 export function internalAssetUrl(url:string):string {
  const a=domainAsset;if(!a)return url;

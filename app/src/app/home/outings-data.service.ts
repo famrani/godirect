@@ -5,7 +5,7 @@ import { SITE_CONTENT, OutingItem } from './site-content';
 import { SiteLanguage } from '../services/language.service';
 import { TourKey, TourPage } from './tours/tour-content';
 import { ResourceContextService } from '../services/resource-context.service';
-import { environment } from '../../environments/environment';
+import { runtimeFirebaseDatabaseUrl } from '../services/runtime-firebase';
 import { PrivateMediaService } from '../services/private-media.service';
 
 export interface LocalizedOutingContent {
@@ -59,7 +59,7 @@ export interface DynamicOuting {
 export class OutingsDataService {
   readonly collectionName = 'bnOutings';
 
-  private readonly restDatabaseUrls = [environment.firebaseDatabaseUrl];
+  private readonly restDatabaseUrls = [runtimeFirebaseDatabaseUrl()];
 
   constructor(
     private storeDb: StoreDbService,

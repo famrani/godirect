@@ -76,7 +76,7 @@ export class SharedHeaderComponent implements OnInit {
   authenticate(mode:'login'|'signup'){
     const customer=typeof window!=='undefined' && window.location.hostname==='client.godirect.fr';
     const current=this.router.url||'/';
-    const returnUrl=this.access.onOwnerSite?current:current==='/'?'/espaces':mode==='signup'&&!customer?'/owner/listings':current.startsWith('/')&&!current.startsWith('//')?current:'/owner/listings';
+    const returnUrl=this.access.onOwnerSite?current:mode==='signup'&&!customer?'/owner/listings':current==='/'?undefined:current.startsWith('/')&&!current.startsWith('//')?current:'/owner/listings';
     void this.router.navigate(['/account/'+mode],{queryParams:{role:current.startsWith('/owner')?'assetOwner':'customer',returnUrl}});
   }
   profile(){void this.router.navigateByUrl('/account/profile');}

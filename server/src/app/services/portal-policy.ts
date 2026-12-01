@@ -1,9 +1,13 @@
 export type Portal = 'owner'|'client'|'concierge'|'admin'|'asset'|'local';
 export const PORTAL_HOSTS=['owner','client','concierge','admin','www'];
+export function isTestSite(host: string): boolean {
+ const prefix=/^([a-z0-9-]+)\.godirect\.fr$/i.exec(host.toLowerCase().replace(/:\d+$/,'').replace(/\.$/,''))?.[1];
+ return !!prefix&&(prefix.includes('test-')||prefix.includes('-test'));
+}
 export function portalFor(host:string):Portal {
  const h=String(host||'').toLowerCase().replace(/:\d+$/,'').replace(/\.$/,'');
- if(h==='godirect.fr'||h==='www.godirect.fr'||h==='owner.godirect.fr')return 'owner';
- if(h==='client.godirect.fr')return 'client';if(h==='concierge.godirect.fr')return 'concierge';if(h==='admin.godirect.fr')return 'admin';
+ if(h==='godirect.fr'||h==='test-platform.godirect.fr'||h==='www.godirect.fr'||h==='owner.godirect.fr')return 'owner';
+ if(h==='client.godirect.fr')return 'client';if(h==='concierge.godirect.fr')return 'concierge';if(h==='admin.godirect.fr'||h==='admin-test.godirect.fr')return 'admin';
  return /^[a-z0-9-]+\.godirect\.fr$/.test(h)?'asset':'local';
 }
 export function workspacePortal(path:string):'owner'|'concierge'|'admin'|null {
@@ -12,4 +16,4 @@ export function workspacePortal(path:string):'owner'|'concierge'|'admin'|null {
  if(/^\/concierge(\/|$)/.test(p))return 'concierge';
  if(/^\/owner(\/|$)/.test(p))return 'owner';return null;
 }
-export function portalOrigin(portal:string){return `https://${portal}.godirect.fr`;}
+export function portalOrigin(portal:string,host=''){return isTestSite(host)?(portal==='admin'?'https://admin-test.godirect.fr':'https://test-platform.godirect.fr'):`https://${portal}.godirect.fr`;}

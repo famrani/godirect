@@ -1,5 +1,6 @@
+import {hostnameRoutingInverted} from './deployment-config.js';
 import {domainAssetId} from './asset-domain.js';
-import {portalFor,workspacePortal,portalOrigin} from './portal-policy.js';
+import {portalFor,workspacePortal,portalOrigin,isTestSite} from './portal-policy.js';
 const types=['boat','car','property','parking','pool'];
 export async function domainScope(store:any,host:string):Promise<any|null>{
  const slug=domainAssetId(host);if(!slug)return null;
@@ -34,7 +35,7 @@ export async function customerScopeFilter(store:any,host:string,uid:string,previ
 }
 export function siteOrigin(a:any,id:string):string|null {
  const type=a?.assetType||a?.type;
- return types.includes(type)&&/^[-\w]{1,128}$/.test(id)?'https://godirect.fr/'+type+'/'+id+'/home':null;
+ return types.includes(type)&&/^[-\w]{1,128}$/.test(id)?(process.env.FIREBASE_WEB_CONFIG_FILE&&(process.env.STRIPE_OWNER_MODE==='test')!==hostnameRoutingInverted()?'https://test-platform.godirect.fr':'https://godirect.fr')+'/'+type+'/'+id+'/home':null;
 }
 export async function matchesSite(store:any,host:string,type:string,id:string):Promise<boolean>{
  if(portalFor(host)!=='asset')return true;
@@ -46,7 +47,7 @@ export async function matchesSite(store:any,host:string,type:string,id:string):P
  const anchor=(await store.db.ref('assets/'+scope.assetType+'/'+scope.assetId).once('value')).val();return asset.ownerId===anchor?.ownerId;
 }
 export function installPortalPages(app:any,store:any){
- app.use((req:any,res:any,next:any)=>{if(req.path.startsWith('/api/platform/admin')&&!['admin','local'].includes(portalFor(String(req.headers.host||''))))return res.status(409).json({error:'admin_portal_required',origin:'https://admin.godirect.fr'});return next();});
+ app.use((req:any,res:any,next:any)=>{if(req.path.startsWith('/api/platform/admin')&&!['admin','local'].includes(portalFor(String(req.headers.host||''))))return res.status(409).json({error:'admin_portal_required',origin:portalOrigin('admin',String(req.headers.host||''))});return next();});
  app.use(async(req:any,res:any,next:any)=>{try{
   if(portalFor(String(req.headers.host||''))!=='asset'||!req.path.startsWith('/api/'))return next();
   const host=String(req.headers.host||'');
@@ -72,14 +73,15 @@ export function installPortalPages(app:any,store:any){
  app.use(async(req:any,res:any,next:any)=>{try{
   if(req.method!=='GET'||req.path.startsWith('/api/')||req.path.startsWith('/__/')||/\.[a-z0-9]{1,6}$/i.test(req.path))return next();
   const host=String(req.headers.host||''),portal=portalFor(host);if(portal==='local')return next();
-  const root='https://godirect.fr', path=req.path, query=req.originalUrl.slice(path.length);
+  const root=isTestSite(host)?'https://test-platform.godirect.fr':'https://godirect.fr', path=req.path, query=req.originalUrl.slice(path.length);
   const wanted=workspacePortal(path);
-  if(wanted==='admin'&&portal!=='admin')return res.redirect(302,'https://admin.godirect.fr'+req.originalUrl);
+  if(wanted==='admin'&&portal!=='admin')return res.redirect(302,portalOrigin('admin',host)+req.originalUrl);
   if(portal==='admin'||portal==='concierge'||host.toLowerCase().replace(/:\d+$/,'').replace(/\.$/,'')==='owner.godirect.fr')return next();
   const short=/^\/b\/([a-z0-9][a-z0-9-]{0,62})\/?$/.exec(path);
-  if(short)return res.redirect(302,'https://'+short[1]+'.godirect.fr/'+query);
+  if(short){const destination=short[1]+'.godirect.fr';if(isTestSite(host)!==isTestSite(destination))return res.sendStatus(404);return res.redirect(302,'https://'+destination+'/'+query);}
   if(portal==='asset'&&/^\/account\/(about|bookings|login|signup|forgotpwd|accept-terms)\/?$/.test(path))return next();
   if(portal==='asset'){
+   if(/^\/contact\/?$/.test(path))return next();
    if(/^\/locations\/?$/.test(path))return res.redirect(302,'/');
    if(/^\/(?:espaces|(?:boat|car|property|parking|pool)\/[^/]+\/espaces)\/?$/.test(path))return res.redirect(302,'/');
    if(/^\/asset-calendar\/(?:boat|car|property|pool|parking)\/[-\w]+\/?$/.test(path))return next();
@@ -93,7 +95,7 @@ export function installPortalPages(app:any,store:any){
    const target=global||path.startsWith(base+'/')?path:base+path;
    return res.redirect(302,root+target+query);
   }
-  if(host.split(':')[0]!=='godirect.fr'){
+  if(host.toLowerCase().split(':')[0]!==new URL(root).hostname){
    const target=path==='/'&&portal==='client'?'/locations':path;
    return res.redirect(302,root+target+query);
   }

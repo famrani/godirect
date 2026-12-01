@@ -1,3 +1,5 @@
+import {adminLoginDestination, isLegacySpacesUrl} from '../../services/login-destination';
+import {AssetAccessService} from '../../services/asset-access.service';
 import {siteReturn} from '../../services/site-return';
 import {ManagementEntryService} from '../../services/management-entry.service';
 import {ReservationAuthService} from '../../services/reservation-auth.service';
@@ -49,7 +51,7 @@ export class LoginComponent {
     public utilSvc: UtilsService,
     private storeDb: StoreDbService,
     private loginSvc: LoginService,
-    private entry:ManagementEntryService,private session:ReservationAuthService,private http:HttpClient,private googleSession:GoogleSessionService
+    private entry:ManagementEntryService,private session:ReservationAuthService,private http:HttpClient,private googleSession:GoogleSessionService,private access:AssetAccessService
   ) {
     this.loginForm = this.fb.group({
       email: [localStorage.getItem('rememberEmail') || '', [Validators.required, Validators.email]],
@@ -114,14 +116,20 @@ export class LoginComponent {
 
   private async postLoginRedirect() {
     const portal=portalFor(window.location.hostname);
-    const fallback=dedicatedPortalHome(window.location.hostname)??(portal==='owner'?'/espaces':'/');
+    const fallback=dedicatedPortalHome(window.location.hostname)??(portal==='owner'?'/locations':'/');
     const requested=this.route.snapshot.queryParamMap.get('returnUrl')||(portal==='asset'?(this.route.snapshot.queryParamMap.get('redirect')||''):this.redirectTo);
-    const target=portal==='admin'&&!/^\/(?:platform\/admin(?:[/?#]|$)|admin-access(?:[/?#]|$))/.test(requested||'')?fallback:siteReturn(requested,window.location.hostname,fallback);
+    let target=portal==='admin'&&!/^\/(?:platform\/admin(?:[/?#]|$)|admin-access(?:[/?#]|$))/.test(requested||'')?fallback:siteReturn(requested,window.location.hostname,fallback);
     try {
       localStorage.removeItem('redirectAfterLogin');
       sessionStorage.removeItem('redirectAfterLogin');
     } catch {}
     await this.session.user();
+    if(await this.access.checkPlatformAdmin()){
+      target=adminLoginDestination(target);
+    }else if(isLegacySpacesUrl(target)||(!requested&&portal==='owner'&&!dedicatedPortalHome(window.location.hostname))){
+      await this.access.refresh();
+      target=this.access.isOwner?'/owner/listings':'/locations';
+    }
     const navigated=await this.router.navigateByUrl(target,{replaceUrl:true});
     if(!navigated&&location.pathname==='/account/login')throw new Error('Connexion réussie, mais impossible d’ouvrir votre espace. Réessayez.');
 

@@ -57,16 +57,6 @@
         <div class="form-text small">{{ 'auto.login.signup.signup.component.admin_role_must_be_granted_by_the_platform' | siteText }}</div>
       </div>
 
-      <!-- Stripe Connect opt-in (only shows for owner/provider) -->
-      <div class="col-12" *ngIf="form.value.role === 'assetOwner' || form.value.role === 'serviceProvider'">
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" id="connectStripe" [(ngModel)]="connectStripeNow"
-            [ngModelOptions]="{standalone: true}">
-          <label class="form-check-label small" for="connectStripe">{{ 'auto.login.signup.signup.component.connect_my_stripe_account_right_after_signup' | siteText }}</label>
-        </div>
-        <div class="form-text small">{{ 'auto.login.signup.signup.component.you_can_also_do_this_later_from_your_dashboard' | siteText }}</div>
-      </div>
-
       <!-- Social links -->
       <div class="col-12">
         <label class="form-label d-flex justify-content-between align-items-center small">{{ 'auto.login.signup.signup.component.social_links' | siteText }}<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" (click)="addSocial()">{{ 'auto.login.signup.signup.component.add_link' | siteText }}</button>
@@ -92,7 +82,7 @@
       <div class="col-12">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.photos_optional' | siteText }}</label>
         <input type="file" class="form-control form-control-sm" (change)="onPhotosInput($event)"
-          multiple />
+          accept="image/jpeg,image/png,image/webp" [disabled]="sending" />
         <div class="form-text small">{{ 'auto.login.signup.signup.component.jpg_png_you_can_add_more_later' | siteText }}</div>
 
         <div class="d-flex flex-wrap gap-2 mt-2" *ngIf="photoUrls.length">
@@ -102,11 +92,17 @@
       </div>
 
       <!-- Firebase-sourced localized versioned acceptance -->
-      <div *ngIf="!customerRegistration" class="col-12"><h2 class="h5">{{legalLabels.conditions}}</h2><p *ngIf="legalError" role="alert">{{legalError}}</p><p>{{legalLabels.signupIntro}} {{legalCatalog?.language}}</p><ul><li *ngFor="let d of legalCatalog?.documents"><a routerLink="/legal" [queryParams]="{role:legalCatalog.role}" target="_blank" rel="noopener">{{d.title}} — {{d.version}}</a></li></ul><label class="form-label" for="legalName">{{legalLabels.name}}</label><input id="legalName" class="form-control" formControlName="legalName" autocomplete="name" maxlength="240"><label class="d-flex gap-2 mt-3"><input type="checkbox" formControlName="adultConfirmed">{{legalLabels.adult}}</label><label class="d-flex gap-2 mt-3"><input type="checkbox" id="acceptTerms" formControlName="acceptTerms">{{legalLabels.agree}}</label><p class="small">{{legalLabels.signIntro}} {{legalLabels.noMarketing}}</p><p class="text-danger" *ngIf="f.acceptTerms.touched && f.acceptTerms.invalid">{{legalLabels.required}}</p></div>
+      <div *ngIf="!customerRegistration" class="col-12"><h2 class="h5">{{legalLabels.conditions}}</h2><p *ngIf="legalLoading" role="status">{{legalLoadingText}}</p><p *ngIf="legalError" role="alert">{{legalError}}</p><button *ngIf="legalError" type="button" class="btn btn-outline-secondary btn-sm mb-2" (click)="loadLegal()">{{retryLegalText}}</button><p>{{legalLabels.signupIntro}} {{legalCatalog?.language}}</p><ul><li *ngFor="let d of legalCatalog?.documents"><a routerLink="/legal" [queryParams]="{role:legalCatalog.role}" target="_blank" rel="noopener">{{d.title}} — {{d.version}}</a></li></ul><label class="form-label" for="legalName">{{legalLabels.name}}</label><input id="legalName" class="form-control" formControlName="legalName" autocomplete="name" maxlength="240"><label class="d-flex gap-2 mt-3"><input type="checkbox" formControlName="adultConfirmed">{{legalLabels.adult}}</label><label class="d-flex gap-2 mt-3"><input type="checkbox" id="acceptTerms" formControlName="acceptTerms">{{legalLabels.agree}}</label><p class="small">{{legalLabels.signIntro}} {{legalLabels.noMarketing}}</p><p class="text-danger" *ngIf="f.acceptTerms.touched && f.acceptTerms.invalid">{{legalLabels.required}}</p></div>
     </div>
 
+    <div *ngIf="submitted && missingFields.length" class="alert alert-warning mt-3" role="alert">
+      {{formHelp}} <ul class="mb-0"><li *ngFor="let field of missingFields">{{field}}</li></ul>
+    </div>
+    <p *ngIf="submitted && legalSubmitMessage" class="alert alert-warning mt-3" role="alert">{{legalSubmitMessage}}</p>
+    <p *ngIf="signupError" class="alert alert-danger mt-3" role="alert">{{signupError}}</p>
+    <p *ngIf="signupStatus" class="mt-3" role="status">{{signupStatus}}</p>
     <div class="d-flex justify-content-end gap-2 mt-4">
-      <button class="btn btn-dark btn-sm rounded-pill px-3" [disabled]="form.invalid || sending || (!customerRegistration && !legalCatalog?.accepting)">
+      <button class="btn btn-dark btn-sm rounded-pill px-3" type="submit" [disabled]="sending">
         {{ sending ? ('ui.messages.t94d7d8ee473f' | siteText) : ('ui.messages.taaf374479756' | siteText) }}
       </button>
     </div>
@@ -161,6 +157,7 @@
         <p class="mb-0">{{ successModalMessage }}<br><br><strong>{{ 'auto.login.signup.signup.component.please_also_check_your_junk_spam_folder' | siteText }}</strong></p>
       </div>
       <div class="modal-footer py-2">
+        <button *ngIf="verificationRetry" type="button" class="btn btn-sm btn-outline-secondary" [disabled]="verificationBusy" (click)="retryVerification()">{{verificationRetryText}}</button>
         <button type="button" class="btn btn-sm btn-dark" (click)="closeSuccessModal()">{{ 'auto.login.signup.signup.component.go_to_login' | siteText }}</button>
       </div>
     </div>

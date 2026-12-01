@@ -4,7 +4,7 @@ import {PortalHomeComponent} from './portals/portal-home.component';
 import {PortalGuard} from './services/portal.guard';
 import {SiteTextPipe} from './home/site-text.pipe';
 import {PlatformAdminComponent} from './platform-admin/platform-admin.component';
-import {PlatformAdminGuard,OwnerWorkspaceGuard,ManagementWorkspaceGuard} from './services/platform-admin.guard';
+import {PlatformAdminGuard,OwnerWorkspaceGuard,ManagementWorkspaceGuard,LegacySpacesGuard} from './services/platform-admin.guard';
 import {PlatformLayoutComponent} from './layout/platform-layout/platform-layout.component';
 import { OwnerListingsComponent } from './owner-listings.component';
 import { ListingPublicationGuard } from './services/listing-publication.guard';
@@ -20,7 +20,7 @@ import { OwnerPaymentsComponent } from './owner-payments.component';
 const legacy = ['home','sorties','bateau','galerie','reserver','book-online','contact','crew','terms','safety','deposit','booking-process','sea-toys','faq','how-it-works','my-bookings','calendar','my-offers','my-proposals','my-payments','my-profile','my-feedbacks','leave-feedback','my-external-bookings','signup','login','forgotpwd'];
 
 const routes: Routes = [
- {path:'espaces',loadComponent:()=>import('./workspace/spaces.component').then(m=>m.SpacesComponent),canActivate:[ManagementWorkspaceGuard]},
+ {path:'espaces',pathMatch:'full',children:[],canActivate:[LegacySpacesGuard]},
  {path:'managed-portfolio',loadComponent:()=>import('./workspace/concierge.component').then(m=>m.ConciergeComponent),canActivate:[ManagementWorkspaceGuard]},
  {path:'site-management',loadComponent:()=>import('./workspace/site-management.component').then(m=>m.SiteManagementComponent)},
   {path:'owner/client-view',loadComponent:()=>import('./workspace/client-space.component').then(m=>m.ClientSpaceComponent),canActivate:[OwnerWorkspaceGuard]},

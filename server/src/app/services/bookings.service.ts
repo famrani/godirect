@@ -59,7 +59,7 @@ export class BookingsService {
   }
   private async bookingSite(req:Request,res:Response,asset:any,id:string):Promise<boolean>{
     const host=String(req.headers.host||''),portal=portalFor(host),type=String(asset.assetType);
-    if(host.toLowerCase().split(':')[0]==='godirect.fr')return true;
+    if(['godirect.fr','test-platform.godirect.fr'].includes(host.toLowerCase().split(':')[0]))return true;
     if(portal==='local'&&['localhost','127.0.0.1','alegriaboat.eu','www.alegriaboat.eu'].includes(host.toLowerCase().replace(/:\d+$/,'')))return true;
     if(portal==='asset'&&await matchesSite(this.firebase,host,type,id))return true;
     if(portal!=='asset'&&String(req.query.admin||'')==='1'){
@@ -280,7 +280,7 @@ export class BookingsService {
 
   rentedAssets=async(req:Request,res:Response)=>{
     const u=await this.authenticatedCustomer(req,res);if(!u)return;
-    if(!['godirect.fr','client.godirect.fr','localhost','127.0.0.1'].includes(String(req.headers.host||'').toLowerCase().split(':')[0]))return res.sendStatus(404);
+    if(!['godirect.fr','test-platform.godirect.fr','client.godirect.fr','localhost','127.0.0.1'].includes(String(req.headers.host||'').toLowerCase().split(':')[0]))return res.sendStatus(404);
     res.setHeader('Cache-Control','private, no-store');
     await this.claimLegacyGuestBookings(u.uid,u.email);
     const rows=await this.bookingsForIndex('bookingsByCustomer',u.uid), out=new Map<string,any>();
