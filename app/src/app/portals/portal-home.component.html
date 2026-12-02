@@ -1,5 +1,5 @@
 <ng-container *ngIf="portal==='asset';else platform">
-<app-owner-listings *ngIf="!restoringSession && access.siteManagerMode;else store"></app-owner-listings>
+<app-owner-listings *ngIf="!restoringSession && access.siteManagerMode && !access.sitePreview;else store"></app-owner-listings>
 <ng-template #store><main class="store-home">
 <p *ngIf="restoringSession" role="status">{{fr?"Vérification de la connexion…":"Checking your session…"}}</p>
 <ng-container *ngIf="!restoringSession">
@@ -22,7 +22,7 @@
     </div>
     <div class="catalog" [class.single-listing]="visibleCards.length===1">
       <article *ngFor="let a of visibleCards">
-        <a *ngIf="a.image" class="listing-photo" [href]="a.base+'/home?view=client'" [attr.aria-label]="a.name"><img [src]="a.image" alt="" decoding="async" (error)="$any($event.target).parentElement.hidden=true"></a>
+        <a *ngIf="a.image" class="listing-photo" [href]="a.base+'/home?view=client'+(access.sitePreview?'&amp;preview=renter':'')" [attr.aria-label]="a.name"><img [src]="a.image" alt="" decoding="async" (error)="$any($event.target).parentElement.hidden=true"></a>
         <div class="listing-copy">
           <p class="listing-category">{{categoryLabel(a.type || 'other')}}</p>
           <h3>{{a.name}}</h3>
@@ -47,7 +47,7 @@
           <p *ngIf="a.city" class="listing-location">{{a.city}}</p>
           <p *ngIf="a.headline" class="listing-headline">{{a.headline}}</p>
           <nav [attr.aria-label]="a.name">
-            <a class="listing-action primary" [href]="a.base+'/home?view=client'">{{fr?'Voir le bien et réserver':'View and book'}} <span aria-hidden="true">→</span></a>
+            <a class="listing-action primary" [href]="a.base+'/home?view=client'+(access.sitePreview?'&amp;preview=renter':'')">{{fr?'Voir le bien et réserver':'View and book'}} <span aria-hidden="true">→</span></a>
             <a class="listing-action" routerLink="/messages" [queryParams]="{contactType:a.type,contactAsset:a.id}">{{fr?'Contacter l’hôte':'Contact the host'}}</a>
           </nav>
         </div>

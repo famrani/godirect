@@ -1,0 +1,27 @@
+.gd-mobile-space,.gd-push{box-sizing:border-box;max-width:65rem;margin:1rem auto;padding:1rem;overflow-wrap:anywhere}.gd-mobile-space nav{display:flex;gap:.75rem;flex-wrap:wrap}.gd-mobile-space nav a,.gd-push button{display:inline-flex;align-items:center;padding:.75rem 1rem;background:#173d37;color:white;border-radius:.6rem;border:0;font:inherit}.gd-push small{display:block}.gd-cover{display:block;width:min(100%,24rem);aspect-ratio:16/9;object-fit:cover;border-radius:.7rem;margin-bottom:.6rem}.gd-cover[hidden]{display:none}
+@media(max-width:700px){.gd-mobile-space nav{display:grid}.gd-mobile-space h1{font-size:1.75rem}.gd-cover{width:100%}.registry-page .site-header,.platform-controls{flex-wrap:wrap}.registry-page .rental-grid,.registry-page .search-fields{grid-template-columns:minmax(0,1fr)}.registry-page input,.registry-page select{max-width:100%;min-width:0;font-size:16px}.gd-push{padding-bottom:2.5rem}}
+
+/* Keep navigation links semantic while giving text actions a consistent touch target. */
+@media (max-width:1100px), (display-mode:standalone) {
+ app-root a[href]:not(.skip-link,.platform-brand):not(:has(img,picture,article,section)) {
+  display:inline-flex;
+  align-items:center;
+  box-sizing:border-box;
+  min-height:44px;
+  max-width:100%;
+  padding:7px 11px;
+  border:1px solid #b9cec4;
+  border-radius:8px;
+  background:#eef5f1;
+  color:#174c40;
+  text-decoration:none;
+  line-height:1.25;
+  overflow-wrap:anywhere;
+ }
+ app-root a[href]:not(.skip-link,.platform-brand):not(:has(img,picture,article,section)):focus-visible {
+  outline:2px solid #39725c;
+  outline-offset:2px;
+ }
+ app-root .account-options a[href] {display:flex;margin:2px 0}
+ app-root .mobile-bottom-nav>a[href] {justify-content:center;flex-direction:column;border-color:transparent;background:transparent;padding:2px;min-height:52px}
+}

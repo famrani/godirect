@@ -1,3 +1,4 @@
+import {isTestSite} from '../../services/portal-policy';
 import {PushButtonComponent} from '../../workspace/push-button.component';
 import {explicitAsset} from '../../services/workspace-navigation';
 import {MessageBadgeComponent} from '../../messaging/message-badge.component';
@@ -29,6 +30,18 @@ export class SharedHeaderComponent implements OnInit {
   if(el.closest('a'))el.closest('header')?.querySelectorAll('details[open]').forEach(d=>d.removeAttribute('open'));
  }
  get site(){return explicitAsset(this.router.url)||dedicatedAsset();}
+ get showMarketplaceSearch(): boolean {
+  return !this.site && !this.access.onOwnerSite && !this.access.isPlatformAdmin &&
+    (!this.access.isManager || this.access.viewMode === 'client') && !this.access.firstListingView;
+ }
+ get modeSwitchLabel(): string {
+  return this.accountText(this.access.viewMode === 'owner' ? 'enterRenterMode' :
+    this.access.accountMode === 'concierge' ? 'conciergeView' : 'returnToOwner');
+ }
+ get marketplaceHref(): string {
+  return typeof location !== 'undefined' && isTestSite(location.hostname)
+    ? 'https://test-platform.godirect.fr/locations' : 'https://godirect.fr/locations';
+ }
  get managementMenu(): boolean { return this.authenticated && this.access.isManager && this.access.viewMode==='owner'; }
  get assetActionPath(){const s=this.site;return s?boatPath(this.managementMenu?'/admin/reservations':'/reserver',s.assetId,s.assetType):'/';}
  get calendarPath(){const s=this.site;return s?boatPath('/admin/calendar',s.assetId,s.assetType):'/';}

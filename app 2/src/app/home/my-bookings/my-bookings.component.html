@@ -1,0 +1,168 @@
+<section class="customer-bookings">
+  <div class="page-heading"><div><span class="eyebrow">GoDirect</span><h1>{{admin?('ui.messages.tf2ccdcd4dd52' | siteText):('ui.pages.t82a698b57518' | siteText)}}</h1><p>{{ "ui.pages.ta5ffc48fb249" | siteText }}</p></div><button type="button" (click)="refresh()" [disabled]="loading || !!busy">{{ "ui.pages.t9d3b2a7d8b0d" | siteText }}</button></div>
+  <p *ngIf="error" class="notice error" role="alert">{{ error | siteText }}</p>
+  <p *ngIf="paymentMessage" class="notice" role="status">{{ paymentMessage | siteText }}</p>
+  <details *ngIf="admin && !selected" class="booking-card" [open]="createOpen"><summary>{{ "ui.pages.tdb3f8932a7a9" | siteText }}</summary>
+    <app-generic-asset-booking *ngIf="ctx.resourceType !== 'car'" [kind]="bookingKind" [admin]="true"></app-generic-asset-booking>
+    <app-car-booking *ngIf="ctx.resourceType === 'car'"></app-car-booking>
+  </details>
+  <p *ngIf="loading" aria-live="polite">{{ "ui.pages.t8e22b9999d31" | siteText }}</p>
+  <ng-container *ngIf="!selected">
+  <h2>{{ "ui.pages.t5ae4e5874c90" | siteText }}</h2><p *ngIf="!loading && !upcoming.length">{{ "ui.pages.tdae685e69915" | siteText }}</p>
+  <article *ngFor="let b of upcoming" class="booking-card">
+    <div class="card-heading"><h3>{{ b.assetType | siteText }} · {{b.assetId}}</h3><span class="status" [class.confirmed]="b.status==='confirmed'">{{ reservationStatus(b) | siteText }}</span></div>
+    <p>{{b.startAt | date:'medium'}} — {{b.endAt | date:'medium'}}</p>
+    <app-message-link [threadId]="b.messageThreadId||''" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id"></app-message-link><app-message-link *ngIf="admin" audience="management" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id"></app-message-link><p class="price">{{b.rentalAmount | number:'1.2-2'}} {{b.currency || 'EUR'}}</p>
+    <div class="reservation-status-steps"><span [class.done]="depositDone(b)">{{ "ui.pages.t79f9f1012a3f" | siteText }} {{depositDone(b)?('ui.pages.t75cc10149318' | siteText):('ui.pages.t3b28057050c4' | siteText)}}</span><span [class.done]="warrantyDone(b)">{{ warrantyLabel(b) | siteText }}</span><span [class.done]="b.workflow?.adminApproved">{{ "ui.pages.td4dbee0f76ac" | siteText }} {{b.workflow?.adminApproved?('ui.messages.te3130f49f2ae' | siteText):('ui.pages.t5fba9c16f0e5' | siteText)}}</span></div>
+    <div class="actions"><button type="button" (click)="open(b)" [disabled]="!!busy">{{ "ui.pages.tc6565c1527e9" | siteText }}</button><button type="button" *ngIf="active(b) && !cancellationLocked(b)" (click)="startEdit(b)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.t6d2f5f3af29a" | siteText }}</span><span class="gd-short">{{compactLabel('Modifier','Edit',('ui.pages.t6d2f5f3af29a' | siteText))}}</span></button><button type="button" class="primary" *ngIf="canPay(b,'booking_deposit')" (click)="pay(b,'booking_deposit')" [disabled]="!!busy">{{ "ui.pages.tad999d81c402" | siteText }} {{b.bookingDeposit}} {{b.currency}}</button></div>
+    <div class="actions" *ngIf="canWriteReview(b)"><button type="button" class="primary" (click)="startReview(b)">{{admin?reviewLabel('Évaluer le locataire','Review the renter'):reviewLabel('Laisser un avis','Leave a review')}}</button></div>
+    <ng-container *ngTemplateOutlet="reviewForm; context: {$implicit:b}"></ng-container>
+    <p *ngIf="b.financialReviewRequired" class="notice">{{ "ui.pages.t35b8f6a61721" | siteText }}</p>
+  </article>
+
+  </ng-container>
+  <section *ngIf="selected" class="booking-card detail" [attr.aria-label]="'ui.pages.t293b5d516377' | siteText">
+    <div class="card-heading"><div><span class="eyebrow">{{ "ui.pages.t293b5d516377" | siteText }}</span><h2>{{selected.customerName}}</h2></div><button type="button" (click)="backToBookings()" [disabled]="!!busy">{{reviewLabel('← Retour aux réservations','← Back to bookings')}}</button></div>
+    <p class="reference" [title]="selected.id || selected.bookingId">{{shortBookingReference(selected.id || selected.bookingId)}}</p>
+    <p>{{selected.customerEmail}} · {{selected.customerPhone}}</p>
+    <section class="notice" *ngIf="admin && selected.status==='pending' && selected.renterReviews" aria-label="Avis sur le locataire">
+      <details *ngIf="selected.renterRating; else noRenterReviews">
+        <summary>★ {{selected.renterRating.average | number:'1.1-1'}} / 5 · {{selected.renterRating.count}} {{reviewLabel('avis sur le locataire','reviews about the renter')}}</summary>
+        <div *ngFor="let review of selected.renterReviews">
+          <p><strong>{{review.rating}} / 5</strong><small *ngIf="review.date"> · {{review.date.slice(0,10)}}</small></p>
+          <p *ngIf="review.comments">{{review.comments}}</p>
+        </div>
+      </details>
+      <ng-template #noRenterReviews><p>{{reviewLabel('Aucun avis sur ce locataire pour le moment.','No reviews about this renter yet.')}}</p></ng-template>
+    </section>
+    <p *ngIf="admin && selected.status==='pending' && selected.renterReviewsUnavailable" class="notice">{{reviewLabel('Avis indisponibles pour le moment. Rouvre la réservation pour réessayer.','Reviews are temporarily unavailable. Reopen the booking to try again.')}}</p>
+    <p>{{selected.startAt | date:'medium'}} — {{selected.endAt | date:'medium'}}</p>
+    <p><span class="status" [class.confirmed]="selected.status==='confirmed'">{{ reservationStatus(selected) | siteText }}</span></p>
+    <div class="amounts">
+      <div><span><span class="gd-full">{{ "ui.pages.taf42c6b10bf9" | siteText }}</span><span class="gd-short">{{compactLabel('Location','Rental',('ui.pages.taf42c6b10bf9' | siteText))}}</span></span><strong>{{selected.rentalAmount | number:'1.2-2'}} {{selected.currency}}</strong></div>
+      <div><span>{{ "ui.pages.t79f9f1012a3f" | siteText }}</span><strong>{{selected.bookingDeposit | number:'1.2-2'}} {{selected.currency}}</strong><small>{{depositDone(selected)?('ui.messages.t3893f70d45c4' | siteText):('ui.messages.t4999346b25bc' | siteText)}}</small></div>
+      <div><span><span class="gd-full">{{ "ui.pages.t0b5c7c5e47a7" | siteText }}</span><span class="gd-short">{{compactLabel('Solde','Balance',('ui.pages.t0b5c7c5e47a7' | siteText))}}</span></span><strong>{{selected.balanceAmount | number:'1.2-2'}} {{selected.currency}}</strong><small>{{balanceDone(selected)?('ui.messages.t3893f70d45c4' | siteText):('ui.messages.t4999346b25bc' | siteText)}}</small></div>
+      <div><span><span class="gd-full">{{ "ui.pages.td3e7b46b738f" | siteText }}</span><span class="gd-short">{{compactLabel('Caution max.','Max. deposit',('ui.pages.td3e7b46b738f' | siteText))}}</span></span><strong>{{selected.securityDeposit | number:'1.2-2'}} {{selected.currency}}</strong><small>{{ warrantyLabel(selected) | siteText }}</small></div>
+    </div>
+    <div class="actions" *ngIf="canWriteReview(selected)"><button type="button" class="primary" (click)="startReview(selected)">{{admin?reviewLabel('Évaluer le locataire','Review the renter'):reviewLabel('Laisser un avis','Leave a review')}}</button></div>
+    <ng-container *ngTemplateOutlet="reviewForm; context: {$implicit:selected}"></ng-container>
+    <p *ngIf="selected.reviewEligible===false && !selected.reviewSubmitted && hasEnded(selected) && selected.managementPermissions?.financial!==false && (selected.status==='confirmed'||selected.status==='completed')" class="help">{{reviewLabel('L’avis sera disponible après vérification du règlement complet de la réservation.','You can leave a review once full payment has been verified.')}}</p>
+    <p *ngIf="selected.financialReviewRequired" class="notice">{{ "ui.pages.t44300432be8e" | siteText }}</p>
+    <div *ngIf="!editing" class="actions">
+      <button type="button" *ngIf="active(selected) && !cancellationLocked(selected)" (click)="startEdit(selected)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.t6d2f5f3af29a" | siteText }}</span><span class="gd-short">{{compactLabel('Modifier','Edit',('ui.pages.t6d2f5f3af29a' | siteText))}}</span></button>
+      <button type="button" class="primary" *ngIf="canPay(selected,'booking_deposit')" (click)="pay(selected,'booking_deposit')" [disabled]="!!busy">{{ "ui.pages.t4d66607dac3a" | siteText }}</button>
+      <button type="button" class="primary" *ngIf="canPay(selected,'balance')" (click)="pay(selected,'balance')" [disabled]="!!busy">{{offer('payBalance')}}</button>
+      <button type="button" *ngIf="canPay(selected,'security_deposit')" (click)="pay(selected,'security_deposit')" [disabled]="!!busy">{{ "ui.pages.tc19651206d81" | siteText }}</button>
+      <button type="button" *ngIf="admin && active(selected) && !cancellationLocked(selected) && !selected.workflow?.adminApproved" (click)="approve(selected)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.td8f2c32eec62" | siteText }}</span><span class="gd-short">{{compactLabel('Approuver','Approve',('ui.pages.td8f2c32eec62' | siteText))}}</span></button>
+      <label *ngIf="admin && selected.managementPermissions?.financial!==false && active(selected) && !cancellationLocked(selected) && selected.refundRequestAllowed!==false && selected.workflow?.depositPaid && selected.bookingDeposit>0"><input type="checkbox" [(ngModel)]="refundCancellationDeposit"> {{compactLabel('Rembourser aussi l’acompte','Also refund the deposit','Also refund the deposit')}}</label>
+      <button type="button" *ngIf="admin && selected.managementPermissions?.financial!==false && active(selected) && selected.refundRequestAllowed!==false && selected.cancellation?.mode!=='past_refund'" (click)="cancelAdmin(selected)" [disabled]="!!busy">{{cancellationLocked(selected)?('ui.messages.t452e77e20f3a' | siteText):compactLabel('Confirmer l’annulation','Confirm cancellation','Confirm cancellation')}}</button>
+      <button type="button" *ngIf="admin && selected.managementPermissions?.financial!==false && cancellationLocked(selected)" (click)="checkCancellation(selected)" [disabled]="!!busy">{{ "ui.pages.t270064cc4bda" | siteText }}</button>
+      <button type="button" *ngIf="!admin && active(selected) && selected.refundRequestAllowed!==false && selected.cancellationRequestStatus !== 'pending' && !cancellationLocked(selected)" (click)="requestCancellation(selected)" [disabled]="!!busy">{{ "ui.pages.t1e7e2d808ffa" | siteText }}</button>
+    </div>
+    <section *ngIf="selected.paymentMode==='cash'" class="notice">
+      <strong>Paiement à la remise du bien</strong>
+      <p *ngIf="!selected.cashSettlement">Sans acompte. Le reste à payer par carte sera disponible après enregistrement des espèces par le propriétaire.</p>
+      <p *ngIf="selected.cashSettlement as cash">Location encaissée en espèces : {{cash.cashMinor/100 | number:'1.2-2'}} {{selected.currency}} <span *ngIf="cash.rentReturnedAt">· Restituée</span><br>Caution en espèces : {{cash.warrantyMinor/100 | number:'1.2-2'}} {{selected.currency}} <span *ngIf="cash.warrantyReturnedAt">· Restituée</span></p>
+      <p *ngIf="selected.cashSettlement && !selected.cashSettlement.rentReturnedAt && !balanceDone(selected)">Reste par carte : {{selected.balanceAmount | number:'1.2-2'}} {{selected.currency}}</p>
+      <ng-container *ngIf="admin && selected.managementPermissions?.financial!==false">
+        <div *ngIf="selected.status==='confirmed' && !selected.cashSettlement && !paymentBlocked(selected)">
+          <label>Espèces reçues pour la location ({{selected.currency}})<input type="number" min="0" step="0.01" [max]="selected.rentalAmount" [(ngModel)]="cashReceived"></label>
+          <label *ngIf="selected.securityDeposit>0"><input type="checkbox" [(ngModel)]="cashWarrantyReceived"> Caution en espèces reçue ({{selected.securityDeposit}} {{selected.currency}})</label>
+          <button type="button" [disabled]="!!busy || cashReceived===null || cashReceived<0 || cashReceived>selected.rentalAmount || (selected.securityDeposit>0 && !cashWarrantyReceived)" (click)="recordCash(selected,'receive')">Enregistrer la remise du bien</button>
+        </div>
+        <button type="button" *ngIf="selected.cashSettlement?.warrantyMinor && !selected.cashSettlement?.warrantyReturnedAt" [disabled]="!!busy" (click)="recordCash(selected,'return_warranty')">Confirmer la restitution de la caution</button>
+        <button type="button" *ngIf="selected.cashSettlement?.cashMinor && !selected.cashSettlement?.rentReturnedAt && active(selected)" [disabled]="!!busy" (click)="recordCash(selected,'return_rent')">Confirmer le remboursement des espèces avant annulation</button>
+      </ng-container>
+    </section>
+    <p *ngIf="cancellationNotice" class="notice" role="status">{{cancellationNotice}}</p>
+    <div *ngIf="selected.cancellationRequestStatus==='pending'" class="notice">
+      <p>{{ "ui.pages.t5a8b34eb6452" | siteText }}</p>
+      <ng-container *ngIf="!admin"><p>{{compactLabel('Les paiements sont suspendus. Retirez votre demande pour reprendre le paiement.','Payments are paused. Withdraw your request to resume.','Payments are paused. Withdraw your request to resume.')}}</p>
+      <button type="button" *ngIf="canWithdrawCancellation(selected)" [disabled]="!!busy" (click)="withdrawCancellation(selected)">{{compactLabel('Retirer la demande d’annulation','Withdraw cancellation request','Withdraw cancellation request')}}</button></ng-container>
+    </div>
+    <section *ngIf="!admin && !paymentBlocked(selected) && warrantyDone(selected) && selected.workflow?.warrantyProvidedProof?.kind==='security_deposit' && !warrantyConsentDone(selected)"><label><input type="checkbox" [(ngModel)]="warrantyAccepted"> {{warrantyText('accept')}} {{selected.securityDeposit|number:'1.2-2'}} {{selected.currency}}.</label><p>{{warrantyText('consentHelp')}}</p><button (click)="authorizeWarranty()" [disabled]="!!busy || !warrantyAccepted">{{warrantyText('authorize')}}</button></section>
+    <section *ngIf="warrantyCharges(selected).length"><h3>{{warrantyText('warrantyPayments')}}</h3><article *ngFor="let c of warrantyCharges(selected)"><strong>{{c.amountMinor/100|number:'1.2-2'}} {{selected.currency}} — {{warrantyText('status_'+c.status)}}</strong><p>{{c.reason}}</p><button *ngIf="!admin && !paymentBlocked(selected) && (c.status==='requires_action'||c.status==='requires_confirmation')" (click)="validateWarrantyCharge(selected,c)" [disabled]="!!busy">{{warrantyText('validate')}}</button></article></section>
+    <p *ngIf="!admin && selected.paymentMode!=='cash' && !paymentBlocked(selected) && !warrantyDone(selected) && selected.securityDeposit>0" class="help">{{ "ui.pages.t161364db700d" | siteText }}</p>
+    <section *ngIf="selected.cancellation" class="notice" aria-live="polite">
+      <strong>{{ selected.cancellation.mode==='past_refund' && selected.cancellation.status==='completed' ? reviewLabel('Paiements par carte remboursés','Card payments refunded') : (reservationStatus(selected) | siteText) }}</strong>
+      <p *ngIf="cancellationLocked(selected)">{{ "ui.pages.tc312bce9ad85" | siteText }}</p>
+      <p *ngIf="selected.cancellation.error" class="error">{{ "ui.pages.tc7919d17707b" | siteText }} {{selected.cancellation.error}}</p>
+      <p *ngFor="let refund of selected.cancellation.items">{{ refundKind(refund.kind) | siteText }} : {{ refundLabel(refund.status) | siteText }}<span *ngIf="refund.collected"> — {{refund.refunded / 100 | number:'1.2-2'}} / {{refund.collected / 100 | number:'1.2-2'}} {{refund.currency | uppercase}}</span><span *ngIf="refund.pending"> ({{refund.pending / 100 | number:'1.2-2'}} {{ "ui.pages.t9f81f5f3f4c7" | siteText }}</span></p>
+      <p *ngIf="selected.cancellation.status==='completed' && selected.cancellation.mode!=='past_refund'">{{ "ui.pages.tb8e3973dd1a0" | siteText }}</p>
+    </section>
+    <p *ngIf="selected.comments && !editing">{{selected.comments}}</p>
+    <form *ngIf="editing" (ngSubmit)="saveEdit()" class="edit-form">
+      <h3><span class="gd-full">{{ "ui.pages.t6d2f5f3af29a" | siteText }}</span><span class="gd-short">{{compactLabel('Modifier','Edit',('ui.pages.t6d2f5f3af29a' | siteText))}}</span></h3>
+      <p *ngIf="financialLocked(selected)" class="notice">{{ "ui.pages.t61e1d39559d8" | siteText }}</p>
+      <p *ngIf="!financialLocked(selected)" class="help">{{ "ui.pages.t7b4dee957e6b" | siteText }}</p>
+      <div class="form-grid">
+        <label>{{ "ui.pages.t7ff20370c8e0" | siteText }}<input name="customerName" [(ngModel)]="editForm.customerName" required maxlength="200"></label>
+        <label>{{ "ui.pages.t84add5b29527" | siteText }}<input name="customerEmail" type="email" [(ngModel)]="editForm.customerEmail" [disabled]="!admin" required></label>
+        <label>{{ "ui.pages.td3b023eabc9c" | siteText }}<input name="customerPhone" [(ngModel)]="editForm.customerPhone" maxlength="80"></label>
+        <label>{{ "ui.pages.tea5b33893e5b" | siteText }}<input name="startLocal" type="datetime-local" [(ngModel)]="editForm.startLocal" [disabled]="financialLocked(selected)" required></label>
+        <label>{{ "ui.pages.tf6a2d77d389d" | siteText }}<input name="endLocal" type="datetime-local" [(ngModel)]="editForm.endLocal" [disabled]="financialLocked(selected)" required></label>
+        <ng-container *ngIf="selected.assetType==='car'">
+          <label>{{ "ui.pages.t4786ef9c6b0f" | siteText }}<input name="pickupLocation" [(ngModel)]="editForm.pickupLocation" maxlength="200"></label>
+          <label>{{ "ui.pages.t23f397112f95" | siteText }}<input name="returnLocation" [(ngModel)]="editForm.returnLocation" maxlength="200"></label>
+          <label>{{ "ui.pages.t2a7b83a2f65a" | siteText }}<input name="driverAge" type="number" min="18" max="100" [(ngModel)]="editForm.driverAge" required></label>
+          <label>{{ "ui.pages.tc22a91310375" | siteText }}<input name="licenseCountry" [(ngModel)]="editForm.licenseCountry" minlength="2" maxlength="3" required></label>
+          <label class="check"><input name="additionalDriver" type="checkbox" [(ngModel)]="editForm.additionalDriver" [disabled]="financialLocked(selected)"> {{ "ui.pages.t923e890c9a0d" | siteText }}</label>
+          <label class="check"><input name="childSeat" type="checkbox" [(ngModel)]="editForm.childSeat" [disabled]="financialLocked(selected)"> {{ "ui.pages.t247c1e5ced94" | siteText }}</label>
+        </ng-container>
+        <label *ngIf="selected.assetType==='parking'">{{ "ui.pages.t678a4af267da" | siteText }}<input name="vehiclePlate" [(ngModel)]="editForm.vehiclePlate" maxlength="80"></label>
+        <label *ngIf="selected.assetType!=='car' && selected.assetType!=='parking'">{{ "ui.pages.t93a4bcbadea4" | siteText }}<input name="guests" type="number" min="1" [(ngModel)]="editForm.guests" required></label>
+        <ng-container *ngIf="admin">
+          <label><span class="gd-full">{{ "ui.pages.taf42c6b10bf9" | siteText }}</span><span class="gd-short">{{compactLabel('Location','Rental',('ui.pages.taf42c6b10bf9' | siteText))}}</span><input name="rentalAmount" type="number" min="0.01" step="0.01" [(ngModel)]="editForm.rentalAmount" [disabled]="financialLocked(selected)" required></label>
+          <label>{{ "ui.pages.t79f9f1012a3f" | siteText }}<input name="bookingDeposit" type="number" min="0" step="0.01" [(ngModel)]="editForm.bookingDeposit" [disabled]="financialLocked(selected)" required></label>
+          <label>{{ "ui.pages.t55a89527100d" | siteText }}<input name="securityDeposit" type="number" min="0" step="0.01" [(ngModel)]="editForm.securityDeposit" [disabled]="financialLocked(selected)" required></label>
+        </ng-container>
+      </div>
+      <label>{{ "ui.pages.tdbdeccaf80ad" | siteText }}<textarea name="comments" rows="3" maxlength="4000" [(ngModel)]="editForm.comments"></textarea></label>
+      <p *ngIf="error" class="notice error">{{ error | siteText }}</p>
+      <div class="actions"><button type="submit" class="primary" [disabled]="!!busy">{{busy==='edit'?('ui.messages.te7d5f232d832' | siteText):('ui.messages.t2a9459212807' | siteText)}}</button><button type="button" (click)="editing=false" [disabled]="!!busy">{{ "ui.pages.tdff27bb04493" | siteText }}</button></div>
+    </form>
+  </section>
+
+  <section *ngIf="checkout && !paymentBlocked(selected)" class="booking-card payment-panel" [attr.aria-label]="'ui.pages.tad9bf9dd43b5' | siteText">
+    <p *ngIf="checkout.checkout.stripeMode==='test'" class="notice" role="status">{{ "ui.pages.t2a6e31953843" | siteText }}</p>
+    <span class="eyebrow">{{ "ui.pages.t6d3771de8e3a" | siteText }}</span><h2>{{ paymentTitle(checkout.kind) | siteText }}</h2>
+    <p *ngIf="checkout.kind==='security_deposit'">{{ "ui.pages.t1792574188a6" | siteText }} {{checkout.amount}} {{checkout.currency}}{{ "ui.pages.t0e1858a6665b" | siteText }}</p>
+    <p *ngIf="checkout.kind!=='security_deposit'">{{ "ui.pages.tbf63ab8774b1" | siteText }} <strong>{{checkout.amount | number:'1.2-2'}} {{checkout.currency}}</strong></p>
+    <label *ngIf="checkout.kind==='security_deposit'"><input type="checkbox" [(ngModel)]="warrantyAccepted"> {{warrantyText('accept')}} {{checkout.amount|number:'1.2-2'}} {{checkout.currency}}. <small>{{warrantyText('consentHelp')}}</small></label>
+    <div #paymentHost class="payment-element"></div>
+    <p *ngIf="error" class="notice error">{{ error | siteText }}</p>
+    <div class="actions"><button type="button" class="primary" [disabled]="!!busy || (checkout.kind==='security_deposit' && !warrantyAccepted)" (click)="confirmPayment()">{{busy==='payment'?('ui.messages.t22ddf9388cea' | siteText):checkout.kind==='security_deposit'?('ui.messages.t64d17e0f5f47' | siteText):('ui.messages.tabefff5f023b' | siteText)}}</button><button type="button" [disabled]="!!busy" (click)="closePayment()">{{ "ui.pages.tf201a632220e" | siteText }}</button></div>
+  </section>
+  <ng-container *ngIf="!selected">
+  <h2>{{ "ui.pages.t47d9a55512ce" | siteText }}</h2><p *ngIf="!loading && !past.length">{{ "ui.pages.td6328bc603a4" | siteText }}</p>
+  <article *ngFor="let b of past" class="booking-card"><div class="card-heading"><h3>{{ b.assetType | siteText }} · {{b.assetId}}</h3><span class="status">{{ reservationStatus(b) | siteText }}</span></div><p>{{b.startAt | date:'medium'}} — {{b.endAt | date:'medium'}}</p><div class="actions"><button type="button" (click)="open(b)">{{ "ui.pages.tc6565c1527e9" | siteText }}</button><button *ngIf="canWriteReview(b)" type="button" class="primary" (click)="startReview(b)">{{admin?reviewLabel('Évaluer le locataire','Review the renter'):reviewLabel('Laisser un avis','Leave a review')}}</button></div>
+    <ng-container *ngTemplateOutlet="reviewForm; context: {$implicit:b}"></ng-container>
+  </article>
+  </ng-container>
+  <p *ngIf="reviewNotice" role="status">{{reviewNotice}}</p>
+</section>
+
+<ng-template #reviewForm let-b>
+    <p *ngIf="b.reviewSubmitted">{{reviewLabel('Avis déjà laissé','Review submitted')}}</p>
+    <div *ngIf="reviewKey===b.id && canWriteReview(b)">
+      <label>{{reviewLabel('Note sur 5','Rating out of 5')}} <select [(ngModel)]="reviewScore"><option [ngValue]="null" disabled>{{reviewLabel('Choisir une note','Choose a rating')}}</option><option *ngFor="let score of reviewScores" [ngValue]="score">{{score}} / 5</option></select></label>
+      <label>{{reviewLabel('Commentaire (facultatif)','Comment (optional)')}} <textarea [(ngModel)]="reviewComment" maxlength="2000"></textarea></label>
+      <div class="actions"><button type="button" class="primary" [disabled]="reviewSaving||reviewScore===null" (click)="saveReview(b)">{{reviewLabel('Envoyer','Submit')}}</button><button type="button" [disabled]="reviewSaving" (click)="reviewKey='';reviewNotice=''">{{reviewLabel('Fermer','Close')}}</button></div>
+    </div>
+</ng-template>
+
+<dialog #cancellationDialog class="cancel-dialog" aria-labelledby="cancel-dialog-title" aria-describedby="cancel-dialog-intro cancel-dialog-note" (close)="cancellationTarget=null">
+  <div class="cancel-dialog-body">
+    <span class="cancel-symbol" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-11 4 4 4m0-4-4 4"/></svg>
+    </span>
+    <p class="cancel-kicker">{{cancellationCopy.section}}</p>
+    <h2 id="cancel-dialog-title">{{cancellationCopy.title}}</h2>
+    <p id="cancel-dialog-intro">{{cancellationCopy.intro}}</p>
+    <p id="cancel-dialog-note">{{cancellationCopy.note}}</p>
+    <div class="cancel-dialog-actions">
+      <button type="button" autofocus (click)="dismissCancellation()">{{cancellationCopy.keep}}</button>
+      <button type="button" class="send-cancellation" [disabled]="!!busy" (click)="confirmCancellation()">{{cancellationCopy.send}}</button>
+    </div>
+  </div>
+</dialog>

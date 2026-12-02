@@ -41,3 +41,20 @@
  .pwa-history button{min-width:44px;min-height:44px;border:0;border-radius:8px;background:transparent;color:#173b36;font-size:20px;cursor:pointer}
  .pwa-history button:disabled{opacity:.32;cursor:default}
 }
+
+.site-preview-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 6px 12px;
+  background: #eaf2ed;
+  color: #173b36;
+}
+.site-preview-toolbar a {
+  padding: 6px 10px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}

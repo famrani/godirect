@@ -1,0 +1,165 @@
+<div class="container py-5 auth-shell">
+  <div class="auth-brand">
+    <span class="auth-eyebrow">{{ 'ui.signup.brand' | siteText:'GoDirect' }}</span>
+    <div class="auth-mark">G</div>
+    <h1 class="h4 mb-1">{{ 'auto.login.signup.signup.component.create_your_account' | siteText }}</h1>
+    <p class="text-muted small mb-4">{{ 'auto.login.signup.signup.component.prepare_your_charter_manage_your_details_and_confi' | siteText }}</p>
+  </div>
+
+  <div *ngIf="success" class="alert alert-success py-2">{{ 'auto.login.signup.signup.component.account_created_successfully_please_check_your_inb' | siteText }}</div>
+
+  <form [formGroup]="form" (ngSubmit)="signupWithEmail()" novalidate>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.first_name' | siteText }}</label>
+        <input class="form-control form-control-sm" formControlName="firstname" />
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.last_name' | siteText }}</label>
+        <input class="form-control form-control-sm" formControlName="lastname" />
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.display_name_optional' | siteText }}</label>
+        <input class="form-control form-control-sm" formControlName="displayName" [placeholder]="'auto.login.signup.signup.component.public_name' | siteText" />
+      </div>
+      <div class="col-md-6">
+        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.country' | siteText }}</label>
+        <input class="form-control form-control-sm" formControlName="country" [placeholder]="'auto.login.signup.signup.component.fr' | siteText" />
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.email' | siteText }}</label>
+        <input type="email" class="form-control form-control-sm" formControlName="email"
+          [class.is-invalid]="f.email.touched && f.email.invalid" />
+        <div class="invalid-feedback" *ngIf="f.email.touched && f.email.hasError('required')">{{ 'auto.login.signup.signup.component.email_is_required' | siteText }}</div>
+        <div class="invalid-feedback" *ngIf="f.email.touched && f.email.hasError('email')">{{ 'auto.login.signup.signup.component.enter_a_valid_email' | siteText }}</div>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.phone_optional' | siteText }}</label>
+        <input class="form-control form-control-sm" formControlName="phone" placeholder="+33 6 ..." />
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.password' | siteText }}</label>
+        <input type="password" class="form-control form-control-sm" formControlName="password"
+          [class.is-invalid]="f.password.touched && f.password.invalid" />
+        <div class="invalid-feedback" *ngIf="f.password.touched && f.password.hasError('required')">{{ 'auto.login.signup.signup.component.password_is_required' | siteText }}</div>
+        <div class="invalid-feedback" *ngIf="f.password.touched && f.password.hasError('minlength')">{{ 'auto.login.signup.signup.component.minimum_6_characters' | siteText }}</div>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.account_type' | siteText }}</label>
+        <select class="form-select form-select-sm" formControlName="role">
+          <option *ngFor="let r of roles" [value]="r.id">{{r.labelKey | siteText}}</option>
+        </select>
+        <div class="form-text small">{{ 'auto.login.signup.signup.component.admin_role_must_be_granted_by_the_platform' | siteText }}</div>
+      </div>
+
+      <!-- Social links -->
+      <div class="col-12">
+        <label class="form-label d-flex justify-content-between align-items-center small">{{ 'auto.login.signup.signup.component.social_links' | siteText }}<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" (click)="addSocial()">{{ 'auto.login.signup.signup.component.add_link' | siteText }}</button>
+        </label>
+
+        <div *ngFor="let s of socials.controls; let i = index" class="row g-2 align-items-center mb-2">
+          <div class="col-md-3">
+            <input class="form-control form-control-sm" [formControl]="socialControl(i, 'label')" [placeholder]="'auto.login.signup.signup.component.instagram' | siteText" />
+          </div>
+          <div class="col-md-8">
+            <input class="form-control form-control-sm" [formControl]="socialControl(i, 'url')"
+              [placeholder]="'auto.login.signup.signup.component.https_instagram_com_yourname' | siteText" />
+          </div>
+          <div class="col-md-1 text-end">
+            <button type="button" class="btn btn-link text-danger p-0" (click)="removeSocial(i)" [title]="'auto.login.signup.signup.component.remove' | siteText">
+              <i class="bi bi-x-lg"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Photos upload -->
+      <div class="col-12">
+        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.photos_optional' | siteText }}</label>
+        <input type="file" class="form-control form-control-sm" (change)="onPhotosInput($event)"
+          accept="image/jpeg,image/png,image/webp" [disabled]="sending" />
+        <div class="form-text small">{{ 'auto.login.signup.signup.component.jpg_png_you_can_add_more_later' | siteText }}</div>
+
+        <div class="d-flex flex-wrap gap-2 mt-2" *ngIf="photoUrls.length">
+          <img *ngFor="let url of photoUrls" [src]="url" class="rounded border"
+            style="width:108px;height:80px;object-fit:cover;">
+        </div>
+      </div>
+
+      <!-- Firebase-sourced localized versioned acceptance -->
+      <div *ngIf="!customerRegistration" class="col-12"><h2 class="h5">{{legalLabels.conditions}}</h2><p *ngIf="legalLoading" role="status">{{legalLoadingText}}</p><p *ngIf="legalError" role="alert">{{legalError}}</p><button *ngIf="legalError" type="button" class="btn btn-outline-secondary btn-sm mb-2" (click)="loadLegal()">{{retryLegalText}}</button><p>{{legalLabels.signupIntro}} {{legalCatalog?.language}}</p><ul><li *ngFor="let d of legalCatalog?.documents"><a routerLink="/legal" [queryParams]="{role:legalCatalog.role}" target="_blank" rel="noopener">{{d.title}} — {{d.version}}</a></li></ul><label class="form-label" for="legalName">{{legalLabels.name}}</label><input id="legalName" class="form-control" formControlName="legalName" autocomplete="name" maxlength="240"><label class="d-flex gap-2 mt-3"><input type="checkbox" formControlName="adultConfirmed">{{legalLabels.adult}}</label><label class="d-flex gap-2 mt-3"><input type="checkbox" id="acceptTerms" formControlName="acceptTerms">{{legalLabels.agree}}</label><p class="small">{{legalLabels.signIntro}} {{legalLabels.noMarketing}}</p><p class="text-danger" *ngIf="f.acceptTerms.touched && f.acceptTerms.invalid">{{legalLabels.required}}</p></div>
+    </div>
+
+    <div *ngIf="submitted && missingFields.length" class="alert alert-warning mt-3" role="alert">
+      {{formHelp}} <ul class="mb-0"><li *ngFor="let field of missingFields">{{field}}</li></ul>
+    </div>
+    <p *ngIf="submitted && legalSubmitMessage" class="alert alert-warning mt-3" role="alert">{{legalSubmitMessage}}</p>
+    <p *ngIf="signupError" class="alert alert-danger mt-3" role="alert">{{signupError}}</p>
+    <p *ngIf="signupStatus" class="mt-3" role="status">{{signupStatus}}</p>
+    <div class="d-flex justify-content-end gap-2 mt-4">
+      <button class="btn btn-dark btn-sm rounded-pill px-3" type="submit" [disabled]="sending">
+        {{ sending ? ('ui.messages.t94d7d8ee473f' | siteText) : ('ui.messages.taaf374479756' | siteText) }}
+      </button>
+    </div>
+  </form>
+
+  <div class="text-center text-muted my-3 small">{{ 'auto.login.signup.signup.component.or' | siteText }}</div>
+
+  <div class="d-grid">
+    <button class="btn btn-outline-dark btn-sm rounded-pill" (click)="signupWithGoogle()" [disabled]="sending || (!customerRegistration && (!legalCatalog?.accepting || !form.value.acceptTerms || !form.value.adultConfirmed || f.legalName.invalid))">
+      <span class="d-inline-flex align-items-center gap-2">
+        <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="16" height="16" alt="">{{ 'auto.login.signup.signup.component.continue_with_google' | siteText }}</span>
+    </button>
+  </div>
+
+  <hr class="my-4">
+
+  <div class="text-center">
+    <span class="text-muted me-1 small">{{ 'auto.login.signup.signup.component.already_have_an_account' | siteText }}</span>
+    <a [routerLink]="'/login' | resourceRoute" queryParamsHandling="preserve" class="text-decoration-none small">{{ 'auto.login.signup.signup.component.sign_in' | siteText }}</a>
+  </div>
+</div>
+
+<div *ngIf="success && publishIntent" class="text-center my-3"><a class="btn btn-dark" routerLink="/owner/listings">{{ 'ui.discovery.manage' | siteText:'Mes annonces' }}</a></div>
+<!-- Error Modal (pure Angular + Bootstrap styles) -->
+<div class="modal-backdrop fade show" *ngIf="showErrorModal"></div>
+<div class="modal d-block" tabindex="-1" role="dialog" *ngIf="showErrorModal" (click)="closeErrorModal()">
+  <div class="modal-dialog modal-dialog-centered" role="document" (click)="$event.stopPropagation()">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h5 class="modal-title">{{ errorModalTitle }}</h5>
+        <button type="button" class="btn-close" [attr.aria-label]="'auto.login.signup.signup.component.close' | siteText" (click)="closeErrorModal()"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">{{ errorModalMessage }}</p>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-sm btn-secondary" (click)="closeErrorModal()">{{ 'auto.login.signup.signup.component.close' | siteText }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+<!-- Success Modal -->
+<div class="modal-backdrop fade show" *ngIf="showSuccessModal"></div>
+<div class="modal d-block" tabindex="-1" role="dialog" *ngIf="showSuccessModal" (click)="closeSuccessModal()">
+  <div class="modal-dialog modal-dialog-centered" role="document" (click)="$event.stopPropagation()">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h5 class="modal-title">{{ successModalTitle }}</h5>
+        <button type="button" class="btn-close" [attr.aria-label]="'auto.login.signup.signup.component.close' | siteText" (click)="closeSuccessModal()"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">{{ successModalMessage }}<br><br><strong>{{ 'auto.login.signup.signup.component.please_also_check_your_junk_spam_folder' | siteText }}</strong></p>
+      </div>
+      <div class="modal-footer py-2">
+        <button *ngIf="verificationRetry" type="button" class="btn btn-sm btn-outline-secondary" [disabled]="verificationBusy" (click)="retryVerification()">{{verificationRetryText}}</button>
+        <button type="button" class="btn btn-sm btn-dark" (click)="closeSuccessModal()">{{ 'auto.login.signup.signup.component.go_to_login' | siteText }}</button>
+      </div>
+    </div>
+  </div>
+</div>

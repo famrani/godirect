@@ -1,0 +1,167 @@
+<section class="deposit-page">
+  <div class="container deposit-layout">
+    <div class="deposit-copy">
+      <span class="eyebrow">{{ paymentPageEyebrow }}</span>
+      <h1>{{ paymentPageTitle }}</h1>
+      <p *ngIf="!isWarrantyAdminMode">{{ paymentPageIntro }}</p>
+      <p *ngIf="isWarrantyAdminMode">{{ 'auto.home.deposit.deposit.component.this_admin_page_is_only_for_charging_an_amount_fro' | siteText }}</p>
+
+      <p class="success" *ngIf="paymentReturnMessage">{{ paymentReturnMessage }}</p>
+
+      <div class="summary-card">
+        <h2>{{ isWarrantyAdminMode ? ('ui.messages.te2a9a693601c' | siteText) : paymentSummaryTitle }}</h2>
+
+        <ng-container *ngIf="!isWarrantyAdminMode && !isBalanceMode">
+          <ul>
+            <li *ngFor="let item of copy.included">{{ item }}</li>
+          </ul>
+          <p class="note">{{ copy.note }}</p>
+        </ng-container>
+
+        <ng-container *ngIf="!isWarrantyAdminMode && isBalanceMode">
+          <ul>
+            <li>{{ 'auto.home.deposit.deposit.component.the_deposit_has_already_been_paid' | siteText }}</li>
+            <li>{{ 'auto.home.deposit.deposit.component.the_remaining_balance_will_be_paid_securely_by_str' | siteText }}</li>
+            <li>{{ 'auto.home.deposit.deposit.component.skipper_fees_when_applicable_are_paid_in_cash_on_b' | siteText }}</li>
+          </ul>
+          <p class="note">{{ 'auto.home.deposit.deposit.component.this_page_is_dedicated_to_the_remaining_balance_fo' | siteText }}</p>
+        </ng-container>
+
+        <ng-container *ngIf="isWarrantyAdminMode && booking">
+          <div class="summary-lines">
+            <div><strong>{{ 'auto.home.deposit.deposit.component.customer' | siteText }}</strong><span>{{ customerName || '-' }}</span></div>
+            <div><strong>{{ 'auto.home.deposit.deposit.component.email' | siteText }}</strong><span>{{ customerEmail || '-' }}</span></div>
+            <div><strong>{{ 'auto.home.deposit.deposit.component.outing' | siteText }}</strong><span>{{ outingType || '-' }}</span></div>
+            <div><strong>{{ 'auto.home.deposit.deposit.component.date' | siteText }}</strong><span>{{ outingDate || '-' }}</span></div>
+            <div><strong>{{ 'auto.home.deposit.deposit.component.warranty_amount' | siteText }}</strong><span>{{ formatAmount(chargeableWarrantyAmount) }}</span></div>
+            <div><strong>{{ 'auto.home.deposit.deposit.component.warranty_status' | siteText }}</strong><span>{{ warrantyStatusLabel }}</span></div>
+          </div>
+        </ng-container>
+      </div>
+    </div>
+
+    <form class="deposit-card" *ngIf="showDepositPayment" (ngSubmit)="payDeposit()">
+      <label>
+        <span>{{ copy.customerName }}</span>
+        <input type="text" name="customerName" [(ngModel)]="customerName" autocomplete="name" required />
+      </label>
+
+      <label>
+        <span>{{ copy.customerEmail }}</span>
+        <input type="email" name="customerEmail" [(ngModel)]="customerEmail" autocomplete="email" required />
+      </label>
+
+      <label>
+        <span>{{ copy.outingDate }}</span>
+        <input type="date" name="outingDate" [(ngModel)]="outingDate" required />
+      </label>
+
+      <label>
+        <span>{{ copy.outingType }}</span>
+        <input type="text" name="outingType" [(ngModel)]="outingType" />
+      </label>
+
+      <label>
+        <span>{{ copy.totalPrice }}</span>
+        <input type="number" name="totalPrice" [(ngModel)]="totalPrice" min="1" step="0.01" required />
+      </label>
+
+      <div class="deposit-total" *ngIf="skipperCashAmount > 0">
+        <span>{{ 'auto.home.deposit.deposit.component.skipper_fees_payable_in_cash_on_board' | siteText }}</span>
+        <strong>{{ formatAmount(skipperCashAmount) }}</strong>
+      </div>
+
+      <div class="deposit-total" *ngIf="skipperCashAmount > 0">
+        <span>{{ 'auto.home.deposit.deposit.component.online_payable_amount' | siteText }}</span>
+        <strong>{{ formatAmount(onlinePayableAmount) }}</strong>
+      </div>
+
+      <div class="deposit-total">
+        <span>{{ paymentAmountLabel }}</span>
+        <strong>{{ formatAmount(paymentAmount) }}</strong>
+      </div>
+
+      <p class="error" *ngIf="errorMessage">{{ errorMessage }}</p>
+
+      <button type="submit" class="btn btn-primary" [disabled]="isLoading">
+        {{ paymentButtonLabel }}
+      </button>
+
+      <p class="secure">{{ copy.securePayment }}</p>
+    </form>
+
+
+    <section class="deposit-card warranty-setup-card" *ngIf="cashWarrantySelected && !isWarrantyAdminMode">
+      <span class="eyebrow">{{ 'auto.home.deposit.deposit.component.warranty' | siteText }}</span>
+      <h2>{{ 'auto.home.deposit.deposit.component.cash_warranty_selected' | siteText }}</h2>
+      <p class="note">{{ 'auto.home.deposit.deposit.component.the_warranty_for_this_offer_is_handled_in_cash_' | siteText }}</p>
+
+      <div class="deposit-total">
+        <span>{{ 'auto.home.deposit.deposit.component.cash_warranty_amount' | siteText }}</span>
+        <strong>{{ formatAmount(warrantyAmount) }}</strong>
+      </div>
+    </section>
+
+    <section class="deposit-card warranty-setup-card" *ngIf="showWarrantyRegistration">
+      <p class="note">{{currentLanguage==='fr'?('ui.messages.te78213efac6b' | siteText):('ui.messages.t938aefff6e3f' | siteText)}}</p>
+      <span class="eyebrow">{{ 'auto.home.deposit.deposit.component.warranty' | siteText }}</span>
+      <h2>{{ 'auto.home.deposit.deposit.component.select_warranty_card_mode' | siteText }}</h2>
+      <p class="note">{{ 'auto.home.deposit.deposit.component.credit_card_warranty_mode_has_not_been_selected_ye' | siteText }}</p>
+
+      <div class="deposit-total">
+        <span>{{ 'auto.home.deposit.deposit.component.warranty_amount' | siteText }}</span>
+        <strong>{{ formatAmount(warrantyAmount) }}</strong>
+      </div>
+
+      <button type="button" class="btn btn-primary" [disabled]="isWarrantyLoading" (click)="registerWarrantyCard()">
+        {{ isWarrantyLoading ? (currentLanguage==='fr'?('ui.messages.t487dbec8a462' | siteText):('ui.messages.t8ed3c2197f2d' | siteText)) : (currentLanguage==='fr'?('ui.pages.tc19651206d81' | siteText):'Save my card for the security deposit') }}
+      </button>
+      <p class="error" *ngIf="warrantySetupMessage">{{ warrantySetupMessage }}</p>
+    </section>
+
+    <section class="deposit-card warranty-setup-card" *ngIf="showWarrantyCardSummary">
+      <span class="eyebrow">{{ 'auto.home.deposit.deposit.component.warranty' | siteText }}</span>
+      <h2>{{currentLanguage==='fr'?('ui.messages.t1fa6c603ee4e' | siteText):('ui.messages.t4776e13133d5' | siteText)}}</h2>
+      <p class="note">{{ 'auto.home.deposit.deposit.component.the_warranty_will_be_handled_by_credit_card_no_add' | siteText }}</p>
+
+      <div class="summary-lines">
+        <div><strong>{{ 'auto.home.deposit.deposit.component.warranty_mode' | siteText }}</strong><span>{{ 'auto.home.deposit.deposit.component.credit_card' | siteText }}</span></div>
+        <div><strong>{{ 'auto.home.deposit.deposit.component.card' | siteText }}</strong><span>{{ warrantyCardLast4 ? ('•••• ' + warrantyCardLast4) : ('ui.messages.t05d3f072f1f3' | siteText) }}</span></div>
+        <div><strong>{{ 'auto.home.deposit.deposit.component.setup_intent_amount' | siteText }}</strong><span>{{ formatAmount(warrantySetupIntentAmount || warrantyAmount) }}</span></div>
+        <div><strong>{{ 'auto.home.deposit.deposit.component.setup_intent' | siteText }}</strong><span>{{ booking?.warrantySetupIntentId || booking?.payments?.warranty?.setupIntentId || '-' }}</span></div>
+      </div>
+
+      <p class="success" *ngIf="warrantySetupMessage">{{ warrantySetupMessage }}</p>
+      <p class="secure">{{ 'auto.home.deposit.deposit.component.card_details_are_stored_securely_by_stripe' | siteText }}</p>
+    </section>
+
+    <section class="deposit-card admin-warranty-card" *ngIf="isWarrantyAdminMode && booking">
+      <span class="eyebrow">{{ 'auto.home.deposit.deposit.component.admin' | siteText }}</span>
+      <h2>{{ 'auto.home.deposit.deposit.component.charge_damage_amount' | siteText }}</h2>
+      <p class="note">{{ 'auto.home.deposit.deposit.component.enter_the_amount_to_charge_within_the_registered_w' | siteText }}</p>
+
+      <div class="deposit-total">
+        <span>{{ 'auto.home.deposit.deposit.component.maximum_warranty' | siteText }}</span>
+        <strong>{{ formatAmount(chargeableWarrantyAmount) }}</strong>
+      </div>
+
+      <label>
+        <span>{{ 'auto.home.deposit.deposit.component.amount_to_charge' | siteText }}</span>
+        <input type="number" name="warrantyChargeAmount" [(ngModel)]="warrantyChargeAmount" min="1" [max]="chargeableWarrantyAmount || null" step="0.01" />
+      </label>
+
+      <label>
+        <span>{{ 'auto.home.deposit.deposit.component.damage_details_reason' | siteText }}</span>
+        <textarea name="warrantyReason" rows="5" [(ngModel)]="warrantyReason" [placeholder]="'auto.home.deposit.deposit.component.example_damaged_cushion_missing_equipment_repair_i' | siteText"></textarea>
+      </label>
+
+      <p class="error" *ngIf="warrantyError">{{ warrantyError }}</p>
+      <p class="success" *ngIf="warrantyMessage">{{ warrantyMessage }}</p>
+
+      <button type="button" class="btn btn-primary danger" [disabled]="isChargingWarranty" (click)="chargeWarranty()">
+        {{ isChargingWarranty ? ('ui.messages.ta79ec03e44f2' | siteText) : ('ui.messages.tfc495114a0d4' | siteText) }}
+      </button>
+    </section>
+
+  </div>
+</section>

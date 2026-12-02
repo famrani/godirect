@@ -125,7 +125,9 @@
   <ng-template #impactWarning><div class="reservation-warning" *ngIf="impact"><strong *ngIf="impact.active>0">{{lx('warning')}}</strong><p>{{lx('pending')}} {{impact.pending}} · {{lx('confirmed')}} {{impact.confirmed}}</p><p>{{lx('preserve')}}</p><p *ngIf="impact.subscriptionContinues && deleting">{{lx('subscription')}}</p><label class="checkbox" *ngIf="deleting || impact.active>0"><input type="checkbox" [(ngModel)]="acknowledged" [ngModelOptions]="{standalone:true}" [disabled]="busy">{{lx('acknowledge')}}</label></div><button class="quiet" type="button" *ngIf="!impact" (click)="reloadImpact()" [disabled]="busy">{{lx('review')}}</button></ng-template>
 
   <ng-container *ngIf="!adminScope && !creating && !deleting">
-  <nav class="list-toolbar"><button class="quiet" type="button" (click)="refresh()" [disabled]="busy">{{'ui.labels.t9d3b2a7d8b0d' | siteText:'Actualiser'}}</button></nav>
+  <nav class="list-toolbar">
+    <button *ngIf="!creationChoice && !editing" type="button" (click)="toggleCreate()" [disabled]="busy">{{accountText('registerListing')}}</button>
+    <button class="quiet" type="button" (click)="refresh()" [disabled]="busy">{{'ui.labels.t9d3b2a7d8b0d' | siteText:'Actualiser'}}</button></nav>
   <p *ngIf="!busy && !error && !visibleRows.length">{{'ui.labels.t8a71f9afe03f' | siteText:'Vous n’avez pas encore d’annonce.'}}</p>
   <article *ngFor="let a of visibleRows">
     <div class="listing-card-top"><img class="gd-cover" *ngIf="cover(a) as photo" [src]="photo" alt="" loading="lazy" (error)="$any($event.target).hidden=true"><button *ngIf="!adminScope && !onDedicatedSite" type="button" (click)="openManaged(a)">Ouvrir mon site</button><header><div><h2>{{a.name}}</h2>

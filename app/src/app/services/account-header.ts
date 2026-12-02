@@ -25,3 +25,17 @@ for(const[lang,labels]of Object.entries(PROFILE_ROLE_TEXT)){ACCOUNT_HEADER_TEXT[
 for(const[lang,label]of Object.entries({fr:'Propriétaire de bien',en:'Asset owner',es:'Propietario de un bien',it:'Proprietario di un bene',de:'Objekteigentümer',nl:'Objecteigenaar',ru:'Владелец объекта'}))ACCOUNT_HEADER_TEXT[lang].assetOwnerRole=label;
 
 ACCOUNT_HEADER_TEXT.fr.concierge='Propriétaire par délégation';
+
+const RENTAL_NAVIGATION_LABELS = {
+ fr: ['Enregistrer un bien', 'Mode locataire', 'Passer en mode locataire', 'Revenir à l’espace propriétaire', 'Vue locataire', 'Quitter la vue locataire'],
+ en: ['Register a listing', 'Renter mode', 'Switch to renter mode', 'Return to owner workspace', 'Renter preview', 'Exit renter preview'],
+ es: ['Registrar un bien', 'Modo inquilino', 'Cambiar al modo inquilino', 'Volver al espacio del propietario', 'Vista del inquilino', 'Salir de la vista del inquilino'],
+ it: ['Registra un bene', 'Modalità locatario', 'Passa alla modalità locatario', 'Torna all’area proprietario', 'Anteprima locatario', 'Esci dall’anteprima locatario'],
+ de: ['Objekt registrieren', 'Mietermodus', 'Zum Mietermodus wechseln', 'Zum Vermieterbereich zurückkehren', 'Mietervorschau', 'Mietervorschau verlassen'],
+ nl: ['Object registreren', 'Huurdersmodus', 'Naar huurdersmodus', 'Terug naar eigenaarsomgeving', 'Huurdersweergave', 'Huurdersweergave sluiten'],
+ ru: ['Добавить объект', 'Режим арендатора', 'Перейти в режим арендатора', 'Вернуться в кабинет владельца', 'Вид арендатора', 'Выйти из вида арендатора'],
+};
+for (const [language, labels] of Object.entries(RENTAL_NAVIGATION_LABELS)) {
+ const keys = ['registerListing', 'renterMode', 'enterRenterMode', 'returnToOwner', 'renterPreview', 'exitRenterPreview'];
+ keys.forEach((key, index) => ACCOUNT_HEADER_TEXT[language][key] = labels[index]);
+}

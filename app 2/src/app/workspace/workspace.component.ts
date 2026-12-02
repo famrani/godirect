@@ -1,0 +1,103 @@
+import {assetDomainSlug} from '../services/asset-domain';
+import {MessageLinkComponent} from '../messaging/message-link.component';
+import {ProfileRolesComponent} from '../profile-roles/profile-roles.component';
+import {Component,OnInit,OnDestroy,ChangeDetectorRef} from '@angular/core';
+import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {ActivatedRoute,RouterModule} from '@angular/router';import {HttpClient} from '@angular/common/http';import {firstValueFrom,Subscription,combineLatest,from,timeout} from 'rxjs';
+import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout.component';import {ReservationAuthService} from '../services/reservation-auth.service';import {AssetAccessService} from '../services/asset-access.service';import {LanguageService} from '../services/language.service';import {accountHeaderText} from '../services/account-header';import {assetLink,ownedAssets} from '../services/workspace-navigation';
+@Component({selector:'app-workspace',standalone:true,imports:[MessageLinkComponent,CommonModule,FormsModule,RouterModule,PlatformLayoutComponent,ProfileRolesComponent],templateUrl:'./workspace.component.html',styleUrls:['./workspace.component.scss']})
+export class WorkspaceComponent implements OnInit,OnDestroy{
+ readonly storefront=typeof location==='undefined'?null:assetDomainSlug(location.hostname);
+ get bookingScopeLabel(){const fr=this.language.currentLanguage==='fr';return this.storefront?(fr?'Vos réservations auprès de ':'Your bookings with ')+this.storefront:(fr?'Vos réservations auprès de tous les propriétaires GoDirect.':'Your bookings with all GoDirect owners.');}
+ needsLogin=false;
+ clickAndBoat:{overallRating:number;sourceUrl:string;reviews:{summary:string;date:string}[]}|null=null;
+
+ owner=false;kind='reservations';assets:any[]=[];rows:any[]=[];selected='';loading=false;error='';saved=false;profile:any={};private sub?:Subscription;private request=0;uid='';
+ constructor(private http:HttpClient,private auth:ReservationAuthService,public access:AssetAccessService,public language:LanguageService,private route:ActivatedRoute,private changeDetector:ChangeDetectorRef){}
+ t(key:string){return accountHeaderText(this.language.currentLanguage,key);}
+ ngOnInit(){this.sub=combineLatest([this.route.paramMap,this.route.queryParamMap]).subscribe(()=>{this.owner=this.route.snapshot.data['owner']===true;this.kind=this.route.snapshot.data['kind']||this.route.snapshot.paramMap.get('section')||'reservations';if(!['profile','reservations','bookings','payments','ratings'].includes(this.kind))this.kind='reservations';const q=this.route.snapshot.queryParamMap;this.selected=q.get('type')&&q.get('id')?`${q.get('type')}/${q.get('id')}`:'';void this.refresh();});}
+ ngOnDestroy(){this.request++;this.sub?.unsubscribe();this.rows=[];this.assets=[];}
+ path(a:any,tail='home'){return assetLink(a,tail);}
+ get concierge(){return this.route?.snapshot?.data?.['concierge']===true;}
+ get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
+ get bookingReturnUrl(){const q=this.route.snapshot.queryParamMap;const path=this.owner?'/owner/activity/reservations':'/account/bookings';if(q.get('review')!=='1')return path;return path+'?'+new URLSearchParams({bookingId:q.get('bookingId')||'',assetType:q.get('assetType')||'',assetId:q.get('assetId')||'',review:'1'});}
+ bookingAssetName(b:any):string{return b.assetName||this.assets.find(a=>a.assetType===b.assetType&&a.id===b.assetId)?.name||this.fr('Rental listing','Bien loué');}
+ detail(b:any){return assetLink(b,this.owner?'admin/reservations':'my-bookings');}
+ async refresh(){const request=++this.request;this.loading=true;this.needsLogin=false;this.error='';this.rows=[];this.clickAndBoat=null;this.reviewRow=null;const ratingsPage=this.kind==='ratings',deadline=Date.now()+15000;
+  const wait=<T>(task:Promise<T>|import('rxjs').Observable<T>):Promise<T>=>firstValueFrom(ratingsPage?from(task).pipe(timeout({first:Math.max(1,deadline-Date.now())})):from(task));
+  try{const user=await wait(this.auth.user()),uid=user.uid,headers=await wait(this.auth.headers());this.uid=uid;
+  if(this.kind==='profile'){const p=await wait(this.http.get<any>('/api/me/profile',{headers}));if(request!==this.request||(await wait(this.auth.user())).uid!==uid)return;this.profile=p;this.avatar={photo:'',googleAvailable:false};this.avatarUnavailable=false;await this.loadAvatar(uid,headers,request).catch(()=>{if(request===this.request)this.avatarUnavailable=true;});}
+  else if(this.owner){const list=await wait(this.http.get<any[]>(this.concierge?'/api/concierge/assets':'/api/owner/listings',{headers}));if(request!==this.request||(await wait(this.auth.user())).uid!==uid)return;this.assets=this.concierge?list.filter(a=>!a.deletedAt&&a.permissions?.bookings):ownedAssets(list,uid);if(this.selected&&!this.assets.some(a=>`${a.assetType}/${a.id}`===this.selected))this.selected='';
+   if(this.kind==='ratings'){if(!this.selected&&this.assets.length===1)this.selected=`${this.assets[0].assetType}/${this.assets[0].id}`;if(this.selected){const [type,id]=this.selected.split('/');const ratings=await wait(this.http.get<any>(`/api/manage/assets/${type}/${id}/feedbacks`,{headers,params:{includeExternal:"1"}}));if((await wait(this.auth.user())).uid===uid&&request===this.request){this.rows=Array.isArray(ratings)?ratings:ratings.reviews;this.clickAndBoat=Array.isArray(ratings)?null:ratings.clickAndBoat;}}}
+   else{const rows=await wait(this.http.get<any[]>(this.concierge?'/api/manage/bookings':`/api/owners/${encodeURIComponent(uid)}/bookings`,{headers}));if(request===this.request&&(await wait(this.auth.user())).uid===uid)this.rows=rows.filter(b=>(this.concierge||b.ownerId===uid)&&this.assets.some(a=>a.assetType===b.assetType&&a.id===b.assetId));}}
+  else{const rows=await wait(this.http.get<any[]>(this.kind==='ratings'?'/api/me/feedbacks':'/api/me/bookings',{headers}));if(request===this.request&&(await wait(this.auth.user())).uid===uid)this.rows=rows;}
+ }catch{if(request===this.request){this.rows=[];this.assets=[];this.needsLogin=['bookings','reservations'].includes(this.kind)&&!this.access.authenticatedUid;this.error=this.needsLogin?'':ratingsPage?this.fr('Could not load reviews. Please refresh to try again.','Impossible de charger les avis. Clique sur Actualiser pour réessayer.'):this.t('error');}}finally{if(request===this.request){this.loading=false;this.changeDetector.markForCheck();if(this.route.snapshot.queryParamMap.get('review')==='1'){const b=this.visible.find(row=>this.canReview(row));if(b)this.openReview(b);}}}}
+ avatar={photo:'',googleAvailable:false};avatarBusy=false;avatarUnavailable=false;avatarNotice='';
+ fr(en:string,fr:string){return this.language.currentLanguage==='fr'?fr:en;}
+ private async loadAvatar(uid:string,headers:Awaited<ReturnType<ReservationAuthService['headers']>>,request=this.request){
+  const avatar=await firstValueFrom(this.http.get<typeof this.avatar>('/api/me/avatar',{headers}));
+  if(request===this.request&&uid===this.uid)this.avatar=avatar;
+ }
+ async updateAvatar(source:'google'|'none'|'upload',event?:Event){
+  const input=event?.target as HTMLInputElement|undefined,file=input?.files?.[0];
+  if(input)input.value='';
+  if(this.avatarBusy||(source==='upload'&&!file))return;
+  const uid=this.uid,request=this.request;
+  this.avatarBusy=true;this.avatarNotice='';
+  try{
+   const headers=await this.auth.headers();
+   if((await this.auth.user()).uid!==uid)throw Error('authentication_changed');
+   let photo='';
+   if(file&&source==='upload'){
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>8000000)throw Error('invalid_avatar');
+    const bitmap=await createImageBitmap(file);
+    try{
+     const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+     const ctx=canvas.getContext('2d');if(!ctx)throw Error('invalid_avatar');
+     const side=Math.min(bitmap.width,bitmap.height);
+     ctx.fillStyle='#fff';ctx.fillRect(0,0,256,256);
+     ctx.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,256,256);
+     photo=canvas.toDataURL('image/jpeg',0.82);
+    }finally{bitmap.close();}
+   }
+   if((await this.auth.user()).uid!==uid)throw Error('authentication_changed');
+   await firstValueFrom(this.http.put('/api/me/avatar',{source,photo},{headers}));
+   await this.loadAvatar(uid,headers,request);
+   void this.access.refreshAvatar();
+   if(request===this.request)this.avatarNotice=this.fr('Profile photo updated.','Photo de profil mise à jour.');
+  }catch{if(request===this.request)this.avatarNotice=this.fr('Unable to save the photo. Use JPEG, PNG or WebP up to 8 MB.','Impossible d’enregistrer la photo. Utilisez un JPEG, PNG ou WebP de 8 Mo maximum.');}
+  finally{this.avatarBusy=false;}
+ }
+ reviewDone=new Set<string>();
+ reviewKey(b:any){return [this.uid,this.owner?'owner':'client',b.assetType,b.assetId,b.id||b.bookingId].join('/');}
+ trackReviewGroup(_index:number,group:{id:string}){return group.id;}
+ readonly reviewIcons=[1,2,3,4,5];
+ get reviewGroups(){
+  const received=this.owner?'client-to-owner':'owner-to-client',given=this.owner?'owner-to-client':'client-to-owner';
+  const rows=this.visible;
+  const inGroup=(direction:string)=>rows.filter(r=>r.direction===direction).sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));
+  return [{id:'given',label:this.fr('Reviews I left','Avis que j’ai laissés'),hint:this.owner?this.fr('Your reviews of renters.','Vos avis sur les locataires.'):this.fr('Your reviews of rented listings.','Vos avis sur les biens loués.'),rows:inGroup(given)},
+   {id:'received',label:this.fr('Reviews I received','Avis que j’ai reçus'),hint:this.owner?this.fr('Reviews left by renters.','Les avis laissés par vos locataires.'):this.fr('What owners wrote about you.','Les avis laissés sur vous par les propriétaires.'),rows:inGroup(received)},
+   {id:'legacy',label:this.fr('Older reviews','Anciens avis'),hint:'',rows:rows.filter(r=>r.direction!==given&&r.direction!==received)}].filter(g=>g.id!=='legacy'||g.rows.length);
+ }
+ private readonly reservationDateFormats=new Map<string,Intl.DateTimeFormat>();
+ reservationDate(value:unknown):string{
+  if(typeof value!=='string'||!value)return '—';
+  const dateOnly=/^\d{4}-\d{2}-\d{2}$/.test(value),date=Date.parse(value);
+  if(!Number.isFinite(date))return '—';
+  const language=this.language.currentLanguage==='en'?'en-GB':this.language.currentLanguage;
+  const key=language+':'+dateOnly;
+  let format=this.reservationDateFormats.get(key);
+  if(!format){
+   format=new Intl.DateTimeFormat(language,{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',year:'numeric',...(dateOnly?{}:{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})});
+   this.reservationDateFormats.set(key,format);
+  }
+  return format.format(date);
+ }
+ reviewDate(value:string){const date=Date.parse(value);return Number.isFinite(date)?new Intl.DateTimeFormat(this.language.currentLanguage==='fr'?'fr-FR':'en-GB',{dateStyle:'long',timeZone:'Europe/Paris'}).format(date):'';}
+ reviewLabel(b:any){if(b.direction==='owner-to-client')return this.owner?this.fr('Review left for the customer','Avis laissé au client'):this.fr('Review from the owner','Avis reçu du propriétaire');return b.direction==='client-to-owner'?(this.owner?this.fr('Review from the customer','Avis reçu du client'):this.fr('Review left for the listing','Avis laissé sur le bien')):this.fr('Review','Avis');}
+ reviewRow:any;readonly reviewScores=[1,2,3,4,5];stars:number|null=null;comment='';reviewBusy=false;reviewNotice='';
+ canReview(b:any){return !this.concierge&&!(b.ownerId&&b.ownerId===b.customerId)&&!this.reviewDone.has(this.reviewKey(b))&&['bookings','reservations'].includes(this.kind)&&b.reviewEligible===true&&!b.reviewSubmitted;}
+ openReview(b:any){this.reviewRow=b;this.comment='';this.stars=null;this.reviewNotice='';}
+ async submitReview(b:any){if(this.reviewBusy||!this.canReview(b)||this.stars===null||!this.reviewScores.includes(this.stars))return;this.reviewBusy=true;try{await firstValueFrom(this.http.put('/api/stay-reviews/'+[b.assetType,b.assetId,b.id||b.bookingId].map(encodeURIComponent).join('/'),{role:this.owner?'owner':'client',rating:Number(this.stars),comments:this.comment},{headers:await this.auth.headers()}));this.reviewDone.add(this.reviewKey(b));this.reviewRow=null;this.reviewNotice=this.fr('Review saved.','Avis enregistré.');}catch(e:any){if(e?.error?.error==='review_already_exists'){this.reviewDone.add(this.reviewKey(b));this.reviewRow=null;this.reviewNotice=this.fr('You have already reviewed this booking.','Vous avez déjà laissé un avis pour cette réservation.');}else if(e?.error?.error==='stay_not_finished_or_unpaid')this.reviewNotice=this.fr('The rental must be complete and fully paid.','La location doit être terminée et entièrement réglée.');else this.reviewNotice=this.fr('Unable to save the review.','Impossible d’enregistrer cet avis.');}finally{this.reviewBusy=false;}}
+ async save(){if(this.loading)return;this.loading=true;this.needsLogin=false;this.error='';this.saved=false;try{if((await this.auth.user()).uid!==this.uid)throw new Error('authentication_changed');const p=this.profile;await firstValueFrom(this.http.put('/api/me/profile',{firstname:p.firstname||'',lastname:p.lastname||'',phone:p.phone||'',address:p.address||'',displayName:[p.firstname,p.lastname].filter(Boolean).join(' ')},{headers:await this.auth.headers()}));await this.access.refresh();this.saved=true;}catch{this.error=this.t('error');}finally{this.loading=false;}}
+}

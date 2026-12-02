@@ -1,3 +1,4 @@
+import {accountHeaderText} from './services/account-header';
 import {dedicatedAsset} from './services/asset-domain';
 import { carOfferLabel, carOfferLabels } from './services/car-offer';
 import {ManagementEntryService,portfolioCover} from './services/management-entry.service';
@@ -27,6 +28,7 @@ import {firstValueFrom} from 'rxjs';
 import {ReservationAuthService} from './services/reservation-auth.service';
 @Component({selector:'app-owner-listings',standalone:true,imports:[MessageLinkComponent,AssetCalendarLinkComponent,ListingDescriptionEditorComponent,AssetDocumentsComponent,CommonModule,FormsModule,RouterModule,SiteTextPipe],templateUrl:'./owner-listings.component.html',styleUrls:['./owner-listings.component.scss']})
 export class OwnerListingsComponent implements OnInit,OnDestroy{
+ accountText(key: string): string { return accountHeaderText(this.language.currentLanguage, key); }
  get onDedicatedSite(){return !!dedicatedAsset();}
  showSiteLink(prefix?:string):boolean{return !!prefix&&(typeof location==='undefined'||location.hostname.toLowerCase().replace(/\.$/,'')!==prefix.trim().toLowerCase()+'.godirect.fr');}
  openManagedLink(e:Event,a:any){if(this.onDedicatedSite)return;e.preventDefault();void this.openManaged(a);}

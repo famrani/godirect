@@ -10,9 +10,10 @@ import {StoreDbService,ServicesService} from 'godigital-lib';
 import {ResourceContextService} from './resource-context.service';
 @Injectable({providedIn:'root'})
 export class AssetAccessService{
+ private previewingSite = false;
  private state:any=null;private request=0;private profile:any=null;private preferredView:WorkspaceView='owner';switchingView=false;
- constructor(private http:HttpClient,private store:StoreDbService,private ctx:ResourceContextService,private router:Router,@Optional() private main?:ServicesService){router.events.subscribe(event=>{if(event instanceof NavigationEnd)void this.refresh();});const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.onAuthStateChanged)auth.onAuthStateChanged(()=>{this.state=null;void this.refresh();});const service:any=this.main;const stream=typeof service?.getLoggedUser==='function'?service.getLoggedUser():service?.bnUserO;stream?.subscribe?.((profile:any)=>{this.profile=profile||null;void this.refresh();});void this.refresh();}
- async signOut():Promise<void>{const current=this.user();try{if(current?.uid&&localStorage.getItem('gd.push.uid')===current.uid){const sdk=await import('firebase/messaging');const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;const m=sdk.getMessaging(auth.app?._delegate||auth.app);await sdk.deleteToken(m);localStorage.removeItem('gd.push.uid');}}catch{}this.request++;this.avatarRequest++;this.avatarUid='';this.photo='';this.state=null;this.profile=null;this.preferredView='owner';const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.signOut)await auth.signOut();}
+ constructor(private http:HttpClient,private store:StoreDbService,private ctx:ResourceContextService,private router:Router,@Optional() private main?:ServicesService){router.events.subscribe(event=>{if(event instanceof NavigationEnd){this.updateSitePreview(event.urlAfterRedirects);void this.refresh();}});const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.onAuthStateChanged)auth.onAuthStateChanged(()=>{this.state=null;void this.refresh();});const service:any=this.main;const stream=typeof service?.getLoggedUser==='function'?service.getLoggedUser():service?.bnUserO;stream?.subscribe?.((profile:any)=>{this.profile=profile||null;void this.refresh();});void this.refresh();}
+ async signOut():Promise<void>{const current=this.user();try{if(current?.uid&&localStorage.getItem('gd.push.uid')===current.uid){const sdk=await import('firebase/messaging');const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;const m=sdk.getMessaging(auth.app?._delegate||auth.app);await sdk.deleteToken(m);localStorage.removeItem('gd.push.uid');}}catch{}this.request++;this.avatarRequest++;this.avatarUid='';this.photo='';this.state=null;this.profile=null;this.preferredView='owner';this.previewingSite=false;const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.signOut)await auth.signOut();}
  private user():any{const a:any=this.store;return a.firebaseauth?.currentUser||a.firebaseAuth?.currentUser||a.auth?.currentUser;}
  private get scope(){return `${this.ctx.resourceType}/${this.ctx.resourceId}`;}
  async refresh(type?:string,id?:string):Promise<void>{const request=++this.request;const u=this.user();if(!u?.getIdToken){this.state=null;return;}const target=type&&id?{assetType:type,assetId:id}:explicitAsset(typeof window==='undefined'?'/':window.location.pathname)||dedicatedAsset();try{const value=await firstValueFrom(this.http.get<any>('/api/me/context',{headers:{Authorization:`Bearer ${await u.getIdToken()}`},params:target?{type:target.assetType,id:target.assetId}:{}}).pipe(timeout(10000)));if(request===this.request&&this.user()?.uid===u.uid){this.state=value;if(this.avatarUid!==u.uid)void this.refreshAvatar();}}catch{if(request===this.request)this.state=null;}}
@@ -55,9 +56,24 @@ export class AssetAccessService{
   try{const saved=sessionStorage.getItem(key)||(this.onOwnerSite?localStorage.getItem(key):null);if(saved==='client'||saved==='owner')return saved;}catch{}
   return this.preferredView;
  }
+ private updateSitePreview(url: string): void {
+  if (!this.onOwnerSite) return;
+  const path = url.split(/[?#]/)[0];
+  const preview = this.router.parseUrl(url).queryParamMap.get('preview');
+  if (preview === 'off' || /^\/(?:owner|platform|site-management)(?:\/|$)/.test(path) ||
+      /\/admin(?:\/|$)/.test(path)) {
+   this.previewingSite = false;
+  } else if (preview === 'renter') {
+   this.previewingSite = true;
+  }
+ }
+ get sitePreview(): boolean {
+  return this.siteManagerMode && this.previewingSite;
+ }
  get siteManagerMode():boolean{return this.onOwnerSite&&!!this.authenticatedUid&&this.state?.uid===this.authenticatedUid&&this.state?.ownsSite===true;}
  get canSwitchView():boolean{return !this.onOwnerSite&&this.isManager&&(typeof window==='undefined'||portalFor(window.location.hostname)!=='client');}
  get viewMode():WorkspaceView{
+  if(this.sitePreview)return 'client';
   if(this.onOwnerSite)return this.siteManagerMode?'owner':'client';
   if(typeof window!=='undefined'&&portalFor(window.location.hostname)==='client')return 'client';
   if(this.firstListingView)return 'owner';
