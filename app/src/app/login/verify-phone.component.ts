@@ -147,13 +147,21 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
     try{
       const user=await this.auth.user();
       if(user.uid!==this.uid||this.destroyed||this.requestedPhone!==this.phone.replace(/[\s().-]/g,''))throw Error('session_changed');
+      await user.reload();
+      if(this.destroyed||(await this.auth.user()).uid!==this.uid)throw Error('session_changed');
       const credential=PhoneAuthProvider.credential(this.verificationId,this.code.trim());
       if(user.phoneNumber)await updatePhoneNumber(user,credential);
       else await linkWithCredential(user,credential);
       this.verified=true;
       this.resetCode();
       await this.finish();
-    }catch(e){this.error=this.message(e);}
+    }catch(e){
+      this.error=this.message(e);
+      const failure=e as {code?:string;error?:{error?:string};status?:number};
+      const code=failure?.code||failure?.error?.error;
+      if(code&&/^(?:auth\/[a-z0-9-]+|[a-z][a-z0-9_]{2,79})$/.test(code))this.error+=' ('+code+')';
+      else if(failure?.status)this.error+=' (HTTP '+failure.status+')';
+    }
     finally{this.busy=false;}
   }
   private async finish(){
@@ -178,6 +186,9 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
   private message(error:unknown):string{
     const code=(error as {code?:string})?.code;
     if(code==='auth/captcha-check-failed')return this.copy('Le contrôle reCAPTCHA a échoué. Rechargez cette page avant de demander un code.','The reCAPTCHA check failed. Reload this page before requesting a code.');
+    if(error instanceof Error&&error.message==='session_changed')return this.copy('Le compte connecté a changé. Reconnectez-vous puis demandez un nouveau code.','The signed-in account changed. Sign in again and request a new code.');
+    if(code==='auth/requires-recent-login')return this.copy('Reconnectez-vous au même compte avant de confirmer ce numéro.','Sign in to the same account again before confirming this number.');
+    if(code==='auth/provider-already-linked')return this.copy('Un numéro est déjà associé à ce compte. Rechargez la page, puis reprenez la vérification.','A number is already linked to this account. Reload this page and resume verification.');
     if(code==='auth/credential-already-in-use')return this.copy('Ce numéro est déjà associé à un compte GoDirect.','This phone number is already linked to a GoDirect account.');
     if(code==='auth/invalid-verification-code')return this.copy('Le code est incorrect. Vérifiez le SMS reçu.','The code is incorrect. Check your text message.');
     if(code==='auth/code-expired'||code==='auth/session-expired')return this.copy('Le code a expiré. Demandez un nouveau SMS.','The code expired. Request a new text message.');

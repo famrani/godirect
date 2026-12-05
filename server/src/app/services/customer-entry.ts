@@ -35,7 +35,7 @@ export function installCustomerEntry(app:any,store:any){
   const verify='/account/verify-phone?'+new URLSearchParams({verify:'1',customerEntry:state});
   if(req.query.mode==='verify')return res.redirect(303,central+verify);
   const page=req.query.mode==='signup'?'signup':'login';
-  return res.redirect(303,central+'/account/'+page+'?'+new URLSearchParams({role:'customer',returnUrl:verify}));
+  return res.redirect(303,central+'/account/'+page+'?'+new URLSearchParams({role:'customer',returnUrl:verify,...(page==='login'?{chooseAccount:'1'}:{})}));
  }));
  app.post('/api/customer-entry/complete',wrap(async(req:any,res:any)=>{
   const key=req.body?.state,flow=pending.get(key),origin='https://'+req.hostname;

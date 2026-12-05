@@ -1,4 +1,8 @@
-<app-platform-layout><main class="messaging-shell"><header><div><p class="eyebrow">GoDirect</p><h1>{{t(0)}}</h1></div><span class="connection" [class.online]="live==='live'" role="status">{{t(live==='live'?13:live==='connecting'?15:14)}}</span><button type="button" (click)="reload()" [attr.aria-label]="t(22)" [disabled]="loading||!!deleting"><span class="gd-full">{{t(22)}}</span><span class="gd-short"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></span></button></header><p class="error" *ngIf="error" role="alert">{{error}}</p><section class="new-thread" *ngIf="!contactMode"><h2>{{t(2)}}</h2>
+<app-platform-layout><main class="messaging-shell"><header><div><p class="eyebrow">GoDirect</p><h1>{{t(0)}}</h1></div><span class="connection" [class.online]="live==='live'" role="status">{{t(live==='live'?13:live==='connecting'?15:14)}}</span><button type="button" (click)="reload()" [attr.aria-label]="t(22)" [disabled]="loading||!!deleting"><span class="gd-full">{{t(22)}}</span><span class="gd-short"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></span></button></header>
+<p *ngIf="openingMessaging || loading || contactLoading || openingThreads > 0 || starting" class="messaging-loading" role="status">
+  <span aria-hidden="true">⏳</span>
+  {{language.currentLanguage==='fr'?'Chargement de la messagerie… Gardez cette page ouverte.':'Loading messages… Keep this page open.'}}
+</p><p class="error" *ngIf="error" role="alert">{{error}}</p><section class="new-thread" *ngIf="!contactMode"><h2>{{t(2)}}</h2>
 <label>{{interlocutorCopy(0)}}
   <select [ngModel]="interlocutorFilter" (ngModelChange)="changeInterlocutor($event)" [disabled]="loading || starting || sending || !!deleting || !!draft.trim()">
     <option value="">{{interlocutorCopy(1)}}</option>

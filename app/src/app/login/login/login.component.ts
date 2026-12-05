@@ -76,6 +76,7 @@ export class LoginComponent {
       this.openCentralLogin();
       return;
     }
+    if(this.route.snapshot.queryParamMap.get('chooseAccount')==='1')return;
     const returnUrl=this.route.snapshot.queryParamMap.get('returnUrl');
     if(!returnUrl&&this.route.snapshot.queryParamMap.has('created'))return;
     try{await this.session.user();}catch{return;}
