@@ -1,5 +1,5 @@
 import {SiteTextPipe} from '../home/site-text.pipe';
-import {OWNER_OFFER_TEXT} from '../services/owner-offer-text';
+import {BOOKING_FEE_COPY_KEYS,OWNER_OFFER_TEXT} from '../services/owner-offer-text';
 import {Component,EventEmitter,OnDestroy,OnInit,Output} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
@@ -18,7 +18,7 @@ export class OwnerDashboardComponent implements OnInit,OnDestroy {
  assetTypeFilter='';assetStateFilter='';assetLocationFilter='';
  private request=0;private destroyed=false;
  constructor(private http:HttpClient,private auth:ReservationAuthService,public language:LanguageService,private texts:SiteContentService){}
- o(key:string){const lang=this.language.currentLanguage;return this.texts.tFromContent(this.content,'ui.ownerOffer.'+key,lang,OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key]||key);}
+ o(key:string){const lang=this.language.currentLanguage;if(BOOKING_FEE_COPY_KEYS.has(key))return OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key];return this.texts.tFromContent(this.content,'ui.ownerOffer.'+key,lang,OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key]||key);}
  t(key:string){const lang=this.language.currentLanguage;return this.texts.tFromContent(this.content,'ui.ownerDashboard.'+key,lang,OWNER_DASHBOARD_TEXT[lang]?.[key]||OWNER_DASHBOARD_TEXT.en[key]||key);}
  ngOnInit(){void this.texts.getContent().then(c=>{if(!this.destroyed)this.content=c;}).catch(()=>{});void this.refresh();}
  ngOnDestroy(){this.destroyed=true;this.request++;this.assets=[];this.stripe=null;}
@@ -38,8 +38,6 @@ export class OwnerDashboardComponent implements OnInit,OnDestroy {
  get online(){return this.current.filter(a=>a.public===true).length;}
  get pending(){return this.assets.reduce((n,a)=>n+Number(a.reservationSummary?.pending||0),0);}
  get confirmed(){return this.assets.reduce((n,a)=>n+Number(a.reservationSummary?.confirmed||0),0);}
- get subscriptionIssues(){const now=Date.now();return this.current.filter(a=>a.billing?.status!=='active'||Number(a.billing?.paidUntil||0)*1000<=now);}
- get archivedSubscriptions(){return this.assets.filter(a=>a.deletedAt&&a.billing?.status==='active'&&!a.billing.cancelAtPeriodEnd);}
  get reservationAssets(){return this.assets.filter(a=>a.reservationSummary?.active>0).sort((a,b)=>Number(b.reservationSummary?.pending||0)-Number(a.reservationSummary?.pending||0));}
  get stripeReady(){return this.stripe?.connected===true&&this.stripe?.chargesEnabled===true;}
  private normalized(value:any){return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}

@@ -14,7 +14,7 @@ export function notificationName(profile: any): string {
 
 export function notificationCategory(kind: string, en = false): string {
  const labels: Record<string, [string, string]> = {
-  booking: ['Réservation', 'Booking'], subscription: ['Abonnement', 'Subscription'],
+  booking: ['Réservation', 'Booking'], subscription: ['Facturation', 'Billing'],
   listing: ['Annonce', 'Listing'], asset: ['Bien', 'Asset'],
   documents: ['Justificatifs', 'Documents'], payment: ['Paiement', 'Payment'],
   message: ['Message', 'Message']

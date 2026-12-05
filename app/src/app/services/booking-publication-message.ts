@@ -1,12 +1,12 @@
 export function bookingPublicationMessage(code:string,language='fr'):string{
  const copy:Record<string,string[]>={
- fr:['L’abonnement de cette annonce n’est pas actif ou son paiement n’est pas encore confirmé.','Le dossier de justificatifs doit être validé ou faire l’objet d’une dispense active.','L’annonce a été modifiée ou attend sa validation par GoDirect. Son abonnement peut être actif : une nouvelle validation du contenu est nécessaire.','Cette annonce est hors ligne. Sa publication doit être activée après validation.','Cette annonce est indisponible.'],
- en:['This listing subscription is inactive or payment is not yet confirmed.','The asset documents must be approved or covered by an active exemption.','The listing was changed or awaits GoDirect approval. Its subscription may be active: the content needs approval.','This listing is offline. Enable publication after approval.','This listing is unavailable.'],
- es:['La suscripción no está activa o el pago no está confirmado.','Los documentos deben validarse o estar exentos.','El anuncio requiere validación del contenido, aunque la suscripción esté activa.','El anuncio no está publicado.','El anuncio no está disponible.'],
- it:['Abbonamento non attivo o pagamento non confermato.','I documenti devono essere approvati o esentati.','Il contenuto richiede approvazione, anche se l’abbonamento è attivo.','L’annuncio non è pubblicato.','Annuncio non disponibile.'],
- de:['Abonnement inaktiv oder Zahlung noch nicht bestätigt.','Dokumente müssen genehmigt oder freigestellt sein.','Der Inhalt muss genehmigt werden, auch bei aktivem Abonnement.','Dieses Inserat ist offline.','Inserat nicht verfügbar.'],
- nl:['Abonnement niet actief of betaling niet bevestigd.','Documenten moeten goedgekeurd of vrijgesteld zijn.','De inhoud moet worden goedgekeurd, ook bij een actief abonnement.','Deze advertentie is offline.','Advertentie niet beschikbaar.'],
- ru:['Подписка неактивна или оплата ещё не подтверждена.','Документы должны быть одобрены либо освобождены от проверки.','Требуется одобрение содержания даже при активной подписке.','Объявление не опубликовано.','Объявление недоступно.']};
+ fr:['Cette annonce est indisponible.','Le dossier de justificatifs doit être validé ou faire l’objet d’une dispense active.','L’annonce attend sa validation par GoDirect.','Cette annonce est hors ligne. Sa publication doit être activée après validation.','Cette annonce est indisponible.'],
+ en:['This listing is unavailable.','The asset documents must be approved or covered by an active exemption.','The listing is awaiting GoDirect approval.','This listing is offline. Enable publication after approval.','This listing is unavailable.'],
+ es:['El anuncio no está disponible.','Los documentos deben validarse o estar exentos.','El anuncio está pendiente de aprobación de GoDirect.','El anuncio no está publicado.','El anuncio no está disponible.'],
+ it:['Annuncio non disponibile.','I documenti devono essere approvati o esentati.','L’annuncio è in attesa di approvazione da parte di GoDirect.','L’annuncio non è pubblicato.','Annuncio non disponibile.'],
+ de:['Inserat nicht verfügbar.','Dokumente müssen genehmigt oder freigestellt sein.','Das Inserat wartet auf die Freigabe durch GoDirect.','Dieses Inserat ist offline.','Inserat nicht verfügbar.'],
+ nl:['Advertentie niet beschikbaar.','Documenten moeten goedgekeurd of vrijgesteld zijn.','De advertentie wacht op goedkeuring door GoDirect.','Deze advertentie is offline.','Advertentie niet beschikbaar.'],
+ ru:['Объявление недоступно.','Документы должны быть одобрены либо освобождены от проверки.','Объявление ожидает одобрения GoDirect.','Объявление не опубликовано.','Объявление недоступно.']};
  const i=['listing_subscription_required','listing_documents_required','listing_moderation_required','listing_not_published','listing_unavailable'].indexOf(code);return i<0?'':(copy[language]||copy.en)[i];
 }
 

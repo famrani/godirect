@@ -1,13 +1,15 @@
+import {godirectHostnameMode} from './deployment-config.js';
+import {identityVerified, ownerIdentityPath, ownerIdentityRecord, OwnerIdentityService, ownerPublicationChecks} from './owner-identity.service.js';
 import {clickAndBoatReviewDisplay,listingReviewCards,ratingSummary} from './workspace-feedback.js';
 import {checkoutSessionMatches,expiredCheckoutUpdate} from './listing-checkout-state.js';
 import {queueListingUpdate} from './listing-update-notification.js';
 import {queueNotification,queueBookingChange,emitNotification} from './email-notifications.js';
 import {documentsPermitPublication,assetDocumentStatus} from './asset-documents.js';
 import {platformManagement,hasAssetPermission} from './asset-delegation.js';
-import {validPrefix,normalizePrefix,prefixTaken,prefixSuggestions,applyPrefixChange,applyCreation,ownerSitePrefix} from './asset-prefix.js';
+import {validPrefix,normalizePrefix,prefixTaken,prefixSuggestions,applyPrefixChange,applyCreation,ownerSitePrefix,renameOwnerSite} from './asset-prefix.js';
 import {applyListingPhotos} from './listing-photos.js';
 import {ownerStripeTestMode} from './owner-stripe-mode.js';
-import {subscriptionView,unstartedSubscription} from './listing-subscription-view.js';
+import {subscriptionView} from './listing-subscription-view.js';
 import {moderationView,listingRevision} from './listing-moderation.js';
 import {listingImpact} from './listing-impact.js';
 import {updateExisting} from './existing-transaction.js';
@@ -27,24 +29,29 @@ function tariff(plan:string,type:string){
  if(plan===BILLING_VERSION)return {amount:ANNUAL_PRICES[type],tax:'inclusive' as const};
  return null;
 }
-function listingTariff(b:any,type:string){
+const validAnnualAmount=(value:any):value is number=>Number.isSafeInteger(value)&&value>=100&&value<=100000000;
+function checkoutTariff(b:any,type:string){
+ const p=tariff(b?.plan,type);
+ return p&&b?.plan===BILLING_VERSION&&validAnnualAmount(b.checkoutAmount)?{...p,amount:b.checkoutAmount}:p;
+}
+export function listingTariff(b:any,type:string){
  const retain=b?.subscriptionId&&!['canceled','incomplete_expired'].includes(b.status)||b?.status==='checkout_pending'&&b.requestId;
- const p=tariff(retain?b.plan:BILLING_VERSION,type)||tariff(BILLING_VERSION,type)!;
- return {annualPrice:p.amount,annualTaxBehavior:p.tax};
+ const current=tariff(BILLING_VERSION,type)!;
+ const p=retain?checkoutTariff(b,type)||current:{...current,amount:validAnnualAmount(b?.annualFeeOverride)?b.annualFeeOverride:current.amount};
+ return {annualPrice:b?.waived===true?0:p.amount,annualTaxBehavior:p.tax};
 }
 export const listingSchema=z.object({assetType:z.enum(ASSET_TYPES),prefix:z.string().optional(),name:z.string().trim().min(1).max(120),description:z.string().max(10000).default(''),headline:z.string().max(240).default(''),location:z.object({city:z.string().trim().max(120).default(''),area:z.string().trim().max(160).default(''),country:z.string().trim().max(120).default('France')}).default({}),pricing:z.object({basePrice:z.number().positive().max(1000000),currency:z.literal('EUR').default('EUR'),pricingUnit:z.enum(['hour','day','night']).default('day')}),properties:z.record(z.union([z.string().max(1000),z.number().nonnegative(),z.boolean()])).default({}),depositType:z.enum(['percentage','fixed']).default('percentage'),depositPercent:z.number().min(0).max(1000000).default(10),securityDeposit:z.number().min(0).max(1000000).default(0),photos:z.array(z.string().trim().min(1).max(2048)).max(50).optional()}).superRefine((value,ctx)=>{if(value.assetType==='car'){const {carCategory,carService}=value.properties;if(carCategory!==undefined&&carCategory!=='standard'&&carCategory!=='prestige')ctx.addIssue({code:z.ZodIssueCode.custom,path:['properties','carCategory'],message:'Catégorie de voiture invalide.'});if(carService!==undefined&&carService!=='selfDrive'&&carService!=='chauffeured')ctx.addIssue({code:z.ZodIssueCode.custom,path:['properties','carService'],message:'Service de chauffeur invalide.'});}if(value.depositType==='percentage'&&value.depositPercent>100)ctx.addIssue({code:z.ZodIssueCode.custom,path:['depositPercent'],message:'Maximum 100%'});if(['parking','pool','property'].includes(value.assetType)){for(const key of ['city','country'] as const)if(!value.location[key])ctx.addIssue({code:z.ZodIssueCode.custom,path:['location',key],message:'Localisation requise pour ce type de bien.'});}});
 const objId=(v:any)=>typeof v==='string'?v:v?.id;
 const fail=(s:number,m:string)=>Object.assign(new Error(m),{status:s});
-export function paidEntitlement(e:any,now=Date.now()):boolean{return !!e&&!!tariff(e.plan,'boat')&&e.mode===billingMode()&&e.status==='active'&&e.paid===true&&Number(e.paidUntil)*1000>now;}
+export function paidEntitlement(e:any,now=Date.now()):boolean{return !!e&&e.mode===billingMode()&&(e.waived===true||!!tariff(e.plan,'boat')&&e.status==='active'&&e.paid===true&&Number(e.paidUntil)*1000>now);}
 export function billingMode():string{return String(process.env.STRIPE_BILLING_SECRET_KEY||process.env.STRIPE_SECRET_KEY||'').startsWith('sk_live_')?'live':'test';}
 export async function listingPublicationIssue(store:FirebaseService,type:string,id:string,a:any):Promise<string>{
  if(!a||a.deletedAt)return 'listing_unavailable';
- const e=(await store.db.ref(`listingBilling/${type}/${id}`).once('value')).val();
- if(e?.ownerId!==a.ownerId||!paidEntitlement(e))return 'listing_subscription_required';
  if(!await documentsPermitPublication(store,type,id,a.ownerId))return 'listing_documents_required';
  const m=(await store.db.ref(`listingModeration/${type}/${id}`).once('value')).val();
  if(moderationView(a,m).status!=='approved')return 'listing_moderation_required';
  if(a.enabled===false||a.published!==true||a.status!=='active')return 'listing_not_published';
+ if(a.ownerIdentityRequired===true&&!identityVerified((await store.db.ref(ownerIdentityPath(a.ownerId)).once('value')).val()))return 'owner_identity_required';
  return '';
 }
 export async function listingPublic(store:FirebaseService,type:string,id:string,a:any):Promise<boolean>{return !await listingPublicationIssue(store,type,id,a);}
@@ -68,9 +75,25 @@ export class ListingBillingService{
  prefixes=async(req:Request,res:Response)=>this.prefixOptions(req,res);
  private async prefixOptions(req:Request,res:Response,administration=false){await this.user(req);const q=String(req.query.q||'');if(q.length>120)throw fail(400,'invalid_asset_prefix');let scope: {assetType:string;assetId:string}|undefined;if(administration){const {t,id}=await this.editable(req,true);scope={assetType:t,assetId:id};}else if(req.query.type||req.query.id){const {t,id}=await this.owned(req,{t:String(req.query.type||''),id:String(req.query.id||'')});scope={assetType:t,assetId:id};}const root=(await this.store.db.ref().once('value')).val();res.setHeader('Cache-Control','no-store');const query=normalizePrefix(q);const valid=validPrefix(query);const taken=prefixTaken(root,query,scope);return res.json({query,available:valid&&!taken,reason:!valid?'invalid':taken?'taken':null,suggestions:prefixSuggestions(root,q,scope)});};
  siteSettings=async(req:Request,res:Response)=>{const u=await this.user(req);res.setHeader('Cache-Control','no-store');
+ if(req.method==='PUT'&&Object.prototype.hasOwnProperty.call(req.body||{},'prefix')){
+  const {prefix}=z.object({prefix:z.string().trim().toLowerCase().max(63)}).strict().parse(req.body);
+  if(!validPrefix(prefix))throw fail(400,'invalid_asset_prefix');
+  const currentMode=godirectHostnameMode(req.get('host')||'');
+  if(currentMode&&godirectHostnameMode(prefix+'.godirect.fr')!==currentMode)throw fail(400,'site_prefix_environment_mismatch');
+  let reason='site_prefix_requires_asset';
+  await this.store.db.ref().once('value');
+  const result=await this.store.db.ref().transaction(root=>{
+   if(root===null)return null;
+   const changed=renameOwnerSite(root,u.uid,prefix);
+   if(changed==='ok')return root;
+   if(changed==='taken')reason='asset_prefix_unavailable';
+  },undefined,false);
+  if(!result.committed||ownerSitePrefix(result.snapshot.val(),u.uid)!==prefix)throw fail(409,reason);
+  return res.json({prefix});
+ }
  if(req.method==='PUT'&&req.body?.home){const home=z.object({title:z.string().trim().max(100),intro:z.string().trim().max(2500)}).parse(req.body.home);await this.store.db.ref('owners/'+u.uid+'/siteHome').set(home);return res.json({ok:true});}
  if(req.method==='PUT'){const contact=z.object({email:z.union([z.literal(''),z.string().email().max(254)]),phone:z.string().max(40).regex(/^[+0-9 ().-]*$/),address:z.string().max(300)}).parse(req.body);await this.store.db.ref('owners/'+u.uid+'/publicContact').set(contact);return res.json({ok:true});}
- const root=(await this.store.db.ref().once('value')).val();return res.json({prefix:ownerSitePrefix(root,u.uid),home:root?.owners?.[u.uid]?.siteHome||{},contact:root?.owners?.[u.uid]?.publicContact||{}});};
+ const root=(await this.store.db.ref().once('value')).val();return res.json({prefix:ownerSitePrefix(root,u.uid),canEditPrefix:ASSET_TYPES.some(type=>Object.values<any>(root?.assets?.[type]||{}).some(asset=>asset?.ownerId===u.uid&&!asset.deletedAt)),home:root?.owners?.[u.uid]?.siteHome||{},contact:root?.owners?.[u.uid]?.publicContact||{}});};
  plans=async(_req:Request,res:Response)=>res.json({mode:billingMode(),ownerMode:ownerStripeTestMode()?'test':'live',currency:'EUR',interval:'year',taxBehavior:'inclusive',prices:ANNUAL_PRICES});
  list=async(req:Request,res:Response)=>{const u=await this.user(req);const all=(await this.store.db.ref('assets').once('value')).val()||{};const [bookingsSnap,legacySnap]=await Promise.all([this.store.db.ref('bookings').once('value'),this.store.db.ref('bnBookings').once('value')]);const bookings=bookingsSnap.val()||{},legacy=legacySnap.val()||{};const out=[];for(const t of ASSET_TYPES)for(const [id,a]of Object.entries<any>(all[t]||{})){if(!a||a.deletedAt||a.ownerId!==u.uid)continue;const b=(await this.store.db.ref(`listingBilling/${t}/${id}`).once('value')).val();const impact=listingImpact(a,bookings[t]?.[id],legacy,b,t,id);const moderation=moderationView(a,(await this.store.db.ref(`listingModeration/${t}/${id}`).once('value')).val());let ratings;if(req.query.includeRatings==='1'){
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -97,7 +120,7 @@ export class ListingBillingService{
   if(b?.subscriptionId&&(!b.startedAt||!b.currentPeriodEnd)){await this.sync(b.subscriptionId);b=(await ref.once('value')).val();}
   res.setHeader('Cache-Control','no-store');return res.json({id,assetType:t,name:a.name,deletedAt:a.deletedAt||null,...listingTariff(b,t),billing:subscriptionView(b,paidEntitlement(b))});
  };
- create=async(req:Request,res:Response)=>{const u=await this.user(req);const p=listingSchema.parse(req.body);if(p.photos?.length)throw fail(400,'photo_upload_requires_asset');const prefix=p.prefix||'';const id=`${p.assetType}-${randomUUID()}`;const a={prefix,id,ownerId:u.uid,assetType:p.assetType,name:p.name,headline:p.headline,description:p.description,location:p.location,pricing:p.pricing,properties:p.properties,media:{gallery:[]},paymentPolicy:{bookingDeposit:{type:p.depositType,value:p.depositPercent},securityDeposit:{type:'fixed',value:p.securityDeposit}},enabled:true,published:true,status:'active',createdAt:new Date().toISOString()};const updates:any={[assetPath(p.assetType,id)]:a,[`listingModeration/${p.assetType}/${id}`]:{status:'pending',revision:listingRevision(a),requestedAt:a.createdAt,requestedBy:u.uid},[`owners/${u.uid}/uid`]:u.uid,[`owners/${u.uid}/status`]:'active',[`owners/${u.uid}/assetIds/${id}`]:true,[`backendusers/${u.uid}/roles/assetOwner`]:true};if(p.assetType==='boat'){updates[`bnFleet/boat/${id}`]={boatId:id,assetId:id,assetType:'boat',ownerId:u.uid,boatName:p.name,boatType:p.properties.boatType||'Bateau',active:true,shortDescription:p.description,maxGuests:p.properties.capacity||1};updates[`siteContent/boat/${id}/fr`]={brand:{name:p.name},boatPage:{title:p.name,description:p.description},homePage:{hero:{title:p.name,description:p.description}}};}const result=await this.store.db.ref().transaction((root:any)=>root===null?null:(()=>{const next=applyCreation(root,updates,prefix,p.assetType,id,u.uid);if(next){queueNotification(next,{key:id,kind:'asset.created',type:p.assetType,assetId:id,ownerId:u.uid});queueNotification(next,{key:listingRevision(a),kind:'listing.pending',type:p.assetType,assetId:id,ownerId:u.uid});}return next;})(),undefined,false);const saved=result.snapshot.val()?.assets?.[p.assetType]?.[id];if(!result.committed||saved?.ownerId!==u.uid)throw fail(409,'asset_prefix_unavailable');return res.status(201).json({...saved,moderation:{status:'pending',reason:''},public:false});};
+ create=async(req:Request,res:Response)=>{const u=await this.user(req);const p=listingSchema.parse(req.body);if(p.photos?.length)throw fail(400,'photo_upload_requires_asset');const prefix=p.prefix||'';const id=`${p.assetType}-${randomUUID()}`;const a={prefix,id,ownerId:u.uid,assetType:p.assetType,name:p.name,headline:p.headline,description:p.description,location:p.location,pricing:p.pricing,properties:p.properties,media:{gallery:[]},paymentPolicy:{bookingDeposit:{type:p.depositType,value:p.depositPercent},securityDeposit:{type:'fixed',value:p.securityDeposit}},enabled:true,published:false,ownerIdentityRequired:true,status:'active',createdAt:new Date().toISOString()};const updates:any={[assetPath(p.assetType,id)]:a,[`owners/${u.uid}/uid`]:u.uid,[`owners/${u.uid}/status`]:'active',[`owners/${u.uid}/assetIds/${id}`]:true,[`backendusers/${u.uid}/roles/assetOwner`]:true};if(p.assetType==='boat'){updates[`bnFleet/boat/${id}`]={boatId:id,assetId:id,assetType:'boat',ownerId:u.uid,boatName:p.name,boatType:p.properties.boatType||'Bateau',active:true,shortDescription:p.description,maxGuests:p.properties.capacity||1};updates[`siteContent/boat/${id}/fr`]={brand:{name:p.name},boatPage:{title:p.name,description:p.description},homePage:{hero:{title:p.name,description:p.description}}};}const result=await this.store.db.ref().transaction((root:any)=>root===null?null:(()=>{const next=applyCreation(root,updates,prefix,p.assetType,id,u.uid);if(next){queueNotification(next,{key:id,kind:'asset.created',type:p.assetType,assetId:id,ownerId:u.uid});}return next;})(),undefined,false);const saved=result.snapshot.val()?.assets?.[p.assetType]?.[id];if(!result.committed||saved?.ownerId!==u.uid)throw fail(409,'asset_prefix_unavailable');return res.status(201).json({...saved,moderation:{status:'draft',reason:''},public:false});};
  impact=async(req:Request,res:Response)=>this.listingEditImpact(req,res);
  private async listingEditImpact(req:Request,res:Response,administration=false){const {t,id,a}=await this.editable(req,administration);const [b,old,billing]=await Promise.all([this.store.db.ref(`bookings/${t}/${id}`).once('value'),this.store.db.ref(t==='boat'?'bnBookings':`bookings/${t}/${id}`).once('value'),this.store.db.ref(`listingBilling/${t}/${id}`).once('value')]);return res.json(listingImpact(a,b.val(),t==='boat'?old.val():{},billing.val(),t,id));};
  edit=async(req:Request,res:Response)=>this.mutateListing(req,res,false);
@@ -134,27 +157,46 @@ export class ListingBillingService{
   if(!result.committed||!result.snapshot.val()?.assets?.[t]?.[id])throw fail(reason==='owner_required'?403:409,reason);
   return res.json({ok:true,archived:remove,prefix:result.snapshot.val()?.assets?.[t]?.[id]?.prefix||null});
  }
- publication=async(req:Request,res:Response)=>{const {u,t,id,a}=await this.owned(req);if(a.deletedAt)throw fail(409,'listing_archived');if(typeof req.body.published!=='boolean')throw fail(400,'invalid_publication');
- const now=new Date().toISOString();const changes:any={[`${assetPath(t,id)}/published`]:req.body.published,[`${assetPath(t,id)}/updatedAt`]:now};
- const current=(await this.store.db.ref(`listingModeration/${t}/${id}`).once('value')).val();
- if(req.body.published&&moderationView(a,current).status!=='approved')changes[`listingModeration/${t}/${id}`]={status:'pending',revision:listingRevision(a),requestedAt:now,requestedBy:u.uid};
- if(changes[`listingModeration/${t}/${id}`]){const event={key:listingRevision(a),kind:'listing.pending',type:t,assetId:id,ownerId:u.uid};const holder:any={};queueNotification(holder,event);for(const [k,v]of Object.entries(holder.notificationEvents||{})){changes['notificationEvents/'+k]=v;changes['notificationQueue/'+k]=holder.notificationQueue[k];}}await this.store.db.ref().update(changes);return res.json({ok:true});};
+ publication=async(req:Request,res:Response)=>{
+  const {u,t,id}=await this.owned(req);
+  const published=req.body?.published;
+  if(typeof published!=='boolean')throw fail(400,'invalid_publication');
+  const evidence=published ? await new OwnerIdentityService(this.store).publicationEvidence(u.uid) : null;
+  const now=new Date().toISOString();
+  let reason='listing_archived';
+  await this.store.db.ref().once('value');
+  const result=await this.store.db.ref().transaction(root=>{
+   if(root===null)return null;
+   const asset=root.assets?.[t]?.[id];
+   if(!asset||asset.deletedAt)return;
+   if(asset.ownerId!==u.uid){reason='owner_required';return;}
+   if(published&&(!evidence||!Object.values(ownerPublicationChecks(evidence,root.backendusers?.[u.uid],ownerIdentityRecord(root,u.uid))).every(Boolean))){
+    reason='owner_identity_required';return;
+   }
+   const current=root.listingModeration?.[t]?.[id];
+   asset.published=published;
+   asset.updatedAt=now;
+   if(published){
+    asset.ownerIdentityRequired=true;
+    if(moderationView(asset,current).status!=='approved'){
+     const revision=listingRevision(asset);
+     root.listingModeration??={};root.listingModeration[t]??={};
+     root.listingModeration[t][id]={status:'pending',revision,requestedAt:now,requestedBy:u.uid};
+     queueNotification(root,{key:revision,kind:'listing.pending',type:t,assetId:id,ownerId:u.uid});
+    }
+   }
+   return root;
+  },undefined,false);
+  if(!result.committed||!result.snapshot.val()?.assets?.[t]?.[id])throw fail(reason==='owner_required'?403:409,reason);
+  return res.json({ok:true});
+ };
  visibility=async(req:Request,res:Response)=>{const {t,id}=this.scope(req);const a=(await this.store.db.ref(assetPath(t,id)).once('value')).val();const visible=await listingPublic(this.store,t,id,a);let owner=false;if(req.headers.authorization){const u=await this.user(req);owner=u.uid===a?.ownerId;for(const permission of ['content','bookings','customers','payments'] as const)if(!owner)owner=await hasAssetPermission(this.store,u.uid,t,id,permission,u);}return res.json({public:visible,owner});};
- checkout=async(req:Request,res:Response)=>{
-  const {u,t,id,a}=await this.owned(req);if(a.deletedAt)throw fail(409,'listing_archived');if(ownerStripeTestMode()&&billingMode()!=='test')throw fail(409,'test_onboarding_requires_test_billing');const origin=this.origin();const ref=this.store.db.ref(`listingBilling/${t}/${id}`);let b=(await ref.once('value')).val();
-  if(b&&b.mode!==billingMode()&&!unstartedSubscription(b))throw fail(409,'billing_mode_mismatch');
-  if(b?.subscriptionId){await this.sync(b.subscriptionId);b=(await ref.once('value')).val();if(!['canceled','incomplete_expired'].includes(b.status))throw fail(409,'subscription_exists_use_manage');b={...b,sessionId:null};}
-  if(b?.sessionId){const session=await this.stripe.checkout.sessions.retrieve(b.sessionId);const scope={type:t,id,ownerId:u.uid,mode:billingMode()};if(!checkoutSessionMatches(session,scope))throw fail(409,'subscription_scope_mismatch');if(session.status==='open'&&session.url)return res.json({url:session.url});if(session.status==='complete'){if(objId(session.subscription))await this.sync(objId(session.subscription));throw fail(409,'subscription_confirmation_pending');}if(session.status!=='expired')throw fail(409,'checkout_requires_reconciliation');await updateExisting(ref,current=>expiredCheckoutUpdate(current,session,scope,Date.now()));b=(await ref.once('value')).val();if(b?.status!=='checkout_expired'||b?.sessionId!==session.id)throw fail(409,'checkout_in_progress');}
-  if(b?.status==='checkout_pending'&&!b.sessionId&&b.requestStartedAt&&Date.now()-b.requestStartedAt>23*3600000)throw fail(409,'checkout_requires_reconciliation');
-  const requestId=b?.status==='checkout_pending'&&b?.requestId?b.requestId:randomUUID();const plan=b?.status==='checkout_pending'&&b?.requestId===requestId&&tariff(b.plan,t)?b.plan:BILLING_VERSION;const selected=tariff(plan,t)!;const lock=await ref.transaction((old:any)=>{if(old?.busyUntil>Date.now()||old?.syncUntil>Date.now())return;if(old?.subscriptionId&&!['canceled','incomplete_expired'].includes(old.status))return;if(old?.sessionId&&old.sessionId!==b?.sessionId&&!old?.subscriptionId)return;return {...(old||{}),ownerId:u.uid,mode:billingMode(),plan,requestId,requestStartedAt:old?.requestId===requestId?old.requestStartedAt:Date.now(),busyUntil:Date.now()+120000,status:'checkout_pending',paid:false,paidUntil:0,sessionId:null,subscriptionId:null};});if(!lock.committed)throw fail(409,'checkout_in_progress');
-  try{
-   const metadata={platform:'godirect-listing',ownerId:u.uid,assetType:t,assetId:id,requestId,plan};
-   const session=await this.stripe.checkout.sessions.create({mode:'subscription',client_reference_id:`${t}/${id}`,customer_email:u.email,metadata,subscription_data:{metadata},line_items:[{quantity:1,price_data:{currency:'eur',unit_amount:selected.amount,tax_behavior:selected.tax,recurring:{interval:'year'},product_data:{name:`GoDirect — ${a.name}`,tax_code:'txcd_10103000'}}}],automatic_tax:{enabled:true},billing_address_collection:'required',tax_id_collection:{enabled:true},success_url:origin+`/owner/listings?billing=success`,cancel_url:origin+`/owner/listings?billing=cancelled`},{idempotencyKey:`listing-${requestId}`});
-   await updateExisting(ref,(old:any)=>old?.requestId===requestId?{...old,sessionId:session.id,busyUntil:0}:undefined);return res.json({url:session.url});
-  }catch(e){/* Keep an uncertain checkout locked. Retry after timeout; no automatic charging. */throw e;}
+ checkout=async(req:Request,_res:Response)=>{
+  await this.owned(req);
+  throw fail(410,'listing_subscriptions_discontinued');
  };
  reconcile=async(req:Request,res:Response)=>{const {t,id,u}=await this.owned(req);const ref=this.store.db.ref(`listingBilling/${t}/${id}`);let b=(await ref.once('value')).val();if(b&&(b.ownerId!==u.uid||b.mode!==billingMode()))throw fail(409,'billing_mode_mismatch');if(b?.subscriptionId)await this.sync(b.subscriptionId);else b=await this.refreshCheckout(t,id,u.uid,b);b=(await ref.once('value')).val();return res.json({ok:true,billing:subscriptionView(b,paidEntitlement(b))});};
- manage=async(req:Request,res:Response)=>{const {t,id,u}=await this.owned(req);const ref=this.store.db.ref(`listingBilling/${t}/${id}`);let b=(await ref.once('value')).val();if(!b?.subscriptionId||b.ownerId!==u.uid||b.mode!==billingMode())throw fail(409,'subscription_missing');const sub=await this.stripe.subscriptions.retrieve(b.subscriptionId);if(sub.metadata.ownerId!==b.ownerId||sub.metadata.assetType!==t||sub.metadata.assetId!==id)throw fail(409,'subscription_scope_mismatch');if(typeof req.body.cancelAtPeriodEnd!=='boolean')throw fail(400,'invalid_cancellation');await this.stripe.subscriptions.update(sub.id,{cancel_at_period_end:req.body.cancelAtPeriodEnd});await this.sync(sub.id);return res.json({ok:true});};
+ manage=async(req:Request,res:Response)=>{const {t,id,u}=await this.owned(req);const ref=this.store.db.ref(`listingBilling/${t}/${id}`);let b=(await ref.once('value')).val();if(!b?.subscriptionId||b.ownerId!==u.uid||b.mode!==billingMode())throw fail(409,'subscription_missing');const sub=await this.stripe.subscriptions.retrieve(b.subscriptionId);if(sub.metadata.ownerId!==b.ownerId||sub.metadata.assetType!==t||sub.metadata.assetId!==id)throw fail(409,'subscription_scope_mismatch');if(req.body.cancelAtPeriodEnd!==true)throw fail(400,'invalid_cancellation');await this.stripe.subscriptions.update(sub.id,{cancel_at_period_end:req.body.cancelAtPeriodEnd});await this.sync(sub.id);return res.json({ok:true});};
  portal=async(req:Request,res:Response)=>{const {t,id,u}=await this.owned(req);const b=(await this.store.db.ref(`listingBilling/${t}/${id}`).once('value')).val();if(!b?.customerId||b.ownerId!==u.uid||b.mode!==billingMode())throw fail(409,'subscription_missing');const session=await this.stripe.billingPortal.sessions.create({customer:b.customerId,return_url:this.origin()+`/owner/listings/${t}/${id}/subscription`});return res.json({url:session.url});};
  async sync(id:string,notify=false):Promise<void>{
   let sub:any=await this.stripe.subscriptions.retrieve(id,{expand:['latest_invoice']});const m=sub.metadata||{};if(m.platform!=='godirect-listing'||!tariff(m.plan,m.assetType)||!isAssetType(m.assetType)||!/^[a-zA-Z0-9_-]+$/.test(m.assetId||''))return;
@@ -164,7 +206,7 @@ export class ListingBillingService{
   if(!lock.committed){const old=(await ref.once('value')).val();if(old?.requestId===m.requestId)throw fail(503,'billing_sync_busy');return;}
   try { sub=await this.stripe.subscriptions.retrieve(id,{expand:['latest_invoice']});
   if(sub.metadata.plan!==m.plan||sub.metadata.requestId!==m.requestId||sub.metadata.ownerId!==m.ownerId||sub.metadata.assetType!==m.assetType||sub.metadata.assetId!==m.assetId)throw fail(409,'subscription_scope_mismatch');
-  const item=sub.items?.data?.[0],price=item?.price;const invoice=sub.latest_invoice;const selected=tariff(m.plan,m.assetType)!;const valid=sub.items?.data?.length===1&&item.quantity===1&&price?.currency==='eur'&&price.unit_amount===selected.amount&&(m.plan===LEGACY_PLAN||price.tax_behavior===selected.tax)&&price.recurring?.interval==='year'&&price.recurring?.interval_count===1;
+  const item=sub.items?.data?.[0],price=item?.price;const invoice=sub.latest_invoice;const selected=checkoutTariff(lock.snapshot.val(),m.assetType)!;const valid=sub.items?.data?.length===1&&item.quantity===1&&price?.currency==='eur'&&price.unit_amount===selected.amount&&(m.plan===LEGACY_PLAN||price.tax_behavior===selected.tax)&&price.recurring?.interval==='year'&&price.recurring?.interval_count===1;
   const until=Number(sub.current_period_end||item?.current_period_end||0);let paid=valid&&sub.status==='active'&&invoice?.status==='paid'&&Number(invoice.amount_paid)>=selected.amount&&objId(invoice.customer)===objId(sub.customer)&&!sub.pause_collection;
   if(paid&&invoice?.charge){const charge=await this.stripe.charges.retrieve(objId(invoice.charge));if(charge.amount_refunded>0)paid=false;}
   const synced=await updateExisting(ref,(old:any)=>{if(!old||old.syncLease!==lease||old.ownerId!==m.ownerId||old.requestId!==m.requestId||(old.subscriptionId&&old.subscriptionId!==sub.id))return;return {...old,subscriptionId:sub.id,customerId:objId(sub.customer),status:valid?sub.status:'invalid_plan',paid:!!paid,paidUntil:paid?until:0,cancelAtPeriodEnd:!!sub.cancel_at_period_end,startedAt:Number(sub.start_date||sub.created||0)||null,currentPeriodStart:Number(sub.current_period_start||item?.current_period_start||0)||null,currentPeriodEnd:until||null,canceledAt:Number(sub.canceled_at||0)||null,verifiedAt:new Date().toISOString(),busyUntil:0};});

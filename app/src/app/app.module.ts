@@ -56,8 +56,8 @@ import { ResourceListComponent } from './resource-list/resource-list.component';
 import { OwnerPaymentsComponent } from './owner-payments.component';
 
 @NgModule({
-  declarations: [PortalHomeComponent, LegacyRouteRedirectComponent, ResourceDashboardComponent, ResourceListComponent, OwnerPaymentsComponent, AppComponent, Page404Component],
-  imports: [SiteManagementComponent,SharedHeaderComponent,PlatformLayoutComponent,RentalHistoryComponent,MessageNotificationsComponent,OwnerListingsComponent,ReleaseFooterComponent,
+  declarations: [PortalHomeComponent, ResourceDashboardComponent, ResourceListComponent, OwnerPaymentsComponent, AppComponent, Page404Component],
+  imports: [LegacyRouteRedirectComponent,SiteManagementComponent,SharedHeaderComponent,PlatformLayoutComponent,RentalHistoryComponent,MessageNotificationsComponent,OwnerListingsComponent,ReleaseFooterComponent,
     ResourceRoutePipe,
     PlatformAdminComponent,
     OwnerDashboardComponent,ConciergeComponent,HomeRolesComponent,OwnerSitePromoComponent,

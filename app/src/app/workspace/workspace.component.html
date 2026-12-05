@@ -2,7 +2,10 @@
 <ng-container *ngIf="!owner && kind==='bookings'"><p>{{bookingScopeLabel}}</p></ng-container>
 <a *ngIf="needsLogin" routerLink="/account/login" [queryParams]="{returnUrl:bookingReturnUrl,role:owner?'owner':'customer'}">{{fr('Sign in to view my bookings','Se connecter pour voir mes réservations')}}</a>
 <p *ngIf="error" role="alert">{{error}}</p><p *ngIf="loading" role="status">{{kind==='ratings'?fr('Loading reviews…','Chargement des avis…'):'…'}}</p>
-<ng-container *ngIf="access.authenticatedUid===uid"><form *ngIf="kind==='profile'&&!loading" (ngSubmit)="save()"><app-profile-roles [refreshKey]="uid"></app-profile-roles>
+
+<ng-container *ngIf="access.authenticatedUid===uid">
+<app-owner-identity *ngIf="uid && kind==='profile' && access.isOwner" context="profile" [profilePhone]="profile.phone || ''"></app-owner-identity>
+<form *ngIf="kind==='profile'&&!loading" (ngSubmit)="save()"><app-profile-roles [refreshKey]="uid"></app-profile-roles>
 <section class="profile-avatar"><h2>{{fr('Profile photo','Photo de profil')}}</h2>
 <img *ngIf="avatar.photo; else initials" [src]="avatar.photo" alt="" referrerpolicy="no-referrer">
 <ng-template #initials><span class="avatar-initials" aria-hidden="true">{{(profile.firstname||'?').slice(0,1)}}{{(profile.lastname||'').slice(0,1)}}</span></ng-template>
@@ -11,9 +14,42 @@
 <button *ngIf="avatar.photo" type="button" [disabled]="avatarBusy" (click)="updateAvatar('none')">{{fr('Remove photo','Retirer la photo')}}</button>
 <p *ngIf="avatarUnavailable" role="alert">{{fr('Profile photos are unavailable right now.','La photo de profil est indisponible pour le moment.')}}</p>
 <p *ngIf="!avatarUnavailable&&!avatar.googleAvailable">{{fr('Google import requires a linked Google account with a profile photo.','Pour importer une photo, ton compte GoDirect doit être lié à un compte Google qui possède une photo de profil.')}}</p>
-<p *ngIf="avatarNotice" role="status">{{avatarNotice}}</p></section><label>{{t('firstname')}}<input name="firstname" [(ngModel)]="profile.firstname" maxlength="120"></label><label>{{t('lastname')}}<input name="lastname" [(ngModel)]="profile.lastname" maxlength="120"></label><label>Email<input [value]="profile.email||''" readonly></label><label>{{t('phone')}}<input name="phone" [(ngModel)]="profile.phone" maxlength="80"></label><label>{{t('address')}}<textarea name="address" [(ngModel)]="profile.address" maxlength="1000"></textarea></label><button [disabled]="loading">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
+<p *ngIf="avatarNotice" role="status">{{avatarNotice}}</p></section><label>{{t('firstname')}}<input name="firstname" [(ngModel)]="profile.firstname" maxlength="120"></label><label>{{t('lastname')}}<input name="lastname" [(ngModel)]="profile.lastname" maxlength="120"></label><label for="profile-email">Email<input id="profile-email" type="email" autocomplete="email" [value]="profile.email||''" readonly></label>
+<p *ngIf="verifiedEmail!==null && profile.email" class="profile-verification-status" aria-live="polite">
+  <span *ngIf="emailVerified;else unverifiedEmail" class="profile-verified"><span aria-hidden="true">✓</span> {{fr('Email verified','E-mail vérifié')}}</span>
+  <ng-template #unverifiedEmail><span>{{fr('Email not verified','E-mail non vérifié')}}</span></ng-template>
+</p>
+<div class="profile-phone">
+  <label for="profile-phone">{{t('phone')}}</label>
+  <div class="profile-phone-row">
+    <input id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32" aria-describedby="profile-phone-status">
+    <ng-container *ngIf="uid && verifiedPhone!==null && !phoneEditPending && !phoneVerified">
+      <a *ngIf="access.onOwnerSite;else verifyOnPlatform" class="profile-phone-action" href="/api/customer-entry/start?mode=verify&amp;returnUrl=%2Faccount%2Fprofile">{{fr('Verify by SMS','Vérifier par SMS')}}</a>
+      <ng-template #verifyOnPlatform><a class="profile-phone-action" routerLink="/account/verify-phone" [queryParams]="phoneVerificationQuery">{{fr('Verify by SMS','Vérifier par SMS')}}</a></ng-template>
+    </ng-container>
+  </div>
+  <div id="profile-phone-status" class="profile-phone-status" aria-live="polite">
+    <span *ngIf="phoneEditPending">{{fr('Save the new number before verifying it.','Enregistrez le nouveau numéro avant de le vérifier.')}}</span>
+    <span *ngIf="!phoneEditPending && phoneVerified" class="profile-verified"><span aria-hidden="true">✓</span> {{fr('Phone verified','Téléphone vérifié')}}</span>
+  </div>
+</div>
+<label>{{t('address')}}<textarea name="address" [(ngModel)]="profile.address" maxlength="1000"></textarea></label><label>{{fr('Postcode','Code postal')}}<input name="postcode" autocomplete="postal-code" [(ngModel)]="profile.postcode" maxlength="12"></label>
+<label>{{fr('City','Ville')}}<input name="city" autocomplete="address-level2" [(ngModel)]="profile.city" maxlength="120"></label>
+<p *ngIf="profileValidation" role="status">{{profileValidation}}</p><button [disabled]="loading || !!profileValidation">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
 <ng-container *ngIf="kind!=='profile'"><label *ngIf="owner">{{t('chooseAsset')}}<select [(ngModel)]="selected" (ngModelChange)="kind==='ratings'?refresh():null"><option value="">{{t(kind==='ratings'?'chooseAsset':'allAssets')}}</option><option *ngFor="let a of assets" [value]="a.assetType+'/'+a.id">{{a.name}} · {{a.assetType}}</option></select></label>
-<div class="assets" *ngIf="owner && kind!=='ratings'"><article *ngFor="let a of assets" [hidden]="selected&&selected!==a.assetType+'/'+a.id"><strong>{{a.name}}</strong><small>{{a.assetType}} / {{a.id}}</small><a [routerLink]="path(a,'admin/reservations')">{{t('reservations')}}</a><a [routerLink]="path(a,'admin/calendar')">{{t('calendar')}}</a></article></div>
+<div class="assets" *ngIf="owner && kind!=='ratings'">
+  <article *ngFor="let a of assets" [hidden]="selected&&selected!==a.assetType+'/'+a.id">
+    <div class="workspace-asset-card">
+      <img *ngIf="assetCover(a) as cover" [src]="cover" alt="" loading="lazy"
+        decoding="async" (error)="$any($event.target).hidden=true">
+      <div class="workspace-asset-details">
+        <strong>{{a.name}}</strong><small>{{a.assetType}} / {{a.id}}</small>
+        <a [routerLink]="path(a,'admin/reservations')">{{t('reservations')}}</a>
+        <a [routerLink]="path(a,'admin/calendar')">{{t('calendar')}}</a>
+      </div>
+    </div>
+  </article>
+</div>
 <p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!visible.length">{{t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record" *ngFor="let b of (kind==='ratings'?[]:visible)"><h2>{{bookingAssetName(b)}}</h2><p *ngIf="owner && kind==='reservations'"><strong>{{fr('Customer','Locataire')}} :</strong> {{b.customerName?.trim() || fr('Name not provided','Nom non renseigné')}}</p><ng-container *ngIf="kind!=='ratings'"><p>{{reservationDate(b.startAt || b.outingDate)}}<ng-container *ngIf="b.endAt"> → {{reservationDate(b.endAt)}}</ng-container></p><p>{{b.status}}</p><button *ngIf="canReview(b)" (click)="openReview(b)">{{owner?fr('Review this customer','Évaluer ce client'):fr('Leave a review','Laisser un avis')}}</button><div *ngIf="reviewRow===b"><label>{{fr('Rating out of 5','Note sur 5')}}<select [(ngModel)]="stars"><option [ngValue]="null" disabled>{{fr('Select a rating','Choisir une note')}}</option><option *ngFor="let score of reviewScores" [ngValue]="score">{{score}} / 5</option></select></label><label>{{fr('Comment (optional)','Commentaire (facultatif)')}}<textarea maxlength="2000" [(ngModel)]="comment"></textarea></label><button [disabled]="reviewBusy||stars===null" (click)="submitReview(b)">{{fr('Save my review','Enregistrer mon avis')}}</button></div><p *ngIf="kind==='payments'">{{b.totalAmount||b.rentalAmount||0}} {{b.currency||'EUR'}} · {{b.paymentStatus||b.status}}</p><app-message-link [threadId]="b.messageThreadId||''" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id||b.bookingId"></app-message-link><app-message-link *ngIf="owner" audience="management" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id||b.bookingId"></app-message-link><button type="button" [routerLink]="detail(b)" [queryParams]="{bookingId:b.id||b.bookingId}">{{t('open')}}</button></ng-container></article></ng-container>
 <section class="review-group received" *ngIf="owner && kind==='ratings' && !loading && !error && clickAndBoat as external" aria-labelledby="owner-clickandboat-title">
  <h2 id="owner-clickandboat-title">{{fr('Click&Boat reviews','Avis Click&Boat')}}</h2>

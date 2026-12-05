@@ -1,3 +1,5 @@
+import {platformManagement} from './asset-delegation.js';
+import {assertRegistrationPhone} from './registration-phone.js';
 import {notifyDevices} from './portal-push.js';
 import {queueMobileAlert} from './mobile-alerts.js';
 import {messageCursor,messageQuery} from './messaging-query.js';
@@ -20,7 +22,7 @@ export class MessagingService{
  const booked=Object.values<any>(root.bookings?.[type]?.[assetId]||{}).some(b=>b.customerId===user.uid&&b.ownerId===a.ownerId);if(!booked&&!await this.publicCheck?.(type,assetId,a))throw fail('asset_contact_unavailable',404);
  const contacts=assetMessageContacts(root,type,assetId).filter(c=>c.id!==user.uid);return {root,asset:a,contacts,defaultRecipientId:defaultMessageContact(contacts)};
  }
- async identity(token:string):Promise<any>{if(!this.ready)throw fail('messaging_private_rules_required',503);if(!token)throw fail('authentication_required',401);try{return await this.store.auth.verifyIdToken(token,true);}catch{throw fail('invalid_authentication',401);}}
+ async identity(token:string):Promise<any>{if(!this.ready)throw fail('messaging_private_rules_required',503);if(!token)throw fail('authentication_required',401);let identity;try{identity=await this.store.auth.verifyIdToken(token,true);}catch{throw fail('invalid_authentication',401);}await assertRegistrationPhone(this.store,identity);return identity;}
  private async user(req:Request){return this.identity(/^Bearer (.+)$/i.exec(String(req.headers.authorization||''))?.[1]||'');}
  private async root():Promise<any>{const paths=['assets','bookings','backendusers','assetDelegations'];const snaps=await Promise.all(paths.map(p=>this.store.db.ref(p).once('value')));return Object.fromEntries(paths.map((p,i)=>[p,snaps[i].val()||{}]));}
  private id(req:Request){const id=String(req.params.threadId||'');if(!/^[a-f0-9]{64}$/.test(id))throw fail('invalid_thread',400);return id;}
@@ -39,11 +41,29 @@ export class MessagingService{
  r.messageThreads??={};r.messageThreads[id]??={...current,...(prebooking?{prebooking,prebookingRate:{basePrice:Number(c.asset.pricing?.basePrice||0),currency:String(c.asset.pricing?.currency||'EUR'),pricingUnit:String(c.asset.pricing?.pricingUnit||'day')}}:{}),title:String(r.backendusers?.[user.uid]?.displayName||[r.backendusers?.[user.uid]?.firstName||r.backendusers?.[user.uid]?.firstname,r.backendusers?.[user.uid]?.lastName||r.backendusers?.[user.uid]?.lastname].filter(Boolean).join(' ')||r.backendusers?.[user.uid]?.email||'Client'),recipientName:c.contacts.find(p=>p.id===recipientId)?.name||'',recipientRole:c.contacts.find(p=>p.id===recipientId)?.role||'owner',createdAt:now,updatedAt:now};reopenConversation(r,id,user.uid);return r;},undefined,false);
  if(!result.committed)throw fail('message_access_denied');return res.json(personalThread(result.snapshot.val(),id,result.snapshot.val().messageThreads[id],user.uid));
  }));
- app.get('/api/messaging/contexts',wrap(async(req,res)=>{const user=await this.user(req),root=await this.root(),out:any[]=[];
- for(const type of ['boat','car','property','parking','pool'])for(const [assetId,a]of Object.entries<any>(root.assets[type]||{})){
-  const sub=messageContext(root,messageScope({kind:'subscription',type,assetId}));if(sub&&canMessage(root,user,sub))out.push(sub);
-  for(const bookingId of Object.keys(root.bookings[type]?.[assetId]||{}))for(const audience of ['rental','management']){const c=messageContext(root,messageScope({kind:'reservation',type,assetId,bookingId,audience}));if(c&&canMessage(root,user,c))out.push({...c,bookingContext:bookingMessageContext(root,c)});}
- }return res.json(out);
+ app.get('/api/messaging/contexts',wrap(async(req,res)=>{
+ const user=await this.user(req),root=await this.root(),out:any[]=[];
+ const scope=req.query.type||req.query.assetId?messageScope({kind:'subscription',type:req.query.type,assetId:req.query.assetId}):null;
+ const admin=platformManagement(root,user.uid,user);
+ for(const type of scope?[scope.type]:['boat','car','property','parking','pool']){
+  const assets=root.assets[type]||{};
+  for(const [assetId,a]of scope?[[scope.assetId,assets[scope.assetId]]]:Object.entries<any>(assets)){
+   if(!a||a.deletedAt)continue;
+   const owner=user.uid===a.ownerId;
+   const ids=owner||admin?new Set([user.uid,...Object.keys(root.assetDelegations?.[type]?.[assetId]||{})]):[user.uid];
+   for(const recipientId of ids)for(const kind of ['concierge','concierge_admin'] as const){
+    const c=messageContext(root,{kind,type,assetId,recipientId,audience:'management'});
+    if(c&&canMessage(root,user,c))out.push(c);
+   }
+   const sub=messageContext(root,{kind:'subscription',type,assetId,audience:'management'});
+   if(sub&&canMessage(root,user,sub))out.push(sub);
+   for(const bookingId of Object.keys(root.bookings[type]?.[assetId]||{}))for(const audience of ['rental','management'] as const){
+    const c=messageContext(root,{kind:'reservation',type,assetId,bookingId,audience});
+    if(c&&canMessage(root,user,c))out.push({...c,bookingContext:bookingMessageContext(root,c)});
+   }
+  }
+ }
+ return res.json(out);
  }));
  app.get('/api/messaging/unread',wrap(async(req,res)=>{
  const user=await this.user(req),[root,snap]=await Promise.all([this.root(),this.store.db.ref('messageThreads').once('value')]);
@@ -55,7 +75,7 @@ export class MessagingService{
  await this.access(user,id);return {id,lastMessageId:incoming[incoming.length-1][0],assetName:t.assetName,type:t.type,assetId:t.assetId,count:incoming.length};}));for(const row of rows)if(row){unreadMessages+=row.count;unreadThreads++;latest.push({id:row.id,lastMessageId:row.lastMessageId,assetName:row.assetName,type:row.type,assetId:row.assetId,count:row.count});}}
  return res.json({unreadMessages,unreadThreads,latest});
  }));
- app.get('/api/messaging/threads',wrap(async(req,res)=>{const user=await this.user(req),[root,snap]=await Promise.all([this.root(),this.store.db.ref('messageThreads').once('value')]);const rows=Object.entries<any>(snap.val()||{}).filter(([,t])=>canMessage(root,user,t)).sort(([,a],[,b])=>b.updatedAt-a.updatedAt);const out:any[]=[];
+ app.get('/api/messaging/threads',wrap(async(req,res)=>{const user=await this.user(req),[root,snap]=await Promise.all([this.root(),this.store.db.ref('messageThreads').once('value')]);const scope=req.query.type||req.query.assetId?messageScope({kind:'subscription',type:req.query.type,assetId:req.query.assetId}):null;const rows=Object.entries<any>(snap.val()||{}).filter(([,t])=>(!scope||(t.type===scope.type&&t.assetId===scope.assetId))&&canMessage(root,user,t)).sort(([,a],[,b])=>b.updatedAt-a.updatedAt);const out:any[]=[];
  for(let i=0;i<rows.length&&out.length<200;i+=10){const batch=await Promise.all(rows.slice(i,i+10).map(async([id,t])=>{const [readSnap,clearSnap]=await Promise.all([this.store.db.ref(`messageReads/${id}/${user.uid}`).once('value'),this.store.db.ref(`messageOperations/${id}/_cleared/${user.uid}`).once('value')]);const state=clearSnap.val()||{};if(hiddenConversation(t,state))return null;const read=[messageCursor(readSnap.val()),messageCursor(state.through)].sort().at(-1)||'';let unread=false;if(String(t.lastMessageId||'')>read){const messages=(await messageQuery(this.store.db,id,read).once('value')).val()||{};unread=Object.entries<any>(messages).some(([key,m])=>key>read&&!state.messages?.[key]&&!m.deletedAt&&m.senderId!==user.uid);}const clearedRoot={messageOperations:{[id]:{_cleared:{[user.uid]:state}}}};return {...personalThread(clearedRoot,id,t,user.uid),bookingContext:bookingMessageContext(root,t),unread};}));out.push(...batch.filter(Boolean));}return res.json(out.slice(0,200));
  }));
  app.post('/api/messaging/threads',wrap(async(req,res)=>{const user=await this.user(req),scope=messageScope(req.body);if(scope.kind==='asset')throw fail('use_asset_contact_endpoint',400);const root=await this.root(),context=messageContext(root,scope);if(!context||!canMessage(root,user,context))throw fail('message_access_denied');const id=threadKey(context),now=Date.now();await this.store.db.ref().once('value');const saved=await this.store.db.ref().transaction((r:any)=>{if(r===null)return null;const c=messageContext(r,scope);if(!c||threadKey(c)!==id||!canMessage(r,user,c))return;r.messageThreads??={};if(!r.messageThreads[id])r.messageThreads[id]={...c,createdAt:now,updatedAt:now};reopenConversation(r,id,user.uid);return r;},undefined,false);if(!saved.committed)throw fail('message_access_denied');return res.json(personalThread(saved.snapshot.val(),id,saved.snapshot.val().messageThreads[id],user.uid));}));

@@ -1,3 +1,4 @@
+import {stripeBookingOptions} from './booking-fee-policy.js';
 import {createHash,randomUUID} from 'node:crypto';
 import Stripe from 'stripe';
 import {FirebaseService} from './firebase.service.js';
@@ -12,7 +13,7 @@ export async function connectedCustomer(store:FirebaseService,stripe:Stripe,inpu
  const planned={uid:input.uid,ownerId:input.ownerId,accountId:input.accountId,mode:input.mode,email,name:String(input.name||'').slice(0,150),generation:randomUUID(),candidateId:input.candidateId||'',candidateBookingId:input.candidateId?input.bookingId:''};
  const claim=await ref.transaction((old:any)=>old||planned,undefined,false);const record=claim.snapshot.val();
  if(!record||record.uid!==input.uid||record.ownerId!==input.ownerId||record.accountId!==input.accountId||record.mode!==input.mode)throw fail('stripe_customer_scope_mismatch');
- const options={stripeAccount:input.accountId};let customer:any;
+ const options=stripeBookingOptions(input.accountId);let customer:any;
  if(record.customerId||record.candidateId){
   customer=await stripe.customers.retrieve(record.customerId||record.candidateId,options);
   if(customer.deleted||customer.livemode!==(input.mode==='live'))throw fail('stripe_customer_unavailable');

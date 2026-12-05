@@ -1,5 +1,5 @@
 import {ASSET_TYPES} from './asset-paths.service.js';
-const RESERVED=new Set(['www','client','admin','api','mail','smtp','ftp','localhost','account','owner','platform','concierge','godirect','support','billing','assets','static','status','help','autoconfig','autodiscover']);
+const RESERVED=new Set(['www','client','admin','admin-test','test-platform','api','mail','smtp','ftp','localhost','account','owner','platform','concierge','godirect','support','billing','assets','static','status','help','autoconfig','autodiscover']);
 export function normalizePrefix(value:string):string{return String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9-]+/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,63).replace(/-$/,'');}
 export function validPrefix(value:string):boolean{return /^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(value)&&(value.match(/[a-z]/g)||[]).length>=6&&!RESERVED.has(value);}
 // Include legacy routing IDs and stored aliases, including archived assets: never recycle their addresses.
@@ -28,6 +28,33 @@ export function ownerSitePrefix(root:any,uid:string):string {
  const rows=ASSET_TYPES.flatMap(t=>Object.entries<any>(root?.assets?.[t]||{}).map(([id,a])=>({...a,id,t}))).filter(a=>a.ownerId===uid&&validPrefix(a.prefix||'')).sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||''))||a.id.localeCompare(b.id));
  const saved=root?.owners?.[uid]?.sitePrefix;
  return (validPrefix(saved||'')&&root?.assetPrefixes?.[saved]?.ownerId===uid?saved:rows.find(a=>!prefixTaken(root,a.prefix,{assetType:a.t,assetId:a.id})||root?.assetPrefixes?.[a.prefix]?.ownerId===uid)?.prefix)||'';
+}
+export function renameOwnerSite(root:any,uid:string,prefix:string):'ok'|'no_assets'|'invalid'|'taken' {
+ if(!validPrefix(prefix))return 'invalid';
+ const rows=ASSET_TYPES.flatMap(type=>Object.entries<any>(root?.assets?.[type]||{})
+  .filter(([,asset])=>asset?.ownerId===uid&&!asset.deletedAt)
+  .map(([id,asset])=>({type,id,asset})));
+ if(!rows.length)return 'no_assets';
+ const old=ownerSitePrefix(root,uid);
+ if(prefix===old)return 'ok';
+ if(prefixTaken(root,prefix))return 'taken';
+
+ root.assetPrefixes??={};
+ for(const row of rows){
+  const previous=row.asset.prefix;
+  if(validPrefix(previous||'')&&!root.assetPrefixes[previous]&&!ASSET_TYPES.some(type=>
+   Object.entries<any>(root.assets[type]||{}).some(([id,asset])=>
+    (id.toLowerCase()===previous||String(asset?.prefix||'').toLowerCase()===previous)&&asset?.ownerId!==uid)
+  )){
+   root.assetPrefixes[previous]={assetType:row.type,assetId:row.id,ownerId:uid};
+  }
+  row.asset.prefix=prefix;
+ }
+ const anchor=rows[0];
+ root.assetPrefixes[prefix]={assetType:anchor.type,assetId:anchor.id,ownerId:uid};
+ root.owners??={};root.owners[uid]??={uid};
+ root.owners[uid].sitePrefix=prefix;
+ return 'ok';
 }
 export function applyCreation(root:any,updates:Record<string,any>,prefix:string,assetType:string,assetId:string,ownerId:string):any{
  if(!root)return;

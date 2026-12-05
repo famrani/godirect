@@ -13,6 +13,17 @@ export class PortalHomeComponent implements OnInit {
   const labels:Record<string,[string,string]>={boat:['Bateaux','Boats'],car:['Voitures','Cars'],property:['Logements','Accommodation'],parking:['Parkings','Parking'],pool:['Piscines','Pools'],other:['Autres','Other']};
   return (labels[type]||labels['other'])[this.fr?0:1];
  }
+ reviewProvider(provider:string):string {
+  const labels:Record<string,string>={clickandboat:'Click&Boat',airbnb:'Airbnb',booking:'Booking.com',lacentrale:'La Centrale',leboncoin:'Leboncoin',seloger:'SeLoger'};
+  return labels[provider]||provider;
+ }
+ formatPrice(price:{amount:number;currency:string}):string {
+  return new Intl.NumberFormat(this.fr?'fr-FR':'en',{style:'currency',currency:price.currency,minimumFractionDigits:0,maximumFractionDigits:2}).format(price.amount);
+ }
+ priceUnit(unit:string):string {
+  const labels:Record<string,[string,string]>={hour:['par heure','per hour'],day:['par jour','per day'],night:['par nuit','per night']};
+  return (labels[unit]||labels.day)[this.fr?0:1];
+ }
  private async restoreSiteSession(){
   try{await this.auth.user();await this.access.refresh();}
   catch{/* A visitor without a session can still use the public storefront. */}

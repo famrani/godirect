@@ -1,10 +1,13 @@
+import {portalFor} from '../services/portal-policy';
+import {AssetAccessService} from '../services/asset-access.service';
+import {Interlocutor,interlocutor,interlocutorText,recipientLabel} from './message-interlocutor';
 import {messageDeletionText} from './message-deletion-text';
 import {messagesPage,readAllowed} from './message-unread';import {Router,NavigationEnd} from '@angular/router';
 import {PrebookingSummaryComponent} from './prebooking-summary.component';import {inquiryFromForm,inquiryFromQuery,bookingQuery} from './booking-inquiry';import {prebookingText} from './prebooking-text';import {localDateTime} from '../services/discovery-search';
 import {conversationLabel,conversationAudience,presentationText} from './message-presentation';
 import {assetContactText} from './asset-contact-text';import {ParamMap} from '@angular/router';
 import {MessageNotificationsService} from './message-notifications.service';import {Subscription} from 'rxjs';
-import {Component,OnInit,OnDestroy,ViewChild,ElementRef} from '@angular/core';import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {HttpClient} from '@angular/common/http';import {ActivatedRoute,RouterModule} from '@angular/router';import {firstValueFrom} from 'rxjs';
+import {Component,OnInit,OnDestroy,ViewChild,ElementRef} from '@angular/core';import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {HttpClient} from '@angular/common/http';import {ActivatedRoute,RouterModule} from '@angular/router';import {firstValueFrom,timeout} from 'rxjs';
 import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout.component';import {ReservationAuthService} from '../services/reservation-auth.service';import {LanguageService} from '../services/language.service';import {messagingText} from './messaging-text';
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterModule,PlatformLayoutComponent,PrebookingSummaryComponent],templateUrl:'./messaging.component.html',styleUrls:['./messaging.component.scss']})
 export class MessagingComponent implements OnInit,OnDestroy{
@@ -13,10 +16,10 @@ export class MessagingComponent implements OnInit,OnDestroy{
  @ViewChild('messageDraft') draftInput?:ElementRef<HTMLTextAreaElement>;
  replyTarget:{id:string;senderName:string;text:string}|null=null;
  deleting='';
- contactMode=false;contactLoading=false;contactInfo:any=null;recipientId='';private contactKey='';private contactRequest=0;
+ contactMode=false;contactLoading=false;contactInfo:any=null;recipientId='';private contactKey='';private contactRequest=0;private lastContextRoute='';
  threads:any[]=[];contexts:any[]=[];messages:any[]=[];selected:any=null;contextIndex='';search='';draft='';error='';loading=false;sending=false;hasMore=false;live='connecting';uid='';
  private readTimer:any;private readCursors=new Map<string,string>();private reading='';private subscriptions=new Subscription();private destroyed=false;private debounce:any;private selection=0;private loadSequence=0;private pendingNonce='';private pendingText='';
- constructor(private http:HttpClient,private auth:ReservationAuthService,public language:LanguageService,private route:ActivatedRoute,private notifications:MessageNotificationsService,private router:Router){}
+ constructor(private http:HttpClient,private auth:ReservationAuthService,public language:LanguageService,private route:ActivatedRoute,private notifications:MessageNotificationsService,private router:Router,private access:AssetAccessService){}
  dt(i:number){return messageDeletionText(this.language.currentLanguage,i);}
  replyLabel(i:number){const labels:Record<string,string[]>={fr:['Répondre','Annuler la réponse','Message d’origine indisponible'],en:['Reply','Cancel reply','Original message unavailable'],es:['Responder','Cancelar respuesta','Mensaje original no disponible'],it:['Rispondi','Annulla risposta','Messaggio originale non disponibile'],de:['Antworten','Antwort abbrechen','Originalnachricht nicht verfügbar'],nl:['Beantwoorden','Antwoord annuleren','Oorspronkelijk bericht niet beschikbaar'],ru:['Ответить','Отменить ответ','Исходное сообщение недоступно']};return (labels[this.language.currentLanguage]||labels['en'])[i];}
  replyTo(message:any){if(!this.selected||message.deletedAt||this.sending||this.deleting)return;this.replyTarget={id:message.id,senderName:message.senderName,text:Array.from(String(message.text||'')).slice(0,180).join('')};this.draftInput?.nativeElement.focus();}
@@ -26,28 +29,115 @@ export class MessagingComponent implements OnInit,OnDestroy{
  bookingQuery(){const p=inquiryFromForm(this.contactInfo.type,this.prebookingForm);return bookingQuery({prebooking:p,id:this.selected?.id});}
  ct(i:number){return assetContactText(this.language.currentLanguage,i);}
  t(i:number){return messagingText(this.language.currentLanguage,i);}
- get filtered(){const q=this.search.toLocaleLowerCase();return this.threads.filter(t=>(t.assetName+' '+t.title+' '+(t.bookingId||'')).toLocaleLowerCase().includes(q));}
- contextKey(c:any){return [c.kind,c.type,c.assetId,c.bookingId||'',c.audience].join('|');}
+ starting=false;
+ interlocutorFilter: Interlocutor | '' = '';
+ contextAsset='';
+ interlocutorCopy(index: number){return interlocutorText(this.language.currentLanguage,index);}
+ private get adminInbox(){return this.access?.isPlatformAdmin===true||typeof location!=='undefined'&&portalFor(location.hostname)==='admin';}
+ recipient(thread:any){return recipientLabel(thread,this.uid,this.language.currentLanguage,this.adminInbox);}
+ private group(thread:any){return interlocutor(thread,this.uid,this.adminInbox);}
+ get interlocutorOptions(){
+  const groups = new Set([...this.threads,...this.contexts].map(t=>this.group(t)));
+  const role=this.adminInbox?'admin':this.access.accountMode;
+  if(role==='owner'||role==='concierge')groups.add('godirect');
+  if(role==='owner'||role==='concierge')groups.add('customers');
+  if(role==='client')groups.add('concierges');
+  if(role==='concierge'||role==='client'||role==='admin')groups.add('owners');
+  const options: Array<{value:Interlocutor; index:number}> = [
+   {value:'godirect',index:2},{value:'customers',index:3},{value:'owners',index:4},{value:'concierges',index:5}
+  ];
+  const permitted: Record<string,Interlocutor[]> = {
+   admin:['owners','concierges'],owner:['godirect','customers','concierges'],
+   concierge:['customers','godirect','owners'],client:['owners','concierges']
+  };
+  return options.filter(option=>(!permitted[role]||permitted[role].includes(option.value))&&
+   (groups.has(option.value)||option.value===this.interlocutorFilter));
+ }
+ private matchesInterlocutor(t:any){return !this.interlocutorFilter||this.group(t)===this.interlocutorFilter;}
+ assetKey(t:any){return t.type+'/'+t.assetId;}
+ get contextAssets(){
+  return [...new Map([...this.contexts,...this.threads].filter(t=>this.matchesInterlocutor(t)).map(t=>[this.assetKey(t),t.assetName])).entries()];
+ }
+ get filteredContexts(){
+  return this.contexts.filter(t=>this.matchesInterlocutor(t)&&(!this.contextAsset||this.assetKey(t)===this.contextAsset));
+ }
+ changeInterlocutor(value:Interlocutor|''){
+  this.interlocutorFilter=value;
+  this.contextIndex='';
+  if(this.selected&&!this.matchesInterlocutor(this.selected)){
+   this.selected=null;
+   this.messages=[];
+   this.replyTarget=null;
+   this.hasMore=false;
+   this.selection++;
+  }
+ }
+ get filtered(){
+  const query=this.search.trim().toLocaleLowerCase();
+  return this.threads.filter(t=>this.matchesInterlocutor(t)&&(!this.contextAsset||this.assetKey(t)===this.contextAsset)&&
+   [t.assetName,t.title,t.bookingId,this.recipient(t)].join(' ').toLocaleLowerCase().includes(query));
+ }
+ trackOption(_index:number,option:{value:string}){return option.value;}
+ trackAsset(_index:number,asset:[string,string]){return asset[0];}
+ readonly trackContext=(_index:number,context:any)=>this.contextKey(context);
+ trackThread(_index:number,thread:any){return thread.id;}
+ contextKey(c:any){return [c.kind,c.type,c.assetId,c.bookingId||'',c.audience,c.recipientId||''].join('|');}
  shortThreadLabel(thread:any){
   return this.label(thread).split(' — ')[0].replace(/^Projet de réservation · Échanges avec (le |la )?/, 'Projet · ').replace(/^Échanges avec (le |la )?/, '');
  }
- label(t:any){return conversationLabel(t,this.uid,this.language.currentLanguage);}
- audience(t:any){return conversationAudience(t,this.uid,this.language.currentLanguage);}
+ label(t:any){if(t.kind==='concierge'||t.kind==='concierge_admin')return [this.recipient(t),t.assetName].filter(Boolean).join(' — ');return conversationLabel(t,this.uid,this.language.currentLanguage);}
+ audience(t:any){if(t.kind==='concierge')return this.interlocutorCopy(10);if(t.kind==='concierge_admin')return this.language.currentLanguage==='fr'?'Échange entre GoDirect et le concierge désigné.':'Conversation between GoDirect and the selected concierge.';return conversationAudience(t,this.uid,this.language.currentLanguage);}
  pt(i:number){return presentationText(this.language.currentLanguage,i);}
  private async options(){const u=await this.auth.user();if(this.uid&&u.uid!==this.uid){this.threads=[];this.contexts=[];this.messages=[];this.selected=null;this.replyTarget=null;this.readCursors.clear();throw Error('session_changed');}return {headers:await this.auth.headers()};}
- async ngOnInit(){try{this.uid=(await this.auth.user()).uid;await this.reload();const q=this.route.snapshot.queryParamMap;await this.contactRoute(q);if(q.get('kind')){const i=this.contexts.findIndex(c=>c.kind===q.get('kind')&&c.type===q.get('type')&&c.assetId===q.get('assetId')&&(c.bookingId||'')===(q.get('bookingId')||'')&&c.audience===(q.get('audience')||'management'));if(i>=0){this.contextIndex=this.contextKey(this.contexts[i]);if(q.get('open')==='moderation'&&q.get('kind')==='subscription')await this.start();}else if(q.get('open')==='moderation'){this.error=this.t(16);}}const threadId=q.get('threadId');if(threadId)await this.openRequested(threadId);this.subscriptions.add(this.route.queryParamMap.subscribe(params=>{void this.contactRoute(params);const id=params.get('threadId');if(id&&id!==this.selected?.id)void this.openRequested(id);}));this.subscriptions.add(this.notifications.connection.subscribe(value=>this.live=value));this.subscriptions.add(this.notifications.changes.subscribe(()=>{if(!this.foreground())return;clearTimeout(this.debounce);this.debounce=setTimeout(()=>void this.sync(),100);}));window.addEventListener('focus',this.onForeground);window.addEventListener('scroll',this.onViewport,{capture:true,passive:true});window.addEventListener('resize',this.onViewport);document.addEventListener('visibilitychange',this.onForeground);if(this.router?.events)this.subscriptions.add(this.router.events.subscribe(event=>{if(event instanceof NavigationEnd)this.onForeground();}));}catch{this.error=this.t(26);}}
+ private startCustomerEntry(){
+  if(portalFor(location.hostname)!=='asset')return false;
+  location.replace('/api/customer-entry/start?'+new URLSearchParams({returnUrl:this.router.url}));
+  return true;
+ }
+ async ngOnInit(){try{
+  const user=await this.auth.user().catch(()=>null);
+  if(!user){if(!this.startCustomerEntry())this.error=this.t(26);return;}
+  this.uid=user.uid;await this.reload();const q=this.route.snapshot.queryParamMap;await this.contactRoute(q);await this.contextRoute(q);const threadId=q.get('threadId');if(threadId)await this.openRequested(threadId);this.subscriptions.add(this.route.queryParamMap.subscribe(params=>{void this.contactRoute(params);if(!params.get('threadId'))void this.contextRoute(params);const id=params.get('threadId');if(id&&id!==this.selected?.id)void this.openRequested(id);}));this.subscriptions.add(this.notifications.connection.subscribe(value=>this.live=value));this.subscriptions.add(this.notifications.changes.subscribe(()=>{if(!this.foreground())return;clearTimeout(this.debounce);this.debounce=setTimeout(()=>void this.sync(),100);}));window.addEventListener('focus',this.onForeground);window.addEventListener('scroll',this.onViewport,{capture:true,passive:true});window.addEventListener('resize',this.onViewport);document.addEventListener('visibilitychange',this.onForeground);if(this.router?.events)this.subscriptions.add(this.router.events.subscribe(event=>{if(event instanceof NavigationEnd)this.onForeground();}));}catch{this.error=this.t(26);}}
  ngOnDestroy(){clearTimeout(this.readTimer);window.removeEventListener('focus',this.onForeground);window.removeEventListener('scroll',this.onViewport,true);window.removeEventListener('resize',this.onViewport);document.removeEventListener('visibilitychange',this.onForeground);this.readCursors.clear();this.subscriptions.unsubscribe();this.destroyed=true;this.contactRequest++;this.selection++;this.loadSequence++;clearTimeout(this.debounce);}
+ private async contextRoute(q:ParamMap){
+  const kind=q.get('kind');
+  const filter=q.get('interlocutor');
+  const key=JSON.stringify([kind,filter,q.get('type'),q.get('assetId'),q.get('bookingId'),q.get('audience'),q.get('recipientId'),q.get('open')]);
+  if(key===this.lastContextRoute)return;
+  this.lastContextRoute=key;
+  if(filter==='customers'||filter==='godirect'||filter==='concierges'||filter==='owners')this.changeInterlocutor(filter);
+  const type=q.get('type'),assetId=q.get('assetId');
+  if(type&&assetId)this.contextAsset=type+'/'+assetId;
+  if(!kind)return;
+  const matches=this.contexts.filter(c=>c.kind===kind&&c.type===q.get('type')&&c.assetId===q.get('assetId')&&
+   (c.bookingId||'')===(q.get('bookingId')||'')&&c.audience===(q.get('audience')||'management')&&
+   (!q.get('recipientId')||c.recipientId===q.get('recipientId')));
+  if(matches.length){
+   this.changeInterlocutor(this.group(matches[0]));
+   this.contextAsset=this.assetKey(matches[0]);
+   if(matches.length===1){
+    this.contextIndex=this.contextKey(matches[0]);
+    if(q.get('open')==='moderation'||q.get('open')==='1')await this.start();
+   }
+  }else if(q.get('open')==='moderation')this.error=this.t(16);
+ }
  private async contactRoute(q:ParamMap){const type=q.get('contactType'),assetId=q.get('contactAsset'),key=type&&assetId?type+'|'+assetId+'|'+(q.get('prebooking')||''):'';if(key===this.contactKey)return;this.contactKey=key;this.contactMode=!!key;this.contactInfo=null;const request=++this.contactRequest;if(!key){this.contactLoading=false;return;}this.contactLoading=true;this.error='';this.selected=null;this.replyTarget=null;this.messages=[];this.selection++;
  try{const info=await firstValueFrom(this.http.get<any>('/api/messaging/contact',{...await this.options(),params:{type:type!,assetId:assetId!}}));if(this.destroyed||request!==this.contactRequest)return;await this.options();this.contactInfo={...info,type,assetId};this.recipientId=info.defaultRecipientId;this.prebookingForm={startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',guests:1};const p=inquiryFromQuery(q);if(p){const a=localDateTime(p.startAt),b=localDateTime(p.endAt);this.prebookingForm={...this.prebookingForm,...p,startDate:a.slice(0,10),startTime:a.slice(11,16),endDate:b.slice(0,10),endTime:b.slice(11,16)};await this.changeContact();}}catch(e:any){if(request===this.contactRequest)this.error=this.t(e.status===503?27:16);}finally{if(request===this.contactRequest)this.contactLoading=false;}}
  async changeContact(){if(!this.contactInfo||this.sending||this.deleting)return;const request=++this.contactRequest;this.contactLoading=true;this.error='';try{const thread=await firstValueFrom(this.http.post<any>('/api/messaging/contact',{type:this.contactInfo.type,assetId:this.contactInfo.assetId,recipientId:this.recipientId,prebooking:inquiryFromForm(this.contactInfo.type,this.prebookingForm)},await this.options()));if(this.destroyed||request!==this.contactRequest)return;await this.options();await this.reload();if(request===this.contactRequest)await this.open(this.threads.find(t=>t.id===thread.id)||thread);}catch(e:any){if(request===this.contactRequest){this.error=e.message==='invalid_prebooking_dates'||e.error?.error?.startsWith('invalid_prebooking')?this.bt(6):this.t(e.status===503?27:16);this.selected=null;this.replyTarget=null;this.messages=[];}}finally{if(request===this.contactRequest)this.contactLoading=false;}}
- async reload(){this.loading=true;this.error='';try{const opts=await this.options();const [threads,contexts]=await Promise.all([firstValueFrom(this.http.get<any[]>('/api/messaging/threads',opts)),firstValueFrom(this.http.get<any[]>('/api/messaging/contexts',opts))]);if(this.destroyed)return;await this.options();this.threads=threads;this.contexts=contexts;if(this.selected){const fresh=threads.find(t=>t.id===this.selected.id);if(fresh)this.selected=fresh;else{this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';}}}catch(e:any){this.error=this.t(e.status===503?27:16);}finally{this.loading=false;}}
- async start(){const c=this.contexts.find(c=>this.contextKey(c)===this.contextIndex);if(this.contextIndex===''||!c)return;this.error='';try{const t=await firstValueFrom(this.http.post<any>('/api/messaging/threads',c,await this.options()));if(this.destroyed)return;await this.reload();await this.open(this.threads.find(x=>x.id===t.id)||t);}catch{this.error=this.t(16);}}
+ async reload(){this.loading=true;this.error='';try{const opts=await this.options();const q=this.route.snapshot.queryParamMap;
+ const type=q.get('type'),assetId=q.get('assetId');
+ const params=type&&assetId?{type,assetId}:undefined;
+ const [threads,contexts]=await Promise.all([
+  firstValueFrom(this.http.get<any[]>('/api/messaging/threads',{...opts,params}).pipe(timeout(15000))),
+  firstValueFrom(this.http.get<any[]>('/api/messaging/contexts',{...opts,params}).pipe(timeout(15000)))
+ ]);if(this.destroyed)return;await this.options();this.threads=threads;this.contexts=contexts;if(this.selected){const fresh=threads.find(t=>t.id===this.selected.id);if(fresh)this.selected=fresh;else{this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';}}}catch(e:any){if(e.error?.error==='phone_verification_required'&&this.startCustomerEntry())return;this.error=this.t(e.status===503?27:16);}finally{this.loading=false;}}
+ async start(){const c=this.filteredContexts.find(c=>this.contextKey(c)===this.contextIndex);if(!c||this.starting||this.sending||this.deleting)return;this.starting=true;this.error='';try{const t=await firstValueFrom(this.http.post<any>('/api/messaging/threads',c,await this.options()));if(this.destroyed)return;await this.reload();await this.open(this.threads.find(x=>x.id===t.id)||t);}catch{this.error=this.t(16);}finally{this.starting=false;}}
  private async openRequested(id:string){if(this.deleting||this.sending)return;const existing=this.threads.find(t=>t.id===id);if(existing){await this.open(existing);return;}try{const thread=await firstValueFrom(this.http.post<any>(`/api/messaging/threads/${id}/open`,{},await this.options()));if(this.destroyed)return;await this.options();await this.reload();await this.open(this.threads.find(t=>t.id===id)||thread);}catch{this.error=this.t(16);}}
  async deleteConversation(){const thread=this.selected;if(!thread||this.deleting||this.sending||!window.confirm(this.dt(1)))return;this.deleting='conversation';this.error='';this.selection++;this.loadSequence++;clearTimeout(this.readTimer);
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.selected?.id===thread.id){this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';this.hasMore=false;}this.threads=this.threads.filter(t=>t.id!==thread.id);await this.reload();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
  async deleteMessage(message:any){const thread=this.selected;if(!thread||message.deletedAt||this.deleting||this.sending||!window.confirm(this.dt(message.senderId===this.uid?8:3)))return;this.deleting=message.id;this.error='';this.loadSequence++;
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}/messages/${message.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.replyTarget?.id===message.id)this.replyTarget=null;this.messages=this.messages.filter(m=>m.id!==message.id);await this.reload();if(this.selected?.id===thread.id)await this.history();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
- async open(thread:any){if(this.sending||this.deleting)return;this.selected=thread;this.replyTarget=null;this.messages=[];this.draft='';this.pendingNonce='';this.pendingText='';this.error='';this.hasMore=false;this.selection++;await this.history();}
+ async open(thread:any){if(this.sending||this.deleting)return;if(!this.contactMode&&!this.matchesInterlocutor(thread))this.interlocutorFilter=this.group(thread);this.selected=thread;this.replyTarget=null;this.messages=[];this.draft='';this.pendingNonce='';this.pendingText='';this.error='';this.hasMore=false;this.selection++;await this.history();}
  private async history(older=false){const t=this.selected;if(!t)return;const seq=this.selection,n=++this.loadSequence,el=this.stream?.nativeElement,oldHeight=el?.scrollHeight||0,nearBottom=!this.messages.length||!el||el.scrollHeight-el.scrollTop-el.clientHeight<100;try{const opts=await this.options();const params:Record<string,string>=older&&this.messages[0]?{before:String(this.messages[0].id)}:{};const r:any=await firstValueFrom(this.http.get(`/api/messaging/threads/${t.id}/messages`,{...opts,params}));if(this.destroyed||seq!==this.selection||n!==this.loadSequence)return;await this.options();this.messages=older?[...r.messages,...this.messages]:r.messages;this.hasMore=r.hasMore;requestAnimationFrame(()=>{const e=this.stream?.nativeElement;if(e&&seq===this.selection){if(older)e.scrollTop+=e.scrollHeight-oldHeight;else if(nearBottom)e.scrollTop=e.scrollHeight;if(!older)this.scheduleRead(seq);}});}catch{if(seq===this.selection){this.error=this.t(16);this.selected=null;this.replyTarget=null;this.messages=[];}}}
  private pageUrl(){return this.router?.url||(typeof location==='undefined'?'':location.pathname);}
  private foreground(){return !this.destroyed&&messagesPage(this.pageUrl())&&typeof document!=='undefined'&&document.visibilityState==='visible'&&document.hasFocus();}
@@ -59,7 +149,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
  private async markVisibleRead(){const t=this.selected,last=this.messages[this.messages.length-1],seq=this.selection;if(!t||!last||!this.mayRead(t.id))return;const key=this.uid+'|'+t.id;if(this.readCursors.get(key)===last.id||this.reading===key+'|'+last.id)return;this.reading=key+'|'+last.id;
  try{const opts=await this.options();if(this.destroyed||seq!==this.selection||!this.mayRead(t.id))return;await firstValueFrom(this.http.post(`/api/messaging/threads/${t.id}/read`,{lastMessageId:last.id},opts));if(this.destroyed||seq!==this.selection)return;this.readCursors.set(key,last.id);const item=this.threads.find(x=>x.id===t.id);if(item)item.unread=false;void this.notifications.refresh();}catch{/* Keep unread badge when acknowledgement fails. */}finally{if(this.reading===key+'|'+last.id)this.reading='';}}
  older(){if(!this.deleting)void this.history(true);}
- onDraftEnter(event: KeyboardEvent): void {
+ onDraftEnter(event: Event): void {
+  if (!(event instanceof KeyboardEvent)) return;
   if(event.shiftKey||event.isComposing||event.keyCode===229)return;
   event.preventDefault();
   if(!event.repeat)void this.send();

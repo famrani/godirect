@@ -1,3 +1,5 @@
+import {verifiedRegistrationPhone} from './registration-phone.js';
+import {identityVerified, ownerIdentityPath, ownerIdentityRecord, OwnerIdentityService, ownerPublicationChecks} from './owner-identity.service.js';
 import {Storage} from '@google-cloud/storage';
 import {storageNamespace,storageObjectPath} from './storage-namespace.js';
 import {createHash as avatarHash,randomUUID as avatarId} from 'node:crypto';
@@ -34,7 +36,8 @@ const fail=(status:number,message:string)=>Object.assign(new Error(message),{sta
 const profileSchema=z.object({
   firstname:z.string().trim().max(120).optional(),lastname:z.string().trim().max(120).optional(),
   displayName:z.string().trim().max(240).optional(),country:z.string().max(120).optional(),
-  phone:z.string().max(80).optional(),address:z.string().max(1000).optional(),role:z.string().optional(),
+  phone:z.string().trim().regex(/^(?:|\+[1-9]\d{7,14})$/).optional(),address:z.string().trim().max(1000).optional(),
+  postcode:z.string().trim().max(12).optional(),city:z.string().trim().max(120).optional(),role:z.string().optional(),
   photos:z.array(z.string().max(2000)).max(20).optional(),photoURL:z.string().max(2000).optional(),
   socialnetwork:z.array(z.object({label:z.string().max(120),url:z.string().max(2000)})).max(20).optional(),
 });
@@ -70,9 +73,9 @@ export class AccountAccessService {
   platformOverview=async(req:Request,res:Response)=>{
     const user=await this.identity(req);const profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};
     if(!platformAdministrator(user,profile))throw fail(403,'platform_admin_required');
-    const paths=['assets','backendusers','owners','listingBilling','bookings','bnBookings','listingModeration','publicContent/documentRequirements','assetDocuments'];
+    const paths=['assets','backendusers','owners','listingBilling','bookings','bnBookings','listingModeration','publicContent/documentRequirements','assetDocuments','ownerIdentityVerifications'];
     const snaps=await Promise.all(paths.map(p=>this.store.db.ref(p).once('value')));
-    const [assets,profiles,owners,billing,bookings,legacy,moderations,documentCatalog,documentRecords]=snaps.map(s=>s.val()||{});
+    const [assets,profiles,owners,billing,bookings,legacy,moderations,documentCatalog,documentRecords,identityRecords]=snaps.map(s=>s.val()||{});
     const ownerIds=new Set<string>(Object.keys(owners));
     for(const [uid,p]of Object.entries<any>(profiles))if(accountRole(p?.role)==='assetOwner'||p?.roles?.assetOwner===true)ownerIds.add(uid);
     const assetRows:any[]=[],subscriptions:any[]=[];
@@ -80,11 +83,11 @@ export class AccountAccessService {
       for(const [id,a]of Object.entries<any>(assets[type]||{})){
         if(!a||typeof a!=='object')continue;const ownerId=String(a.ownerId||'');if(ownerId)ownerIds.add(ownerId);
         const b=billing[type]?.[id],impact=listingImpact(a,bookings[type]?.[id],legacy,b,type,id);
-        const moderation=moderationView(a,moderations[type]?.[id]);assetRows.push({createdAt:a.createdAt||null,documents:documentSummary(documentCatalog,type,ownerId,documentRecords[type]?.[id]),moderation,headline:String(a.headline||''),description:String(a.description||''),location:{city:a.location?.city||'',area:a.location?.area||'',country:a.location?.country||''},pricing:a.pricing||{},properties:a.properties||{},media:a.media||{},id,assetType:type,name:String(a.name||id),ownerId,archived:!!a.deletedAt,public:!a.deletedAt&&a.enabled!==false&&a.published===true&&a.status==='active'&&moderation.status==='approved'&&b?.ownerId===ownerId&&paidEntitlement(b)&&documentSummary(documentCatalog,type,ownerId,documentRecords[type]?.[id]).approved,pending:impact.pending,confirmed:impact.confirmed,subscriptionStatus:b?.status||'required',paidUntil:Number(b?.paidUntil||0),cancelAtPeriodEnd:!!b?.cancelAtPeriodEnd});
+        const moderation=moderationView(a,moderations[type]?.[id]);assetRows.push({createdAt:a.createdAt||null,documents:documentSummary(documentCatalog,type,ownerId,documentRecords[type]?.[id]),moderation,headline:String(a.headline||''),description:String(a.description||''),location:{city:a.location?.city||'',area:a.location?.area||'',country:a.location?.country||''},pricing:a.pricing||{},properties:a.properties||{},media:a.media||{},id,assetType:type,name:String(a.name||id),ownerId,archived:!!a.deletedAt,public:!a.deletedAt&&(a.ownerIdentityRequired!==true||identityVerified(ownerIdentityRecord({ownerIdentityVerifications:identityRecords},ownerId)))&&a.enabled!==false&&a.published===true&&a.status==='active'&&moderation.status==='approved'&&documentSummary(documentCatalog,type,ownerId,documentRecords[type]?.[id]).approved,pending:impact.pending,confirmed:impact.confirmed,subscriptionStatus:b?.status||'required',paidUntil:Number(b?.paidUntil||0),cancelAtPeriodEnd:!!b?.cancelAtPeriodEnd});
       }
       for(const [id,b]of Object.entries<any>(billing[type]||{})){
         if(!b||typeof b!=='object')continue;const ownerId=String(b.ownerId||'');if(ownerId)ownerIds.add(ownerId);
-        subscriptions.push({assetId:id,assetType:type,assetName:String(assets[type]?.[id]?.name||id),ownerId,status:String(b.status||'unknown'),mode:String(b.mode||'unknown'),entitled:paidEntitlement(b),paidUntil:Number(b.paidUntil||0),cancelAtPeriodEnd:!!b.cancelAtPeriodEnd,renewalState:!b.subscriptionId||['canceled','incomplete_expired'].includes(b.status)?'none':b.cancelAtPeriodEnd?'stopped':'automatic',annualPrice:ANNUAL_PRICES[type],missingAsset:!assets[type]?.[id],archived:!!assets[type]?.[id]?.deletedAt});
+        subscriptions.push({assetId:id,assetType:type,assetName:String(assets[type]?.[id]?.name||id),ownerId,status:String(b.waived===true&&paidEntitlement(b)?'waived':b.status||'unknown'),mode:String(b.mode||'unknown'),entitled:paidEntitlement(b),paidUntil:Number(b.paidUntil||0),cancelAtPeriodEnd:!!b.cancelAtPeriodEnd,renewalState:!b.subscriptionId||['canceled','incomplete_expired'].includes(b.status)?'none':b.cancelAtPeriodEnd?'stopped':'automatic',annualPrice:ANNUAL_PRICES[type],missingAsset:!assets[type]?.[id],archived:!!assets[type]?.[id]?.deletedAt});
       }
     }
     const ownerRows=[...ownerIds].filter(uid=>{const o=owners[uid]||{},p=profiles[uid]||{};return !/^owner_demo(?:_|$)/i.test(uid)&&o.isDemo!==true&&o.demo!==true&&p.isDemo!==true&&p.demo!==true&&String(o.status||'').toLowerCase()!=='migrated'&&assetRows.some(a=>a.ownerId===uid&&!a.archived);}).sort().map(uid=>{const p=profiles[uid]||{},o=owners[uid]||{},owned=assetRows.filter(a=>a.ownerId===uid);return{uid,name:String(p.displayName||[p.firstname,p.lastname].filter(Boolean).join(' ')||p.email||uid),email:String(p.email||o.email||''),status:String(o.status||'unknown'),assetCount:owned.filter(a=>!a.archived).length,archivedAssetCount:owned.filter(a=>a.archived).length,online:owned.filter(a=>a.public).length,pending:owned.reduce((n,a)=>n+a.pending,0),subscriptions:subscriptions.filter(b=>b.ownerId===uid&&b.entitled).length};});
@@ -96,17 +99,29 @@ export class AccountAccessService {
     const type=String(req.params.type),id=String(req.params.id);if(!isAssetType(type)||!/^[a-zA-Z0-9_-]+$/.test(id))throw fail(400,'invalid_asset_scope');
     const asset=(await this.store.db.ref(assetPath(type,id)).once('value')).val();if(!asset)throw fail(404,'asset_not_found');
     const [owner,ownerAccount,billing,moderation]=await Promise.all([`backendusers/${asset.ownerId}`,`owners/${asset.ownerId}`,`listingBilling/${type}/${id}`,`listingModeration/${type}/${id}`].map(path=>this.store.db.ref(path).once('value')));const p=owner.val()||{},o=ownerAccount.val()||{},b=billing.val()||{};
-    res.setHeader('Cache-Control','no-store');return res.json({documents:await assetDocumentStatus(this.store,type,id,asset.ownerId),asset:{id,assetType:type,ownerId:String(asset.ownerId||''),name:String(asset.name||id),prefix:String(asset.prefix||id),headline:String(asset.headline||''),description:String(asset.description||''),archived:!!asset.deletedAt,status:String(asset.status||''),location:asset.location||{},pricing:asset.pricing||{},properties:asset.properties||{},media:asset.media||{},published:asset.published===true,enabled:asset.enabled!==false},owner:{uid:String(asset.ownerId||''),name:String(p.displayName||[p.firstname||p.firstName,p.lastname||p.lastName].filter(Boolean).join(' ')||p.name||p.email||asset.ownerId||''),email:String(p.email||o.email||'')},moderation:moderationView(asset,moderation.val()),subscription:{status:String(b.status||'required'),paidUntil:Number(b.paidUntil||0),entitled:b.ownerId===asset.ownerId&&paidEntitlement(b)},permissions:{content:!asset.deletedAt,bookings:false,delegations:false,financial:false}});
+    res.setHeader('Cache-Control','no-store');return res.json({ownerIdentityVerified:Object.values(ownerPublicationChecks(
+      await new OwnerIdentityService(this.store).publicationEvidence(asset.ownerId), p,
+      (await this.store.db.ref(ownerIdentityPath(asset.ownerId)).once('value')).val()
+    )).every(Boolean),documents:await assetDocumentStatus(this.store,type,id,asset.ownerId),asset:{id,assetType:type,ownerId:String(asset.ownerId||''),name:String(asset.name||id),prefix:String(asset.prefix||id),headline:String(asset.headline||''),description:String(asset.description||''),archived:!!asset.deletedAt,status:String(asset.status||''),location:asset.location||{},pricing:asset.pricing||{},properties:asset.properties||{},media:asset.media||{},published:asset.published===true,enabled:asset.enabled!==false},owner:{uid:String(asset.ownerId||''),name:String(p.displayName||[p.firstname||p.firstName,p.lastname||p.lastName].filter(Boolean).join(' ')||p.name||p.email||asset.ownerId||''),email:String(p.email||o.email||'')},moderation:moderationView(asset,moderation.val()),subscription:{waived:b.ownerId===asset.ownerId&&b.waived===true&&paidEntitlement(b),annualFeeOverride:b.annualFeeOverride??null,
+      status:String(b.waived===true&&paidEntitlement(b)?'waived':b.status||'required'),paidUntil:Number(b.paidUntil||0),entitled:b.ownerId===asset.ownerId&&paidEntitlement(b)},permissions:{content:!asset.deletedAt,bookings:false,delegations:false,financial:false}});
   };
   moderateListing=async(req:Request,res:Response)=>{
     const user=await this.identity(req);const profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};if(!platformAdministrator(user,profile))throw fail(403,'platform_admin_required');
     const type=String(req.params.type),id=String(req.params.id);if(!isAssetType(type)||!/^[a-zA-Z0-9_-]+$/.test(id))throw fail(400,'invalid_asset_scope');
     const body=z.object({decision:z.enum(['approved','rejected']),revision:z.string().regex(/^[a-f0-9]{64}$/),reason:z.string().trim().max(2000).default(''),reviewDraft:z.boolean().optional(),publish:z.boolean().optional()}).parse(req.body);if(body.decision==='rejected'&&!body.reason)throw fail(400,'rejection_reason_required');
+    const target=body.decision==='approved'?(await this.store.db.ref(assetPath(type,id)).once('value')).val():null;
+    const evidence=target?.ownerId&&(body.publish===true||target.published===true)?
+      await new OwnerIdentityService(this.store).publicationEvidence(target.ownerId):null;
     const now=new Date().toISOString(),audit=randomUUID();let error='listing_changed_reload_required';
     await this.store.db.ref().once('value');
     const result=await this.store.db.ref().transaction((root:any)=>{if(root===null)return null;if(!platformAdministrator(user,root.backendusers?.[user.uid]||{})){error='platform_admin_required';return;}const a=root.assets?.[type]?.[id];if(!a||a.deletedAt){error='listing_unavailable';return;}if(listingRevision(a)!==body.revision)return;
       const current=root.listingModeration?.[type]?.[id];if(moderationView(a,current).status!=='pending'&&body.reviewDraft!==true){error='moderation_not_pending';return;}
-      if(body.publish===true){const billing=root.listingBilling?.[type]?.[id];if(body.decision!=='approved'||billing?.ownerId!==a.ownerId||!paidEntitlement(billing)||!documentSummary(root.publicContent?.documentRequirements,type,a.ownerId,root.assetDocuments?.[type]?.[id]).approved){error='publication_requirements_not_met';return;}a.published=true;a.enabled=true;a.status='active';a.updatedAt=now;}
+      if((body.publish===true||(body.decision==='approved'&&a.published===true))&&
+         (!evidence || target.ownerId!==a.ownerId || !Object.values(ownerPublicationChecks(
+           evidence,root.backendusers?.[a.ownerId],ownerIdentityRecord(root,a.ownerId)
+         )).every(Boolean))){error='owner_identity_required';return;}
+      if(body.decision==='approved'&&(body.publish===true||a.published===true))a.ownerIdentityRequired=true;
+      if(body.publish===true){if(body.decision!=='approved'||!documentSummary(root.publicContent?.documentRequirements,type,a.ownerId,root.assetDocuments?.[type]?.[id]).approved){error='publication_requirements_not_met';return;}a.published=true;a.enabled=true;a.status='active';a.updatedAt=now;}
       const record={status:body.decision,revision:body.revision,reason:body.reason,publish:body.publish===true,reviewedAt:now,reviewedBy:user.uid,requestedAt:current?.requestedAt||a.createdAt||null,requestedBy:current?.requestedBy||a.ownerId||null};
       root.listingModeration??={};root.listingModeration[type]??={};root.listingModeration[type][id]=record;root.listingModerationHistory??={};root.listingModerationHistory[type]??={};root.listingModerationHistory[type][id]??={};root.listingModerationHistory[type][id][audit]=record;queueNotification(root,{key:body.revision+'|'+body.decision,kind:'listing.'+body.decision,type,assetId:id,ownerId:a.ownerId,reason:body.reason});return root;
     },undefined,false);
@@ -121,7 +136,7 @@ export class AccountAccessService {
     const roles=[...(admin?['admin']:[]),...(delegated.length?['concierge']:[]),...(owner?['assetOwner']:[]),'customer'];
     res.setHeader('Cache-Control','no-store');return res.json({uid:user.uid,primaryRole:roles[0],roles,delegatedAssetCount:delegated.length});
   };
-  getProfile=async(req:Request,res:Response)=>{const u=await this.identity(req),p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};return res.json({firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||''),phone:String(p.phone||''),address:String(p.address||''),email:String(u.email||p.email||'')});};
+  getProfile=async(req:Request,res:Response)=>{const u=await this.identity(req),p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};return res.json({firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||''),phone:String(p.phone||''),address:String(p.address||''),postcode:String(p.postcode||''),city:String(p.city||''),email:String(u.email||p.email||'')});};
   private avatarFile(uid:string,id:string){
     if(!/^[a-f0-9-]{36}$/.test(id)||!storageNamespace())throw fail(503,'avatar_storage_unavailable');
     const bucket=process.env.GCS_BUCKET||process.env.GCS_MEDIA_BUCKET;
@@ -228,6 +243,10 @@ export class AccountAccessService {
   };
   saveProfile=async(req:Request,res:Response)=>{
     const user=await this.identity(req),input=profileSchema.parse(req.body);
+    if((input.postcode!==undefined||input.city!==undefined)&&(input.address||input.postcode||input.city)&&
+       (!input.address||!/[0-9]/.test(input.postcode||'')||!/^[A-Za-z0-9 -]{3,12}$/.test(input.postcode||'')||!/[\p{L}]/u.test(input.city||'')))throw fail(400,'invalid_profile_address');
+    const verifiedPhone=input.phone!==undefined?verifiedRegistrationPhone((await this.store.auth.getUser(user.uid)).phoneNumber):'';
+
     const ref=this.store.db.ref(`backendusers/${user.uid}`);
     const existing=(await ref.once('value')).val();
     const requested=accountRole(input.role??existing?.role);
@@ -239,7 +258,9 @@ export class AccountAccessService {
     const result=await ref.transaction((old:any)=>{
       // Re-evaluate the stored role on every retry; profile editing must not revoke an administrator.
       const role=accountRole(old?.role)==='admin'?'admin':requested==='admin'?accountRole(old?.role):requested;
-      return {...(old||{}),...input,role,userId:user.uid,email:user.email||old?.email||'',
+      return {...(old||{phoneVerificationRequired:true}),...input,
+        ...(input.phone!==undefined?{pendingPhoneVerification:input.phone&&input.phone!==verifiedPhone?input.phone:null}:{}),
+        role,userId:user.uid,email:user.email||old?.email||'',
         emailverified:user.email_verified===true,provider:old?.provider||user.firebase?.sign_in_provider||'firebase',
         state:old?.state||'active',createdTS:old?.createdTS||now,modifiedTS:now};
     });

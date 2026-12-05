@@ -60,3 +60,26 @@
 .listing-reviews summary span{color:#865a14}
 .store-listings .listing-reviews article{padding:.6rem;margin:.4rem 0;border:1px solid #d4e1d8;border-radius:8px}
 .listing-reviews p{white-space:pre-wrap;overflow-wrap:anywhere;margin:.25rem 0}
+
+.owner-guide,.owner-comparison{margin:clamp(42px,8vw,100px) 0}
+.owner-guide{scroll-margin-top:9rem}
+.owner-guide .owner-section-heading p,.owner-comparison .owner-section-heading p{max-width:66ch}
+.guide-steps{counter-reset:guide-step;list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem}
+.guide-steps li{counter-increment:guide-step;background:white;border:1px solid #dce5db;border-radius:1rem;padding:1.35rem}
+.guide-steps li::before{content:counter(guide-step);display:grid;width:2rem;height:2rem;place-items:center;background:#e8f0e2;color:#173d37;border-radius:50%;font-weight:700}
+.guide-steps h3{margin:.8rem 0 .45rem}
+.guide-steps p{margin:0 0 .45rem}
+.guide-table-scroll{overflow:auto;border:1px solid #dce5db;border-radius:1rem;background:white}
+.guide-table-scroll:focus-visible{outline:2px solid #173d37;outline-offset:3px}
+.guide-table{border-collapse:collapse;width:100%;min-width:40rem}
+.guide-table th,.guide-table td{text-align:left;vertical-align:top;padding:1rem;border-bottom:1px solid #dce5db}
+.guide-table thead th{background:#173d37;color:white}
+.guide-table tbody td:nth-child(2){background:#eff5ec}
+.guide-table tbody tr:last-child>*{border-bottom:0}
+.guide-example{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;margin-top:1rem;padding:1.1rem 1.4rem;background:#e8f0e2;border-radius:1rem}
+.guide-example p{flex:1 1 36ch;margin:0}
+
+.listing-price { margin: .5rem 0; }
+.listing-price strong { font-size: 1.2rem; }
+.listing-price small { display: block; }
+.listing-no-reviews { margin: .5rem 0; }

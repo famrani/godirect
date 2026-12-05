@@ -50,20 +50,23 @@ export class GenericAssetBookingComponent implements OnInit {
   if(code==='too_many_guests') return this.uiText.text('Le nombre de voyageurs dépasse la capacité.');
   return this.uiText.text('Erreur')+' '+(e?.status||'')+' : '+this.uiText.text(code||'Service indisponible');
  }
+ private quotedRental = '';
+ private quoteKey(p:any){return JSON.stringify([this.kind,p.assetId,p.startAt,p.endAt,p.paymentMode,p.guests]);}
  async calculate(){
-  this.error='';this.message='';this.quote=null;
+  this.error='';this.message='';this.quote=null;this.quotedRental='';
   let payload:any;
   try { payload=this.validatedPayload(); } catch(e){this.error=this.explain(e);return;}
   let headers;try{if(this.admin)headers=await this.auth.headers();}catch(e){this.error=this.explain(e);return;}
-  this.http.post<any>(`/api/${this.kind}-bookings/quote${this.admin?'?admin=1':''}`,payload,{headers}).subscribe({next:q=>this.quote=q,error:e=>this.error=this.explain(e)});
+  this.http.post<any>(`/api/${this.kind}-bookings/quote${this.admin?'?admin=1':''}`,payload,{headers}).subscribe({next:q=>{this.quote=q;this.quotedRental=this.quoteKey(payload);},error:e=>this.error=this.explain(e)});
  }
  async book(){
   this.error='';this.message='';
   if(!this.managementReady)await this.detectManager();
   let payload:any;
   try {payload=this.validatedPayload(true);} catch(e){this.error=this.explain(e);return;}
+  if(!this.quote||this.quotedRental!==this.quoteKey(payload)){this.error=this.uiText.text('Calculez le prix avant de demander la réservation.');return;}
   let headers;try{headers=await this.auth.headers();}catch(e){this.error=this.explain(e);return;}
   this.saving=true;
-  this.http.post<any>(`/api/${this.kind}-bookings${this.admin?'?admin=1':''}`,payload,{headers}).subscribe({next:b=>{this.saving=false;this.quote=b.pricing;this.message=(this.admin?this.managerText(2):this.uiText.text('Réservation en attente : {id}. Retrouvez-la dans Mes réservations pour payer l’acompte et enregistrer la garantie.')).replace('{id}',String(b.id));},error:e=>{this.saving=false;this.error=this.explain(e);}});
+  this.http.post<any>(`/api/${this.kind}-bookings${this.admin?'?admin=1':''}`,payload,{headers}).subscribe({next:b=>{this.saving=false;this.quote={...b.pricing,platformBookingFee:b.platformBookingFee};this.message=(this.admin?this.managerText(2):this.uiText.text(b.platformBookingFee?'Réservation en attente : {id}. Retrouvez-la dans Mes réservations pour régler les frais GoDirect et enregistrer la garantie si elle est requise.':'Réservation en attente : {id}. Retrouvez-la dans Mes réservations pour payer l’acompte et enregistrer la garantie.')).replace('{id}',String(b.id));},error:e=>{this.saving=false;this.error=this.explain(e);}});
  }
 }

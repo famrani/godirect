@@ -1,6 +1,6 @@
 import {homeRolesCopy} from '../home-roles/home-roles.text';
 import {accountHeaderText} from '../services/account-header';
-import {OWNER_OFFER_TEXT} from '../services/owner-offer-text';
+import {BOOKING_FEE_COPY_KEYS,OWNER_OFFER_TEXT} from '../services/owner-offer-text';
 import {SiteContentService} from '../home/site-content-service/site-content.service';
 import {AssetAccessService} from '../services/asset-access.service';
 import { Component, ElementRef, ViewChild, OnDestroy, OnInit } from '@angular/core';
@@ -103,7 +103,7 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {if(this.heroTimer)clearInterval(this.heroTimer);this.closePublicationChoice();this.accountSub?.unsubscribe();this.querySub?.unsubscribe();this.searchRequest++;}
 
   homeRoleCopy(){return homeRolesCopy(this.lang);}
-  o(key:string):string{const lang=this.lang;return this.siteContent.tFromContent(this.uiContent,'ui.ownerOffer.'+key,lang,OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key]||key);}
+  o(key:string):string{const lang=this.lang;if(BOOKING_FEE_COPY_KEYS.has(key))return OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key];return this.siteContent.tFromContent(this.uiContent,'ui.ownerOffer.'+key,lang,OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key]||key);}
   d(key:string):string {const live=this.uiContent?.[this.lang]?.ui?.discovery?.[key];return typeof live==='string'?live:DISCOVERY_TEXT[this.lang]?.[key]||DISCOVERY_TEXT.en[key]||key;}
   open(type:string){this.selectedType=type;void this.search();}
   async search(){this.searchError='';let filters:DiscoveryFilters;try{filters=discoveryFilters(this.selectedType,this.location,this.startDate,this.endDate);}catch(e:any){this.searchError=e.message;return;}void this.runSearch(filters);await this.router.navigate(['/'],{queryParams:{...filters,...(this.isOwner&&this.browseAsCustomer?{view:'rentals'}:{})},fragment:'results'});}

@@ -1,3 +1,6 @@
+import {registrationPhoneGuard} from '../services/registration-phone.js';
+import {OwnerIdentityService} from '../services/owner-identity.service.js';
+import {PlatformRentalPayment} from '../services/platform-rental-payment.js';
 import {createSignupEmailHandler} from '../services/signup-email.js';
 import { browserFirebaseConfig, godirectHostnameMode, hostnameRoutingInverted } from '../services/deployment-config.js';
 import {installOwnerStorefront,ownerContactRecipient} from '../services/owner-storefront.js';
@@ -69,8 +72,8 @@ export class WebServerComponent {
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'unsafe-eval'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://js.stripe.com'],
-          scriptSrcElem: ["'self'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://js.stripe.com'],
+          scriptSrc: ["'self'", "'unsafe-eval'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://js.stripe.com'],
+          scriptSrcElem: ["'self'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://js.stripe.com'],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com', 'https://cdn.jsdelivr.net'],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
@@ -104,11 +107,17 @@ export class WebServerComponent {
       this.asyncRoute(this.stripe.webhook),
     );
 
+    this.app.post('/api/stripe/platform-booking/webhook', express.raw({type:'application/json'}), this.asyncRoute(this.stripe.platformBookingWebhook));
+
+    const ownerIdentity = new OwnerIdentityService(this.accounts.store);
+    this.app.post('/api/stripe/identity/webhook', express.raw({type:'application/json'}), this.asyncRoute(ownerIdentity.webhook));
+
     this.app.post('/api/billing/webhook',express.raw({type:'application/json'}),this.asyncRoute(this.billing.webhook));
 
     this.app.post('/api/contact',express.json({limit:'32kb'}),this.asyncRoute(createContactHandler(undefined,slug=>ownerContactRecipient(this.accounts.store,slug))));
     this.app.use(express.json({ limit: '2mb' }));
     this.app.use(express.urlencoded({ extended: true }));
+    this.app.use('/api',registrationPhoneGuard(this.accounts.store));
     installManagementEntry(this.app,this.accounts.store,express.urlencoded({extended:false,limit:'1kb'}));
     installPush(this.app,this.accounts.store,()=>!!this.messaging?.ready);
     installOwnerStorefront(this.app,this.accounts.store);
@@ -118,6 +127,8 @@ export class WebServerComponent {
 
     const authSession=new AuthSessionService(this.accounts.store);
     this.app.post('/api/me/session',this.asyncRoute(authSession.sync));
+    this.app.get('/api/me/phone-verification',this.asyncRoute(authSession.phoneStatus));
+    this.app.post('/api/me/phone-verification',this.asyncRoute(authSession.phoneStatus));
     const legal=new LegalAcceptanceService(this.accounts.store);
     const legalAdmin=new LegalAdminService(this.accounts.store);
     await legalAdmin.init();
@@ -153,10 +164,13 @@ export class WebServerComponent {
     this.app.post('/api/owner/bookings/:type/:id/:bookingId/warranty-charges/:requestId/reconcile',this.asyncRoute(this.stripe.warranty.reconcile));
     this.app.post('/api/me/bookings/:type/:id/:bookingId/warranty-consent',this.asyncRoute(this.stripe.warranty.consent));
     this.app.get('/api/me/bookings/:type/:id/:bookingId/warranty-charges/:requestId/payment',this.asyncRoute(this.stripe.warranty.authenticate));
+    this.app.get('/api/owner/identity', this.asyncRoute(ownerIdentity.status));
+    this.app.post('/api/owner/identity', this.asyncRoute(ownerIdentity.start));
     this.app.get('/api/owner/listings',this.asyncRoute(this.billing.list));
     this.app.get('/api/owner/site-settings',this.asyncRoute(this.billing.siteSettings));
     this.app.put('/api/owner/site-settings',this.asyncRoute(this.billing.siteSettings));
     this.app.get('/api/owner/prefixes',this.asyncRoute(this.billing.prefixes));
+    this.app.post('/api/owner/listings/:type/:id/external-reviews',this.asyncRoute(this.owners.importReviews));
     this.app.post('/api/owner/listing-import/preview',this.asyncRoute(this.owners.importListing));
     this.app.post('/api/owner/listing-import/photo',this.asyncRoute(this.owners.importPhoto));
     this.app.post('/api/owner/listings',this.asyncRoute(this.billing.create));
@@ -244,6 +258,10 @@ export class WebServerComponent {
     this.app.get('/api/owners/:ownerId/stripe/status', this.asyncRoute(this.owners.status));
 
     this.app.get('/api/payments/config', this.asyncRoute(this.payments.config));
+    const platformRental = new PlatformRentalPayment(this.accounts.store,this.stripe.stripe);
+    this.app.post('/api/me/platform-rentals/:assetId/:bookingId/checkout',this.asyncRoute(platformRental.checkout));
+    this.app.post('/api/me/platform-rentals/:assetId/:bookingId/report',this.asyncRoute(platformRental.report));
+    this.app.post('/api/platform/admin/platform-rentals/:assetId/:bookingId/resolve',this.asyncRoute(platformRental.resolve));
     this.app.post('/api/payments/checkout', this.asyncRoute(this.payments.checkout));
     this.app.get('/api/assets/:assetId/reviews', this.asyncRoute(this.reviews.byAsset));
 
@@ -327,6 +345,7 @@ export class WebServerComponent {
 
     await this.listen();
     void mobileAlerts.start();
+    platformRental.start();
   }
 
   private async listen(): Promise<void> {

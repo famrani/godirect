@@ -1,3 +1,4 @@
+import {PLATFORM_BOOKING_ACCOUNT,stripeBookingOptions} from './booking-fee-policy.js';
 import {queueNotification} from './email-notifications.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { FirebaseService } from './firebase.service.js';
@@ -40,6 +41,7 @@ export class CancellationService {
     const ref=this.firebase.db.ref(path);const token=randomUUID();
     const locked=await updateExisting(ref,(b:any)=>{
       const past=b.cancellation?.mode==='past_refund';
+      if(['capturing','captured','transferred'].includes(b.platformRental?.state))throw fail('platform_rental_refund_review_required');
       if(b.ownerId===ownerId&&initiate&&(past||!refundRequestAllowed(b)))throw fail('refund_request_after_start');
       if(b.ownerId!==ownerId||['cancelled','rejected'].includes(b.status)||(!past&&b.status==='completed'))return;
       if(past&&!cancellationLocked(b))return;
@@ -47,7 +49,7 @@ export class CancellationService {
       if(Object.values(b.checkoutOperations||{}).some(Boolean))return;
       if(b.cancellation?.lockUntil>Date.now())return;
       if(!initiate&&!cancellationLocked(b))return;
-      return {...b,cancellation:{...(b.cancellation||{}),status:'refund_pending',...(past?{mode:'past_refund'}:{}),depositPolicy:b.cancellation?.depositPolicy||(cancellationLocked(b)?'refund':depositPolicy||'keep'),approvedBy:b.cancellation?.approvedBy||ownerId,approvedAt:b.cancellation?.approvedAt||stamp(),lockToken:token,lockUntil:Date.now()+120000},...(!past?{cancellationRequestStatus:'approved'}:{}),updatedAt:stamp()};
+      return {...b,cancellation:{...(b.cancellation||{}),status:'refund_pending',...(past?{mode:'past_refund'}:{}),depositPolicy:b.platformBookingFee?'refund':b.cancellation?.depositPolicy||(cancellationLocked(b)?'refund':depositPolicy||'keep'),approvedBy:b.cancellation?.approvedBy||ownerId,approvedAt:b.cancellation?.approvedAt||stamp(),lockToken:token,lockUntil:Date.now()+120000},...(!past?{cancellationRequestStatus:'approved'}:{}),updatedAt:stamp()};
     });
     if(!locked.committed)throw fail('cancellation_busy_or_booking_closed');
     const b=locked.snapshot.val(),past=b.cancellation.mode==='past_refund';let items:any[]=[];
@@ -68,14 +70,15 @@ export class CancellationService {
       const seen=new Set<string>();
       for(const record of records){
         const id=String(record.stripePaymentIntentId||record.id||'');const account=String(record.stripeConnectedAccountId||'');
-        if(record.bookingPath!==path||record.ownerId!==ownerId||record.assetId!==b.assetId||!account||!/^acct_[a-zA-Z0-9]+$/.test(account)||! /^(pi|seti)_[a-zA-Z0-9]+$/.test(id))throw fail('cancellation_financial_review_required');
+        const platform=account===PLATFORM_BOOKING_ACCOUNT&&b.platformBookingFee===true&&['booking_deposit','security_deposit'].includes(record.kind);
+        if(record.bookingPath!==path||record.ownerId!==ownerId||record.assetId!==b.assetId||!account||(!platform&&!/^acct_[a-zA-Z0-9]+$/.test(account))||! /^(pi|seti)_[a-zA-Z0-9]+$/.test(id))throw fail('cancellation_financial_review_required');
         if(record.stripeMode&&record.stripeMode!==expectedMode)throw fail('booking_stripe_mode_mismatch');
         if(!['booking_deposit','balance','security_deposit','security_payment'].includes(record.kind))throw fail('cancellation_financial_review_required');
-        const keepDeposit=record.kind==='booking_deposit'&&b.cancellation.depositPolicy==='keep';
+        const keepDeposit=!platform&&record.kind==='booking_deposit'&&b.cancellation.depositPolicy==='keep';
         const pair=account+':'+id;if(seen.has(pair))continue;seen.add(pair);
-        const opts={stripeAccount:account};const setup=id.startsWith('seti_');
+        const opts=stripeBookingOptions(account);const setup=id.startsWith('seti_');
         let intent:any=setup?await this.stripe.setupIntents.retrieve(id,{},opts):await this.stripe.paymentIntents.retrieve(id,{},opts);
-        if(intent.metadata?.kind!==record.kind||setup!==(record.kind==='security_deposit')||intent.livemode!==(expectedMode==='live')||intent.metadata?.platform!=='godirect'||intent.metadata?.bookingPath!==path||intent.metadata?.bookingId!==b.id||intent.metadata?.ownerId!==ownerId)throw fail('cancellation_payment_scope_mismatch');
+        if((intent.metadata?.paymentScope==='platform_booking')!==platform||intent.metadata?.kind!==record.kind||setup!==(record.kind==='security_deposit')||intent.livemode!==(expectedMode==='live')||intent.metadata?.platform!=='godirect'||intent.metadata?.bookingPath!==path||intent.metadata?.bookingId!==b.id||intent.metadata?.ownerId!==ownerId)throw fail('cancellation_payment_scope_mismatch');
         if(!['succeeded','canceled'].includes(intent.status)&&initiate&&!past){
           // Processing intents may reject cancellation: leave the booking active.
           intent=setup?await this.stripe.setupIntents.cancel(id,{},opts):await this.stripe.paymentIntents.cancel(id,{},opts);

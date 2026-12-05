@@ -7,7 +7,14 @@ export async function domainScope(store:any,host:string):Promise<any|null>{
  const alias=(await store.db.ref(`assetPrefixes/${slug}`).once('value')).val();
  if(alias&&types.includes(alias.assetType)&&typeof alias.assetId==='string'){
   const a=(await store.db.ref(`assets/${alias.assetType}/${alias.assetId}`).once('value')).val();
-  return a&&!a.deletedAt?{assetType:alias.assetType,assetId:alias.assetId}:null;
+  if(a&&!a.deletedAt&&(!alias.ownerId||a.ownerId===alias.ownerId))return {assetType:alias.assetType,assetId:alias.assetId};
+  if(!alias.ownerId||a&&a.ownerId!==alias.ownerId)return null;
+  const assets=(await store.db.ref('assets').once('value')).val()||{};
+  for(const type of types){
+   const replacement=Object.entries<any>(assets[type]||{}).find(([,asset])=>asset?.ownerId===alias.ownerId&&!asset.deletedAt);
+   if(replacement)return {assetType:type,assetId:replacement[0]};
+  }
+  return null;
  }
  const all=(await store.db.ref('assets').once('value')).val()||{};
  const matches=types.flatMap(type=>Object.entries<any>(all[type]||{}).filter(([id,a])=>a&&!a.deletedAt&&(id===slug||String(a.prefix||'').toLowerCase()===slug)).map(([id])=>({assetType:type,assetId:id})));
@@ -79,7 +86,7 @@ export function installPortalPages(app:any,store:any){
   if(portal==='admin'||portal==='concierge'||host.toLowerCase().replace(/:\d+$/,'').replace(/\.$/,'')==='owner.godirect.fr')return next();
   const short=/^\/b\/([a-z0-9][a-z0-9-]{0,62})\/?$/.exec(path);
   if(short){const destination=short[1]+'.godirect.fr';if(isTestSite(host)!==isTestSite(destination))return res.sendStatus(404);return res.redirect(302,'https://'+destination+'/'+query);}
-  if(portal==='asset'&&/^\/account\/(about|bookings|login|signup|forgotpwd|accept-terms)\/?$/.test(path))return next();
+  if(portal==='asset'&&/^\/account\/(about|bookings|login|signup|forgotpwd|accept-terms|verify-phone)\/?$/.test(path))return next();
   if(portal==='asset'){
    if(/^\/contact\/?$/.test(path))return next();
    if(/^\/locations\/?$/.test(path))return res.redirect(302,'/');

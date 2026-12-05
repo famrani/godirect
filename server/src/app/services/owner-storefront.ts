@@ -1,8 +1,31 @@
+import {listingUrl} from './listing-import.js';
 import {clickAndBoatReviewDisplay,listingReviewCards,ratingSummary} from './workspace-feedback.js';
 import {listingPublic} from './listing-billing.service.js';
 import {domainAssetId} from './asset-domain.js';
 const types=['boat','car','pool','property','parking'];
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]!));
+function storefrontPrice(asset:any,type:string){
+ const pricing=asset.pricing;
+ const amount=Number(pricing?.basePrice);
+ if(!Number.isFinite(amount)||amount<=0)return null;
+ const configuredUnit=pricing?.pricingUnit;
+ const unit=['hour','day','night'].includes(configuredUnit)?configuredUnit:type==='property'?'night':'day';
+ const currency=String(pricing?.currency||'EUR').toUpperCase();
+ const variesByDate=Object.values<any>(asset.calendarDays||{}).some(day=>typeof day?.rate==='number'&&day.rate!==amount);
+ return {amount,unit,currency:/^[A-Z]{3}$/.test(currency)?currency:'EUR',variesByDate};
+}
+function storefrontRatings(sources:any,uid:string,hasClickAndBoat:boolean){
+ const ratings=[];
+ for(const [provider,row] of Object.entries<any>(sources||{})){
+  if(row?.ownerId!==uid||(provider==='clickandboat'&&hasClickAndBoat))continue;
+  if(!Number.isFinite(row.score)||!Number.isFinite(row.maximum)||row.score<=0||row.score>row.maximum||!Number.isSafeInteger(row.count)||row.count<1)continue;
+  try{
+   const source=listingUrl(row.sourceUrl);
+   if(source.provider===provider)ratings.push({provider,sourceUrl:source.url.href,score:row.score,maximum:row.maximum,count:row.count});
+  }catch{/* Ignore obsolete or invalid review sources. */}
+ }
+ return ratings;
+}
 async function resolveSite(store:any,slug:string){
   const read=async(p:string)=>(await store.db.ref(p).once('value')).val();
   const [assets,alias]=await Promise.all([read('assets'),read('assetPrefixes/'+slug)]);
@@ -37,7 +60,7 @@ export function installOwnerStorefront(app:any,store:any){
   const rows=all.filter(x=>x.a.ownerId===uid&&!x.a.deletedAt);
   const photo=(a:any)=>{const raw=a.media?.cover||a.media?.gallery?.[0],v=typeof raw==='string'?raw:raw?.path||'';return typeof v==='string'&&/^assets\/[\w/ .-]+$/.test(v)&&!v.includes('..')?'<img loading="lazy" alt="" style="width:100%;max-height:20rem;object-fit:cover;border-radius:8px" src="/api/media/object?path='+esc(encodeURIComponent(v))+'">':'';};
   const detail=(x:any)=>'/bien/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id);
-  if(path==='/api/site-home'){const home=await read('owners/'+uid+'/siteHome')||{};const cards=await Promise.all(rows.map(async x=>{if(!await listingPublic(store,x.type,x.id,x.a))return null;const [feedback,external]=await Promise.all([read('backendfeedbacks/'+x.type+'/'+x.id).catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/clickandboat').catch(()=>null)]);const reviews=listingReviewCards(feedback,uid);const image=photo(x.a).match(/src="([^"]+)"/)?.[1];return {name:x.a.name,city:x.a.location?.city||'',headline:x.a.headline||'',image:image||'',base:'/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id),type:x.type,id:x.id,reviews,rating:ratingSummary(reviews),clickAndBoat:clickAndBoatReviewDisplay(external)};}));return res.json({title:home.title||slug,intro:home.intro||'',cards:cards.filter(Boolean)});}
+  if(path==='/api/site-home'){const home=await read('owners/'+uid+'/siteHome')||{};const cards=await Promise.all(rows.map(async x=>{if(!await listingPublic(store,x.type,x.id,x.a))return null;const [feedback,external,sources]=await Promise.all([read('backendfeedbacks/'+x.type+'/'+x.id).catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/clickandboat').catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/sources/'+uid).catch(()=>null)]);const reviews=listingReviewCards(feedback,uid);const image=photo(x.a).match(/src="([^"]+)"/)?.[1];return {name:x.a.name,city:x.a.location?.city||'',headline:x.a.headline||'',image:image||'',base:'/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id),type:x.type,id:x.id,price:storefrontPrice(x.a,x.type),externalRatings:storefrontRatings(sources,uid,!!clickAndBoatReviewDisplay(external)),reviews,rating:ratingSummary(reviews),clickAndBoat:clickAndBoatReviewDisplay(external)};}));return res.json({title:home.title||slug,intro:home.intro||'',cards:cards.filter(Boolean)});}
   const x=rows.find(r=>detail(r)===path);if(!x||!await listingPublic(store,x.type,x.id,x.a))return res.sendStatus(404);
   return page(x.a.name,`<article>${photo(x.a)}<p>${esc(x.a.description)}</p><a href="/${encodeURIComponent(x.type)}/${encodeURIComponent(x.id)}/home">Disponibilités et réservation sur GoDirect</a></article>`);
  }catch(e){next(e);}});

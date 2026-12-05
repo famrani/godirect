@@ -1,3 +1,4 @@
+import {PLATFORM_BOOKING_ACCOUNT} from './booking-fee-policy.js';
 import {recordBookingAcceptance} from './message-prebooking.js';
 import {queueNotification,queueBookingChange,emitNotification} from './email-notifications.js';
 import {createHash} from 'node:crypto';
@@ -10,6 +11,8 @@ import {ownerStripeAccountId,ownerStripeTestMode,assertOwnerTestAccount} from '.
 import {cancellationBlocksPayment} from './cancellation.service.js';
 const fail=(message:string,status=409)=>Object.assign(new Error(message),{status});
 const objectId=(v:any):string=>typeof v==='string'?v:String(v?.id||'');
+export const PLATFORM_WARRANTY_TERMS_VERSION='gd-platform-warranty-v1';
+const PLATFORM_WARRANTY_TERMS='J’accepte que GoDirect enregistre ma carte pour la garantie de cette réservation dans la limite du montant indiqué. Aucun fonds n’est débité ni bloqué lors de l’enregistrement.';
 export const WARRANTY_TERMS_VERSION='gd-warranty-v1';
 export const WARRANTY_TERMS='J’autorise le propriétaire à débiter la carte enregistrée pour des dommages ou frais justifiés liés à cette réservation, dans la limite cumulée du montant de caution indiqué. Le motif et le montant de chaque débit seront visibles dans ma réservation. L’enregistrement de carte ne débite ni ne bloque les fonds.';
 export function warrantyMinor(value:any):number{const n=Number(value);return Number.isFinite(n)&&n>=0&&Number.isSafeInteger(Math.round(n*100))?Math.round(n*100):-1;}
@@ -23,8 +26,8 @@ export function warrantySummary(b:any,payments:any[]=[]){
  const reviewRequired=entries.some(([,v])=>!Number.isSafeInteger(v.amountMinor)||v.amountMinor<=0||!['creating','unknown','succeeded','canceled','processing','requires_action','requires_confirmation','requires_payment_method','requires_capture'].includes(v.status))||legacyRecords.some(p=>warrantyMinor(p.amount)<0||String(p.currency).toLowerCase()!==String(b.currency).toLowerCase());
  const limit=Math.max(0,warrantyMinor(b.securityDeposit)),proof=b.workflow?.warrantyProvidedProof;
  const card=!!(b.workflow?.warrantyProvided&&proof?.kind==='security_deposit'&&String(proof.intentId||'').startsWith('seti_')&&proof.paymentMethodId&&proof.customerId);
- const consent=!!(b.warrantyConsent?.version===WARRANTY_TERMS_VERSION&&b.warrantyConsent.acceptedBy===b.customerId&&b.warrantyConsent.intentId===proof?.intentId&&b.warrantyConsent.limitMinor===limit&&b.warrantyConsent.currency===String(b.currency).toLowerCase());
- return{reviewRequired,limitMinor:limit,chargedMinor:spent+legacy,reservedMinor:reserved+legacyReserved,remainingMinor:reviewRequired?0:Math.max(0,limit-spent-legacy-reserved-legacyReserved),hasCard:card,consent,charges:entries.map(([id,v])=>({id,amountMinor:v.amountMinor,reason:v.reason,status:v.status,intentId:v.intentId||null,createdAt:v.createdAt,updatedAt:v.updatedAt||v.createdAt})),canCharge:!reviewRequired&&String(b.currency).toLowerCase()==='eur'&&card&&consent&&limit>spent+legacy+reserved+legacyReserved&&!b.financialReviewRequired&&!['cancelled','rejected'].includes(b.status)&&!cancellationBlocksPayment(b)};
+ const consent=!!(b.warrantyConsent?.version===(b.platformBookingFee?PLATFORM_WARRANTY_TERMS_VERSION:WARRANTY_TERMS_VERSION)&&b.warrantyConsent.acceptedBy===b.customerId&&b.warrantyConsent.intentId===proof?.intentId&&b.warrantyConsent.limitMinor===limit&&b.warrantyConsent.currency===String(b.currency).toLowerCase());
+ return{reviewRequired,limitMinor:limit,chargedMinor:spent+legacy,reservedMinor:reserved+legacyReserved,remainingMinor:reviewRequired?0:Math.max(0,limit-spent-legacy-reserved-legacyReserved),hasCard:card,consent,charges:entries.map(([id,v])=>({id,amountMinor:v.amountMinor,reason:v.reason,status:v.status,intentId:v.intentId||null,createdAt:v.createdAt,updatedAt:v.updatedAt||v.createdAt})),canCharge:!b.platformBookingFee&&!reviewRequired&&String(b.currency).toLowerCase()==='eur'&&card&&consent&&limit>spent+legacy+reserved+legacyReserved&&!b.financialReviewRequired&&!['cancelled','rejected'].includes(b.status)&&!cancellationBlocksPayment(b)};
 }
 export function publicWarrantyBooking(b:any):any{return {...b,...(b.warrantyCharges?{warrantyCharges:Object.fromEntries(warrantySummary(b).charges.map(c=>[c.id,c]))}:{})};}
 export class WarrantyChargeService{
@@ -33,13 +36,14 @@ export class WarrantyChargeService{
  private path(req:Request){const t=String(req.params.type),id=String(req.params.id),bookingId=String(req.params.bookingId);assetPath(t,id);if(!/^[a-zA-Z0-9_-]+$/.test(bookingId))throw fail('invalid_booking_scope',400);return{t,id,bookingId,path:`bookings/${t}/${id}/${bookingId}`};}
  private async scope(req:Request,owner:boolean){const uid=await this.uid(req),scope=this.path(req),b=(await this.store.db.ref(scope.path).once('value')).val();const a=(await this.store.db.ref(assetPath(scope.t,scope.id)).once('value')).val();if(!b||b.assetType!==scope.t||b.assetId!==scope.id||b.id!==scope.bookingId||!a||a.ownerId!==b.ownerId||(owner?b.ownerId:b.customerId)!==uid)throw fail('booking_not_found',404);return{...scope,b,uid};}
  consent=async(req:Request,res:Response)=>{
-  const s=await this.scope(req,false);const p=z.object({accepted:z.literal(true),version:z.literal(WARRANTY_TERMS_VERSION),limitMinor:z.number().int().positive(),currency:z.string().regex(/^[a-z]{3}$/),intentId:z.string().regex(/^seti_[a-zA-Z0-9]+$/)}).parse(req.body);
+  const s=await this.scope(req,false);const p=z.object({accepted:z.literal(true),version:z.literal(s.b.platformBookingFee?PLATFORM_WARRANTY_TERMS_VERSION:WARRANTY_TERMS_VERSION),limitMinor:z.number().int().positive(),currency:z.string().regex(/^[a-z]{3}$/),intentId:z.string().regex(/^seti_[a-zA-Z0-9]+$/)}).parse(req.body);
   const payment=(await this.store.db.ref(`payments/${p.intentId}`).once('value')).val();
   if(!payment||payment.kind!=='security_deposit'||payment.bookingPath!==s.path||payment.bookingId!==s.b.id||payment.ownerId!==s.b.ownerId)throw fail('warranty_setup_required');
-  const now=new Date().toISOString();const result=await this.store.db.ref(s.path).transaction((b:any)=>{if(b===null)return null;if(b.customerId!==s.uid||b.ownerId!==s.b.ownerId||b.stripeConnectedAccountId!==payment.stripeConnectedAccountId||p.limitMinor!==warrantyMinor(b.securityDeposit)||p.currency!==String(b.currency).toLowerCase()||['cancelled','rejected'].includes(b.status)||cancellationBlocksPayment(b)||warrantyMinor(b.securityDeposit)<=0)return;return {...b,warrantyConsent:{version:WARRANTY_TERMS_VERSION,terms:WARRANTY_TERMS,acceptedBy:s.uid,acceptedAt:now,intentId:p.intentId,limitMinor:warrantyMinor(b.securityDeposit),currency:String(b.currency).toLowerCase()}};},undefined,false);
+  const now=new Date().toISOString();const result=await this.store.db.ref(s.path).transaction((b:any)=>{if(b===null)return null;if(b.customerId!==s.uid||b.ownerId!==s.b.ownerId||(b.platformBookingFee?PLATFORM_BOOKING_ACCOUNT:b.stripeConnectedAccountId)!==payment.stripeConnectedAccountId||p.limitMinor!==warrantyMinor(b.securityDeposit)||p.currency!==String(b.currency).toLowerCase()||['cancelled','rejected'].includes(b.status)||cancellationBlocksPayment(b)||warrantyMinor(b.securityDeposit)<=0)return;return {...b,warrantyConsent:{version:p.version,terms:b.platformBookingFee?PLATFORM_WARRANTY_TERMS:WARRANTY_TERMS,acceptedBy:s.uid,acceptedAt:now,intentId:p.intentId,limitMinor:warrantyMinor(b.securityDeposit),currency:String(b.currency).toLowerCase()}};},undefined,false);
   if(!result.committed||!result.snapshot.val()?.warrantyConsent)throw fail('booking_changed_reload_required');return res.json({accepted:true});
  };
  private async reserve(s:any,p:any){
+  if(s.b.platformBookingFee)throw fail('platform_warranty_managed_by_godirect');
   const mode=String(process.env.STRIPE_SECRET_KEY||'').startsWith('sk_test_')?'test':'live';let error='warranty_limit_exceeded';
   const messageKey=this.store.db.ref('messageMessages').push().key,requestedAt=Date.now();
   const result=await this.store.db.ref().transaction((root:any)=>{if(root===null)return null;const b=root.bookings?.[s.t]?.[s.id]?.[s.bookingId],asset=root.assets?.[s.t]?.[s.id];

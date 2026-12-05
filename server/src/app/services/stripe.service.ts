@@ -1,3 +1,4 @@
+import {PLATFORM_BOOKING_ACCOUNT} from './booking-fee-policy.js';
 import {queueNotification,queueBookingChange,emitNotification} from './email-notifications.js';
 import {OwnerCustomersService} from './owner-customers.service.js';
 import {WarrantyChargeService} from './warranty-charges.js';
@@ -23,18 +24,23 @@ export class StripeService {
     this.customers=new OwnerCustomersService(firebase);
     this.warranty=new WarrantyChargeService(firebase,this.stripe);
   }
-  webhook = async (req: Request, res: Response) => {
-    const sig=req.header('stripe-signature'); const secret=process.env.STRIPE_WEBHOOK_SECRET;
+  webhook = (req: Request, res: Response) => this.handleWebhook(req,res,false);
+  platformBookingWebhook = (req: Request, res: Response) => this.handleWebhook(req,res,true);
+
+  private async handleWebhook(req: Request,res: Response,platformBooking:boolean) {
+    const sig=req.header('stripe-signature'); const secret=platformBooking?process.env.STRIPE_PLATFORM_BOOKING_WEBHOOK_SECRET:process.env.STRIPE_WEBHOOK_SECRET;
     if(!sig||!secret) return res.status(400).send('Webhook not configured');
     let event:Stripe.Event;
     try{event=this.stripe.webhooks.constructEvent(req.body,sig,secret);}catch{return res.status(400).send('Invalid webhook signature');}
-    if(['refund.created','refund.updated','refund.failed','charge.refunded'].includes(event.type)&&event.account){
+    if(platformBooking&&(event.account||event.livemode!==(String(process.env.STRIPE_SECRET_KEY||'').startsWith('sk_live_'))))return res.status(400).json({error:'payment_scope_mismatch'});
+    const accountId=platformBooking?PLATFORM_BOOKING_ACCOUNT:event.account;
+    if(['refund.created','refund.updated','refund.failed','charge.refunded'].includes(event.type)&&accountId){
       const object:any=event.data.object;const id=typeof object.payment_intent==='string'?object.payment_intent:object.payment_intent?.id;
-      if(id)await this.cancellations.reconcilePayment(id,event.account);
+      if(id)await this.cancellations.reconcilePayment(id,accountId);
       return res.json({received:true});
     }
     if(event.type.startsWith('payment_intent.')&&(event.data.object as any).metadata?.warrantyChargeId){if(!event.account)return res.status(400).json({error:'payment_scope_mismatch'});await this.warranty.applyIntent(event.data.object,event.account,event.id);await this.cancellations.reconcilePayment((event.data.object as any).id,event.account);return res.json({received:true});}
-    if(event.type==='account.updated'){
+    if(!platformBooking&&event.type==='account.updated'){
       if(ownerStripeTestMode()){
         if(event.livemode!==false)return res.json({received:true});
         const account=event.data.object as Stripe.Account;
@@ -59,11 +65,10 @@ export class StripeService {
     }
     if(['payment_intent.succeeded','setup_intent.succeeded','payment_intent.payment_failed','payment_intent.canceled','setup_intent.setup_failed','setup_intent.canceled'].includes(event.type)) {
       const intent:any=event.data.object;
-      const accountId=event.account;
-      if(!accountId||intent.metadata?.platform!=='godirect')return res.json({received:true});
+      if(!accountId||intent.metadata?.platform!=='godirect'||(intent.metadata?.paymentScope==='platform_booking')!==platformBooking)return res.json({received:true});
       let record=(await this.firebase.db.ref(`payments/${intent.id}`).once('value')).val();
       // Return a retryable error if Stripe delivered before checkout persistence.
-      if(!record){
+      if(!record&&!platformBooking){
         // R22.4 stored random payment keys and did not include bookingPath metadata.
         const legacy=await this.firebase.db.ref('payments').orderByChild('stripePaymentIntentId').equalTo(intent.id).once('value');
         const updates:Record<string,unknown>={};
@@ -72,7 +77,7 @@ export class StripeService {
       }
       if(!record)return res.status(503).json({error:'payment_record_not_ready'});
       if(record.stripeMode&&event.livemode!==(record.stripeMode==='live'))return res.status(400).json({error:'stripe_event_mode_mismatch'});
-      if(record.stripeConnectedAccountId!==accountId||record.bookingId!==intent.metadata.bookingId||record.kind!==intent.metadata.kind||record.bookingPath!==intent.metadata.bookingPath)return res.status(400).json({error:'payment_scope_mismatch'});
+      if((platformBooking&&!['booking_deposit','security_deposit'].includes(record.kind))||record.stripeConnectedAccountId!==accountId||record.bookingId!==intent.metadata.bookingId||record.kind!==intent.metadata.kind||record.bookingPath!==intent.metadata.bookingPath)return res.status(400).json({error:'payment_scope_mismatch'});
       if(!/^bookings\/(boat|car|parking|property|pool)\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(record.bookingPath))return res.status(400).json({error:'invalid_booking_scope'});
       const success=event.type.endsWith('.succeeded');
       if(success&&record.kind!=='security_deposit'&&(intent.amount_received!==Math.round(record.amount*100)||intent.currency!==record.currency))return res.status(400).json({error:'payment_amount_mismatch'});
@@ -80,8 +85,9 @@ export class StripeService {
       // Booking-level transaction preserves simultaneous deposit/warranty/approval updates.
       if(success){
         const result=await updateExisting(this.firebase.db.ref(record.bookingPath),(b:any)=>{
-          if(!b||b.id!==record.bookingId||b.ownerId!==record.ownerId||(record.stripeMode&&b.stripeMode!==record.stripeMode)||(b.stripeConnectedAccountId&&b.stripeConnectedAccountId!==record.stripeConnectedAccountId))return;
+          if(!b||b.id!==record.bookingId||b.ownerId!==record.ownerId||(record.stripeMode&&b.stripeMode!==record.stripeMode)||(platformBooking?b.platformBookingFee!==true:b.stripeConnectedAccountId&&b.stripeConnectedAccountId!==record.stripeConnectedAccountId))return;
           const expected=record.kind==='booking_deposit'?b.bookingDeposit:record.kind==='balance'?b.balanceAmount:b.securityDeposit;
+          if(platformBooking&&record.kind==='security_deposit'&&b.warrantyConsent?.intentId!==intent.id)return;
           if(Number(expected)!==record.amount||String(b.currency).toLowerCase()!==record.currency)return;
           const field=record.kind==='booking_deposit'?'depositPaid':record.kind==='balance'?'balancePaid':'warrantyProvided';
           if(b.workflow?.[field+'Proof']?.intentId===intent.id)return b;
@@ -93,7 +99,7 @@ export class StripeService {
       const saved=await updateExisting(this.firebase.db.ref(`payments/${intent.id}`),(old:any)=>({...old,status:old.status==='succeeded'?'succeeded':intent.status,webhookEventId:event.id,updatedAt:new Date().toISOString()}));
       if(!saved.committed)return res.status(503).json({error:'payment_record_update_retry'});
       const b=(await this.firebase.db.ref(record.bookingPath).once('value')).val();
-      if(success){await emitNotification(this.firebase,{key:intent.id,kind:'payment.'+record.kind,type:record.bookingPath.split('/')[1],assetId:record.bookingPath.split('/')[2],ownerId:record.ownerId,bookingId:record.bookingId,...(record.kind==='security_deposit'?{}:{amount:record.amount,currency:record.currency})});if(b?.status==='confirmed')await emitNotification(this.firebase,{key:b.id+'|confirmed',kind:'booking.confirmed',type:b.assetType,assetId:b.assetId,ownerId:b.ownerId,bookingId:b.id});}
+      if(success){await emitNotification(this.firebase,{key:intent.id,kind:platformBooking&&record.kind==='booking_deposit'?'payment.platform_booking_fee':'payment.'+record.kind,type:record.bookingPath.split('/')[1],assetId:record.bookingPath.split('/')[2],ownerId:record.ownerId,bookingId:record.bookingId,...(record.kind==='security_deposit'?{}:{amount:record.amount,currency:record.currency})});if(b?.status==='confirmed')await emitNotification(this.firebase,{key:b.id+'|confirmed',kind:'booking.confirmed',type:b.assetType,assetId:b.assetId,ownerId:b.ownerId,bookingId:b.id});}
       else if(event.type.endsWith('.payment_failed'))await emitNotification(this.firebase,{key:event.id,kind:'payment.failed',type:record.bookingPath.split('/')[1],assetId:record.bookingPath.split('/')[2],ownerId:record.ownerId,bookingId:record.bookingId});
       await this.cancellations.reconcilePayment(intent.id,accountId);
     }

@@ -8,8 +8,14 @@
   <div class="price-row" *ngIf="form.additionalDriver"><span>{{ "ui.pages.tbd4c429c692e" | siteText }}</span><span>{{quote.additionalDriverAmount !== undefined ? quote.additionalDriverAmount : '—'}} {{quote.additionalDriverAmount !== undefined ? quote.currency : ''}}</span></div>
   <div class="price-row" *ngIf="form.childSeat"><span>{{ "ui.pages.t247c1e5ced94" | siteText }}</span><span>{{quote.childSeatAmount !== undefined ? quote.childSeatAmount : '—'}} {{quote.childSeatAmount !== undefined ? quote.currency : ''}}</span></div>
   <div class="price-row total"><span>{{ "ui.pages.tfd7698f20c64" | siteText }}</span><strong>{{quote.rentalAmount}} {{quote.currency}}</strong></div>
-  <div class="price-row"><span>{{ "ui.pages.t54f0b0d51c9f" | siteText }}</span><span>{{quote.bookingDeposit}} {{quote.currency}}</span></div>
+  <div class="price-row"><span>{{ quote.platformBookingFee ? 'Frais de réservation GoDirect (5 %)' : ('ui.pages.t54f0b0d51c9f' | siteText) }}</span><span>{{quote.bookingDeposit}} {{quote.currency}}</span></div>
   <div class="price-row"><span>{{ "ui.pages.tb9e063d73168" | siteText }}</span><span>{{quote.securityDeposit}} {{quote.currency}}</span></div>
   <p>{{ "ui.pages.t374deeed96a8" | siteText }}</p>
   <small *ngIf="quote.additionalDriverAmount === undefined || quote.childSeatAmount === undefined">{{ "ui.pages.t993dac20dea3" | siteText }}</small>
 </div><p class="ok" *ngIf="message">{{ message | siteText }}</p><p class="err" *ngIf="error">{{ error | siteText }}</p></div>
+
+<p *ngIf="quote?.platformBookingFee">
+  Total de la réservation {{ quote.rentalAmount + quote.bookingDeposit | number:'1.2-2' }} {{quote.currency}}.
+  Le prix de la location est payé au propriétaire. Les frais de réservation sont payés à GoDirect.
+  <span *ngIf="quote.securityDeposit > 0">La carte est enregistrée par GoDirect pour la garantie, sans débit ni blocage de fonds.</span>
+</p>

@@ -49,8 +49,8 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   private paymentText(key:string){return PAYMENT_CONFIRMATION_TEXT[this.language?.currentLanguage||'fr']?.[key]||PAYMENT_CONFIRMATION_TEXT.en[key];}
   warrantyText(key:string){return OWNER_CUSTOMERS_TEXT[this.language?.currentLanguage||'fr']?.[key]||OWNER_CUSTOMERS_TEXT.en[key];}
   warrantyCharges(b:any):any[]{return Object.values(b?.warrantyCharges||{});}
-  warrantyConsentDone(b:any){return b?.warrantyConsent?.version==='gd-warranty-v1'&&b.warrantyConsent.intentId===b.workflow?.warrantyProvidedProof?.intentId&&b.warrantyConsent.limitMinor===Math.round(Number(b.securityDeposit)*100)&&b.warrantyConsent.currency===String(b.currency).toLowerCase();}
-  async saveWarrantyConsent(b:any,intentId:string){if(!this.warrantyAccepted)throw Error(this.warrantyText('authorize'));await firstValueFrom(this.http.post(this.url(b)+'/warranty-consent',{accepted:true,version:'gd-warranty-v1',intentId,limitMinor:Math.round(Number(b.securityDeposit)*100),currency:String(b.currency).toLowerCase()},{headers:await this.auth.headers()}));}
+  warrantyConsentDone(b:any){return b?.warrantyConsent?.version===(b?.platformBookingFee?'gd-platform-warranty-v1':'gd-warranty-v1')&&b.warrantyConsent.intentId===b.workflow?.warrantyProvidedProof?.intentId&&b.warrantyConsent.limitMinor===Math.round(Number(b.securityDeposit)*100)&&b.warrantyConsent.currency===String(b.currency).toLowerCase();}
+  async saveWarrantyConsent(b:any,intentId:string){if(!this.warrantyAccepted)throw Error(this.warrantyText('authorize'));await firstValueFrom(this.http.post(this.url(b)+'/warranty-consent',{accepted:true,version:b.platformBookingFee?'gd-platform-warranty-v1':'gd-warranty-v1',intentId,limitMinor:Math.round(Number(b.securityDeposit)*100),currency:String(b.currency).toLowerCase()},{headers:await this.auth.headers()}));}
   async authorizeWarranty(){if(this.busy||!this.selected||this.paymentBlocked(this.selected))return;this.busy='consent';this.error='';try{await this.saveWarrantyConsent(this.selected,this.selected.workflow.warrantyProvidedProof.intentId);this.paymentMessage=this.warrantyText('authorized');this.warrantyAccepted=false;await this.refresh();}catch(e:any){this.error=this.explain(e);}finally{this.busy='';}}
   async validateWarrantyCharge(b:any,c:any){if(this.busy||this.paymentBlocked(b))return;this.busy='warranty';this.error='';try{const checkout=await firstValueFrom(this.http.get<any>(this.url(b)+'/warranty-charges/'+encodeURIComponent(c.id)+'/payment',{headers:await this.auth.headers()}));const stripe=await this.stripePayments.stripeForConnectedAccount(checkout.connectedAccountId);const result=await stripe.confirmCardPayment(checkout.clientSecret);if(result.error)throw Error(result.error.message);this.pendingPayment={bookingId:b.id,kind:'security_payment',chargeId:c.id};this.paymentMessage=this.paymentText('pending');await this.refresh();let attempts=0;clearInterval(this.timer);if(this.pendingPayment)this.timer=setInterval(()=>{void this.refresh();if(++attempts>=12)clearInterval(this.timer);},5000);}catch(e:any){this.error=this.explain(e);}finally{this.busy='';}}
   private updatePaymentMessage(){
@@ -106,10 +106,55 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   warrantyDone(b:any){return Number(b.securityDeposit)===0||b.workflow?.warrantyProvided===true;}
   balanceDone(b:any){return Number(b.balanceAmount)===0||b.workflow?.balancePaid===true;}
   financialLocked(b:any){return !!(b.cashSettlement||b.financialChangesLocked||b.paymentCheckoutStartedAt||b.financialReviewRequired||b.workflow?.depositPaid||b.workflow?.warrantyProvided||b.workflow?.balancePaid);}
-  warrantyLabel(b:any){if(Number(b.securityDeposit)===0)return 'Non requise';if(b.paymentMode==='cash')return b.cashSettlement?.warrantyReturnedAt?'Restituée en espèces':b.cashSettlement?.warrantyMinor?'Reçue en espèces':'À remettre en espèces';if(b.warrantyStatus==='paid'||b.workflow?.warrantyProvidedProof?.kind==='security_payment')return 'Caution payée';return this.warrantyDone(b)?'Carte enregistrée — aucun montant bloqué':'Carte à enregistrer — aucun débit ni blocage';}
-  canPay(b:any,kind:PaymentKind){return ['booking_deposit','balance','security_deposit'].includes(kind)&&!this.admin&&(this.active(b)||(b?.status==='completed'&&kind==='balance'))&&!b.financialReviewRequired&&!this.paymentBlocked(b)&&(b.paymentMode!=='cash'||kind==='balance'&&!!b.cashSettlement&&!b.cashSettlement.rentReturnedAt)&&this.money(b,kind)>0&&(kind==='booking_deposit'?!this.depositDone(b):kind==='balance'?!this.balanceDone(b):!this.warrantyDone(b));}
+  warrantyLabel(b:any){if(Number(b.securityDeposit)===0)return 'Non requise';if(b.paymentMode==='cash'&&!b.platformBookingFee)return b.cashSettlement?.warrantyReturnedAt?'Restituée en espèces':b.cashSettlement?.warrantyMinor?'Reçue en espèces':'À remettre en espèces';if(b.warrantyStatus==='paid'||b.workflow?.warrantyProvidedProof?.kind==='security_payment')return 'Caution payée';return this.warrantyDone(b)?'Carte enregistrée — aucun montant bloqué':'Carte à enregistrer — aucun débit ni blocage';}
+  canPay(b:any,kind:PaymentKind){if(b?.platformBookingFee&&kind==='balance'&&(b.paymentMode==='cash'||!['confirmed','completed'].includes(b.status)))return false;if(b?.platformRental&&kind!=='security_deposit')return false;return ['booking_deposit','balance','security_deposit'].includes(kind)&&!this.admin&&(this.active(b)||(b?.status==='completed'&&kind==='balance'))&&!b.financialReviewRequired&&!this.paymentBlocked(b)&&(b.platformBookingFee||b.paymentMode!=='cash'||kind==='balance'&&!!b.cashSettlement&&!b.cashSettlement.rentReturnedAt)&&this.money(b,kind)>0&&(kind==='booking_deposit'?!this.depositDone(b):kind==='balance'?!this.balanceDone(b):!this.warrantyDone(b));}
   money(b:any,kind:PaymentKind){return Number(kind==='booking_deposit'?b.bookingDeposit:kind==='balance'?b.balanceAmount:b.securityDeposit)||0;}
-  paymentTitle(kind:PaymentKind){return kind==='booking_deposit'?'Payer l’acompte':kind==='balance'?'Payer le solde':'Enregistrer ma carte pour la caution';}
+  rentalAuthorizationOpen(b:any) {
+    const start=Date.parse(b.startAt), now=Date.now();
+    return !this.admin && this.active(b) && !this.paymentBlocked(b) && b.workflow?.adminApproved &&
+      ['awaiting_authorization','checkout'].includes(b.platformRental?.state) &&
+      now>=start-86400000 && now<start-1800000;
+  }
+  rentalReportOpen(b:any,action:'completed'|'incident') {
+    const flow=b.platformRental;
+    return !this.admin && this.active(b) && !this.paymentBlocked(b) && flow?.state==='authorized' &&
+      !flow.incident && !flow.resolution && (action==='incident'||!flow.completedByCustomerAt) &&
+      Date.now()>=Date.parse(action==='incident'?b.startAt:b.endAt);
+  }
+  async platformRentalAction(b:any,action:'checkout'|'completed'|'incident') {
+    if(this.busy)return;
+    const message=action==='completed'
+      ? this.reviewLabel('Confirmer que la location a bien eu lieu ?', 'Confirm that the rental took place?')
+      : this.reviewLabel('Signaler un incident de location ?', 'Report a rental issue?');
+    if(action!=='checkout'&&!window.confirm(message))return;
+    this.busy=b.id;
+    this.error='';
+    try {
+      const base='/api/me/platform-rentals/'+encodeURIComponent(b.assetId)+'/'+encodeURIComponent(b.id);
+      const result=await firstValueFrom(this.http.post<{url?:string}>(base+(action==='checkout'?'/checkout':'/report'),
+        action==='checkout'?{}:{action},{headers:await this.auth.headers()}));
+      if(action==='checkout'){
+        const url=new URL(result.url||'');
+        if(url.origin!=='https://checkout.stripe.com')throw Error('invalid_checkout_url');
+        window.location.assign(url.href);
+      }else await this.refresh();
+    }catch(e:any){this.error=this.explain(e);}finally{this.busy='';}
+  }
+  platformRentalLabel(b:any) {
+    const flow=b.platformRental;
+    if(flow?.incident&&!flow.resolution&&flow.state==='authorized')return this.reviewLabel('Incident signalé. Débit suspendu.', 'Issue reported. Charge paused.');
+    switch(flow?.state){
+      case 'authorized':return this.reviewLabel('Montant préautorisé. Aucun débit effectué.', 'Amount authorized. No charge collected.');
+      case 'capturing':return this.reviewLabel('Débit en cours.', 'Charge in progress.');
+      case 'captured':return this.reviewLabel('Débité. Transfert en préparation.', 'Charged. Transfer pending.');
+      case 'transferred':return this.reviewLabel('Débité et transféré au compte Stripe du propriétaire.', 'Charged and transferred to the owner’s Stripe account.');
+      case 'releasing':return this.reviewLabel('Libération de la carte en cours.', 'Authorization release in progress.');
+      case 'released':return this.reviewLabel('Autorisation libérée.', 'Authorization released.');
+      case 'expired':return this.reviewLabel('Autorisation expirée. Contactez GoDirect.', 'Authorization expired. Contact GoDirect.');
+      default:return this.reviewLabel('Préautorisation disponible de 24 h à 30 min avant le début, après acceptation.', 'Authorization opens after approval, from 24 hours to 30 minutes before pickup.');
+    }
+  }
+  paymentTitle(kind:PaymentKind){return kind==='booking_deposit'?(this.selected?.platformBookingFee?'Payer les frais de réservation GoDirect':'Payer l’acompte'):kind==='balance'?'Payer le solde':'Enregistrer ma carte pour la caution';}
   statusLabel(status:string){return ({pending:'En attente',confirmed:'Confirmée',cancelled:'Annulée',rejected:'Refusée',completed:'Terminée'} as any)[status]||status;}
   private url(b:any){return `/api/${this.admin?'admin':'me'}/bookings/${encodeURIComponent(b.assetType)}/${encodeURIComponent(b.assetId)}/${encodeURIComponent(b.id||b.bookingId)}`;}
   backToBookings(){this.selected=null;this.editing=false;this.reviewKey='';this.reviewNotice='';this.closePayment();}

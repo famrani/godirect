@@ -1,5 +1,5 @@
 import {prebookingText} from './prebooking-text';
-import {messagingText} from './messaging-text';
+import {goDirectMessagingLabel,messagingText} from './messaging-text';
 const COPY:Record<string,string[]>={
  fr:['Réservation','Échanges avec le propriétaire','Échanges avec le client','Échanges avec le concierge','Vous échangez avec le propriétaire et les concierges habilités pour cette réservation.','Vous échangez avec le client. Le propriétaire et les concierges habilités ont accès à cette conversation.','Vous échangez avec le propriétaire.','Vous échangez avec le concierge. Le propriétaire a également accès à cet échange.','Client, propriétaire et concierge sélectionné.','Rechercher un bien ou une conversation','Choisissez une conversation'],
  en:['Reservation','Conversation with the owner','Conversation with the customer','Conversation with the concierge','You are speaking with the owner and authorized concierges for this reservation.','You are speaking with the customer. The owner and authorized concierges can access this conversation.','You are speaking with the owner.','You are speaking with the concierge. The owner can also access this conversation.','Customer, owner and selected concierge.','Search an asset or conversation','Choose a conversation'],
@@ -12,7 +12,7 @@ export function presentationText(language:string,index:number){return (COPY[lang
 export function clientInConversation(thread:any,uid:string):boolean{return !!uid&&thread?.audience==='rental'&&thread.customerId===uid;}
 export function conversationLabel(thread:any,uid:string,language:string):string {
  const client=clientInConversation(thread,uid),text=(i:number)=>presentationText(language,i);let prefix='';
- if(thread.kind==='subscription')prefix=messagingText(language,7);
+ if(thread.kind==='subscription')prefix=goDirectMessagingLabel(language);
  else if(thread.kind==='asset')prefix=(thread.prebooking?prebookingText(language,thread.linkedBookingId?16:1)+' · ':'')+(client?text(thread.recipientRole==='concierge'?3:1):text(2));
  else if(thread.audience==='rental')prefix=text(0)+' · '+text(client?1:2);
  else prefix=messagingText(language,6);

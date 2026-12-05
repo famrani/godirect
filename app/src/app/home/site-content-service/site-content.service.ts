@@ -1,5 +1,5 @@
 import {portalFor} from '../../services/portal-policy';
-import {PAGE_TRANSLATIONS,LITERAL_KEYS} from '../../services/page-translations';
+import {BOOKING_MODEL_TEXT_KEYS, PAGE_TRANSLATIONS,LITERAL_KEYS} from '../../services/page-translations';
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom, timeout } from 'rxjs';
@@ -155,6 +155,9 @@ export class SiteContentService {
   /** Synchronous lookup for components/pipes that already hold a content object. */
   tFromContent(all: any, path: string, language: SiteLanguage = 'fr', fallback = ''): string {
     path=LITERAL_KEYS[path]||path;
+    if (BOOKING_MODEL_TEXT_KEYS.has(path)) {
+      return PAGE_TRANSLATIONS[language]?.[path] || PAGE_TRANSLATIONS.en[path] || fallback || path;
+    }
     const current = all?.[language];
     const english = all?.en;
     const french = all?.fr;

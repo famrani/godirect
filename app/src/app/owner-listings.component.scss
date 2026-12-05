@@ -42,3 +42,33 @@
 .listing-rating-links{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .listing-rating-links a{display:inline-flex;align-items:center;padding:6px 10px;background:#f1f5f3;color:#174e43;border:1px solid #b9d2c9;border-radius:8px;font-size:.85rem}
 @media(max-width:480px){.listings-shell>article .listing-card-top .gd-cover{width:clamp(110px,38vw,180px)}.listing-card-top{gap:10px}}
+
+.listing-card-top > .listing-summary {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.listing-summary h2 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.listing-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.listing-labels > span {
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: #eef0f1;
+  color: #47535a;
+  font-size: .82rem;
+}
+.listing-labels > .online { background: #e3f2e9; color: #20563a; }
+.listing-summary .listing-location { margin: 5px 0 0; font-size: .88rem; }
+.listing-moderation-note { margin: 6px 0; }
+@media (max-width: 1100px) {
+  .listings-shell { padding-top: 12px; }
+  .listings-shell .desktop-list-toolbar { display: none; }
+}
+@media (max-width: 600px) {
+  .listings-shell { padding-inline: 12px; }
+  .listings-shell > article { padding: 12px; margin: 0 0 12px; }
+  .listing-card-top { flex-wrap: nowrap; gap: 10px; }
+  .listings-shell > article .listing-card-top .gd-cover { width: clamp(72px, 23vw, 110px); flex-shrink: 0; }
+  .listing-summary h2 { font-size: 1rem; line-height: 1.25; }
+  .listings-shell .listing-reservations { padding: 8px 10px; margin: 6px 0; }
+}

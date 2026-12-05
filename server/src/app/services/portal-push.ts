@@ -15,7 +15,7 @@ export async function notifyDevices(root:any,uids:string[],type:string,id:string
  const conversation=root.messageThreads?.[thread];
  const message=root.messageMessages?.[thread]?.[conversation?.lastMessageId];
  const booking=root.bookings?.[type]?.[id]?.[bookingId||conversation?.bookingId];
- const label:Record<string,string>={subscription:'Abonnement · Message',reservation:'Réservation · Message'};
+ const label:Record<string,string>={subscription:'Messagerie GoDirect',concierge:'Message · Conciergerie',concierge_admin:'Messagerie GoDirect · Conciergerie',reservation:'Réservation · Message'};
  const title=thread?(label[conversation?.kind]||'Message · GoDirect'):'Réservation · Nouvelle demande';
  const sender=String((thread?message?.senderName:booking?.customerName)||'GoDirect').trim().slice(0,100);
  const date=notificationDate(thread?message?.createdAt:booking?.createdAt);

@@ -1,3 +1,5 @@
+import {bookingFee,bookingFeeStripeMode} from './booking-fee-policy.js';
+import {platformRentalPilot} from './platform-rental-payment.js';
 import {renterReviewCards,ratingSummary} from './workspace-feedback.js';
 import {blocked,periodTotal} from './calendar-rates.js';
 import {queueMobileAlert} from './mobile-alerts.js';
@@ -102,7 +104,7 @@ export class BookingsService {
       const liveAsset=root.assets[booking.assetType][booking.assetId];if(blocked(liveAsset,booking.startAt,booking.endAt))return;
       const check=booking.assetType==='car'?this.carPrice(liveAsset,booking.startAt,booking.endAt,booking.extras?.additionalDriver,booking.extras?.childSeat):this.resourcePrice(liveAsset,booking.startAt,booking.endAt,booking.assetType);
       if(booking.paymentMode==='cash'&&liveAsset.properties?.acceptCash!==true)return;
-      if(check.rentalAmount!==booking.rentalAmount||(booking.paymentMode==='cash'?0:check.bookingDeposit)!==booking.bookingDeposit||check.securityDeposit!==booking.securityDeposit)return;
+      if(check.rentalAmount!==booking.rentalAmount||(booking.platformBookingFee?bookingFee(check.rentalAmount):booking.paymentMode==='cash'||booking.platformRental?0:check.bookingDeposit)!==booking.bookingDeposit||check.securityDeposit!==booking.securityDeposit)return;
       if(Object.values(rows).some((b:any)=>!['cancelled','rejected'].includes(b.status)&&Date.parse(b.startAt)<Date.parse(booking.endAt)&&Date.parse(b.endAt)>Date.parse(booking.startAt)))return;
       linkPrebooking(root,booking,prebookingThreadId);root.bookings[booking.assetType][booking.assetId]={...rows,[booking.id]:booking};if(actorUid){root.managementAudit??={};root.managementAudit['create_'+booking.id]={action:'booking.create',actorId:actorUid,ownerId:booking.ownerId,assetType:booking.assetType,assetId:booking.assetId,bookingId:booking.id,at:booking.createdAt};}if(!actorUid)queueMobileAlert(root,{kind:'booking',type:booking.assetType,assetId:booking.assetId,ownerId:booking.ownerId,reference:booking.id});queueNotification(root,{key:booking.id,kind:'booking.created',...(actorUid?{actorId:actorUid}:{}),type:booking.assetType,assetId:booking.assetId,ownerId:booking.ownerId,bookingId:booking.id,customerId:booking.customerId});return root;
     },undefined,false);
@@ -136,26 +138,27 @@ export class BookingsService {
     if(!validBookingDates(p.startAt,p.endAt))return res.status(400).json({error:'invalid_booking_dates'});
     const asset=await findAsset(this.firebase,p.assetId,'car'); if(!asset) return res.status(404).json({error:'asset_not_found'}); if(String(asset.assetType)!=='car') return res.status(400).json({error:'asset_is_not_car'});
     if(!await this.bookingSite(req,res,asset,p.assetId))return;
-    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(publicationIssue==='listing_subscription_required'?402:409).json({error:publicationIssue});
+    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(409).json({error:publicationIssue});
     if(blocked(asset,p.startAt,p.endAt)||await this.overlaps(p.assetId,p.startAt,p.endAt)) return res.status(409).json({error:'asset_unavailable'});
     if(p.paymentMode==='cash'&&asset.properties?.acceptCash!==true)return res.status(409).json({error:'cash_not_available'});
-    const quote=this.carPrice(asset,p.startAt,p.endAt,p.additionalDriver,p.childSeat);return res.json({...quote,bookingDeposit:p.paymentMode==='cash'?0:quote.bookingDeposit});
+    const quote=this.carPrice(asset,p.startAt,p.endAt,p.additionalDriver,p.childSeat);
+    return res.json({...quote,platformBookingFee:true,bookingDeposit:bookingFee(quote.rentalAmount)});
   };
 
   createCar = async (req:Request,res:Response) => {
     const p=carSchema.parse(req.body); const asset=await findAsset(this.firebase,p.assetId,'car');
     if(!asset||asset.assetType!=='car')return res.status(404).json({error:'asset_not_found'});
     if(!await this.bookingSite(req,res,asset,p.assetId))return;
-    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(publicationIssue==='listing_subscription_required'?402:409).json({error:publicationIssue});
+    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(409).json({error:publicationIssue});
     const identity=await this.creationIdentity(req,res,asset,p);if(!identity)return;
     const {customerId,customerEmail}=identity;
     if(!validBookingDates(p.startAt,p.endAt))return res.status(400).json({error:'invalid_booking_dates'});
     if(blocked(asset,p.startAt,p.endAt)||await this.overlaps(p.assetId,p.startAt,p.endAt)) return res.status(409).json({error:'asset_unavailable'});
     if(p.paymentMode==='cash'&&asset.properties?.acceptCash!==true)return res.status(409).json({error:'cash_not_available'});
     const price=this.carPrice(asset,p.startAt,p.endAt,p.additionalDriver,p.childSeat);
-    const pricing=this.validatePrice({...price,bookingDeposit:p.paymentMode==='cash'?0:price.bookingDeposit});
+    const pricing=this.validatePrice({...price,bookingDeposit:bookingFee(price.rentalAmount)});
     const ref=this.firebase.db.ref(this.bookingPath('car',p.assetId)).push(), id=String(ref.key);
-    const booking:any={id,paymentMode:p.paymentMode,assetId:p.assetId,assetType:'car',ownerId:String(asset.ownerId),customerId,startAt:p.startAt,endAt:p.endAt,customerName:p.customerName,customerEmail,customerPhone:p.customerPhone,rental:{pickupLocation:p.pickupLocation,returnLocation:p.returnLocation,driverAge:p.driverAge,licenseCountry:p.licenseCountry},extras:{additionalDriver:p.additionalDriver,childSeat:p.childSeat},comments:p.comments,pricing,rentalAmount:pricing.rentalAmount,bookingDeposit:pricing.bookingDeposit,securityDeposit:pricing.securityDeposit,currency:pricing.currency,balanceAmount:Math.max(0,pricing.rentalAmount-pricing.bookingDeposit),status:'pending',paymentStatus:'unpaid',createdAt:this.utils.nowIso()};
+    const booking:any={id,platformBookingFee:true,stripeMode:bookingFeeStripeMode(),paymentMode:p.paymentMode,assetId:p.assetId,assetType:'car',ownerId:String(asset.ownerId),customerId,startAt:p.startAt,endAt:p.endAt,customerName:p.customerName,customerEmail,customerPhone:p.customerPhone,rental:{pickupLocation:p.pickupLocation,returnLocation:p.returnLocation,driverAge:p.driverAge,licenseCountry:p.licenseCountry},extras:{additionalDriver:p.additionalDriver,childSeat:p.childSeat},comments:p.comments,pricing,rentalAmount:pricing.rentalAmount,bookingDeposit:pricing.bookingDeposit,securityDeposit:pricing.securityDeposit,currency:pricing.currency,balanceAmount:pricing.rentalAmount,status:'pending',paymentStatus:'unpaid',createdAt:this.utils.nowIso()};
     const {actorUid,actorClaims,...customerIdentity}=identity;Object.assign(booking,advanceReservation({...booking,...customerIdentity}));
     if(!await this.saveNewBooking(booking,identity.actorUid,identity.actorClaims,p.prebookingThreadId))return res.status(409).json({error:'asset_unavailable'});
     return res.status(201).json(booking);
@@ -179,12 +182,12 @@ export class BookingsService {
     const asset=await findAsset(this.firebase,p.assetId,type);
     if(!asset) return res.status(404).json({error:'asset_not_found'});
     if(!await this.bookingSite(req,res,asset,p.assetId))return;
-    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(publicationIssue==='listing_subscription_required'?402:409).json({error:publicationIssue});
+    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(409).json({error:publicationIssue});
     if(String(asset.assetType)!==type) return res.status(400).json({error:`asset_is_not_${type}`});
     if(type==='property' && Number(p.guests)>Number(asset?.properties?.guests||999)) return res.status(400).json({error:'too_many_guests'});
     if(blocked(asset,p.startAt,p.endAt)||await this.overlaps(p.assetId,p.startAt,p.endAt)) return res.status(409).json({error:'asset_unavailable'});
     if(p.paymentMode==='cash'&&asset.properties?.acceptCash!==true)return res.status(409).json({error:'cash_not_available'});
-    const quote=this.resourcePrice(asset,p.startAt,p.endAt,type);return res.json({...quote,bookingDeposit:p.paymentMode==='cash'?0:quote.bookingDeposit});
+    const quote=this.resourcePrice(asset,p.startAt,p.endAt,type);return res.json({...quote,platformBookingFee:true,bookingDeposit:bookingFee(quote.rentalAmount)});
   };
 
   createResource = (type:'parking'|'property'|'pool'|'boat') => async (req:Request,res:Response) => {
@@ -193,15 +196,15 @@ export class BookingsService {
     const asset=await findAsset(this.firebase,p.assetId,type);
     if(!asset) return res.status(404).json({error:'asset_not_found'});
     if(!await this.bookingSite(req,res,asset,p.assetId))return;
-    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(publicationIssue==='listing_subscription_required'?402:409).json({error:publicationIssue});
+    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(409).json({error:publicationIssue});
     if(String(asset.assetType)!==type) return res.status(400).json({error:`asset_is_not_${type}`});
     if(type==='property' && Number(p.guests)>Number(asset?.properties?.guests||999)) return res.status(400).json({error:'too_many_guests'});
     if(blocked(asset,p.startAt,p.endAt)||await this.overlaps(p.assetId,p.startAt,p.endAt)) return res.status(409).json({error:'asset_unavailable'});
     const identity=await this.creationIdentity(req,res,asset,p);if(!identity)return;
     if(p.paymentMode==='cash'&&asset.properties?.acceptCash!==true)return res.status(409).json({error:'cash_not_available'});
     const price=this.resourcePrice(asset,p.startAt,p.endAt,type);
-    const pricing=this.validatePrice({...price,bookingDeposit:p.paymentMode==='cash'?0:price.bookingDeposit}), ref=this.firebase.db.ref(this.bookingPath(type,p.assetId)).push(), id=String(ref.key);
-    const booking:any={id,paymentMode:p.paymentMode,assetId:p.assetId,assetType:type,ownerId:String(asset.ownerId),customerId:identity.customerId,startAt:p.startAt,endAt:p.endAt,customerName:p.customerName,customerEmail:identity.customerEmail,customerPhone:p.customerPhone,comments:p.comments,pricing,rentalAmount:pricing.rentalAmount,bookingDeposit:pricing.bookingDeposit,securityDeposit:pricing.securityDeposit,currency:pricing.currency,balanceAmount:Math.max(0,pricing.rentalAmount-pricing.bookingDeposit),status:'pending',paymentStatus:'unpaid',createdAt:this.utils.nowIso()};
+    const pricing=this.validatePrice({...price,bookingDeposit:bookingFee(price.rentalAmount)}), ref=this.firebase.db.ref(this.bookingPath(type,p.assetId)).push(), id=String(ref.key);
+    const booking:any={id,platformBookingFee:true,stripeMode:bookingFeeStripeMode(),paymentMode:p.paymentMode,assetId:p.assetId,assetType:type,ownerId:String(asset.ownerId),customerId:identity.customerId,startAt:p.startAt,endAt:p.endAt,customerName:p.customerName,customerEmail:identity.customerEmail,customerPhone:p.customerPhone,comments:p.comments,pricing,rentalAmount:pricing.rentalAmount,bookingDeposit:pricing.bookingDeposit,securityDeposit:pricing.securityDeposit,currency:pricing.currency,balanceAmount:pricing.rentalAmount,status:'pending',paymentStatus:'unpaid',createdAt:this.utils.nowIso()};
     if(type==='parking') booking.rental={vehiclePlate:p.vehiclePlate}; else booking.rental={guests:p.guests};
     const {actorUid,actorClaims,...customerIdentity}=identity;Object.assign(booking,advanceReservation({...booking,...customerIdentity}));
     if(!await this.saveNewBooking(booking,identity.actorUid,identity.actorClaims,p.prebookingThreadId))return res.status(409).json({error:'asset_unavailable'});
@@ -212,7 +215,7 @@ export class BookingsService {
     const asset=await findAsset(this.firebase,String(req.body.assetId||''));
     if(!asset)return res.status(404).json({error:'asset_not_found'});
     if(!await this.bookingSite(req,res,asset,String(req.body.assetId)))return;
-    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(req.body.assetId),asset);if(publicationIssue)return res.status(publicationIssue==='listing_subscription_required'?402:409).json({error:publicationIssue});
+    const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(req.body.assetId),asset);if(publicationIssue)return res.status(409).json({error:publicationIssue});
     if(asset.assetType==='car')return this.createCar(req,res);
     return this.createResource(asset.assetType)(req,res);
   };
@@ -361,9 +364,9 @@ export class BookingsService {
     const result=await updateExisting(this.firebase.db.ref(scoped.path),(b:any)=>{
       if(!b||b.ownerId!==uid||b.paymentMode!=='cash')return;
       if(p.action==='receive'){
-        if(b.status!=='confirmed'||cancellationBlocksPayment(b)||b.cashSettlement||b.paymentCheckoutStartedAt||!Number.isSafeInteger(p.cashMinor))return;
-        const total=Math.round(Number(b.rentalAmount)*100),warranty=Math.round(Number(b.securityDeposit)*100),cash=p.cashMinor!;
-        if(!Number.isSafeInteger(total)||!Number.isSafeInteger(warranty)||cash>total||(warranty>0&&p.warrantyReceived!==true))return;
+        if(b.status!=='confirmed'||cancellationBlocksPayment(b)||b.cashSettlement||(!b.platformBookingFee&&b.paymentCheckoutStartedAt)||!Number.isSafeInteger(p.cashMinor))return;
+        const total=Math.round(Number(b.rentalAmount)*100),warranty=b.platformBookingFee?0:Math.round(Number(b.securityDeposit)*100),cash=p.cashMinor!;
+        if(!Number.isSafeInteger(total)||!Number.isSafeInteger(warranty)||cash>total||b.platformBookingFee&&cash!==total||(warranty>0&&p.warrantyReceived!==true))return;
         return advanceReservation({...b,balanceAmount:(total-cash)/100,cashSettlement:{cashMinor:cash,warrantyMinor:warranty,receivedAt:at,receivedBy:uid},updatedAt:at});
       }
       const field=p.action==='return_warranty'?'warrantyReturnedAt':'rentReturnedAt',amount=p.action==='return_warranty'?'warrantyMinor':'cashMinor';
@@ -444,10 +447,12 @@ export class BookingsService {
       if(old.cashSettlement||old.paymentCheckoutStartedAt||ledger.length||view.financialReviewRequired||view.workflow?.depositPaid||view.workflow?.warrantyProvided||view.workflow?.balancePaid)return res.status(409).json({error:'financial_changes_locked'});
       let pricing=datesChanged||extrasChanged?(type==='car'?this.carPrice(scoped.asset,startAt,endAt,extras.additionalDriver,extras.childSeat):this.resourcePrice(scoped.asset,startAt,endAt,type as any)):{...(old.pricing||{}),rentalAmount:Number(old.rentalAmount),bookingDeposit:Number(old.bookingDeposit),securityDeposit:Number(old.securityDeposit)};
       for(const key of ['rentalAmount','bookingDeposit','securityDeposit'])if(p[key]!==undefined)pricing[key]=p[key];
-      if(old.paymentMode==='cash')pricing.bookingDeposit=0;
+      if(old.platformBookingFee)pricing.bookingDeposit=bookingFee(pricing.rentalAmount);
+      else if(old.paymentMode==='cash'||old.platformRental)pricing.bookingDeposit=0;
       pricing=this.validatePrice(pricing);
-      Object.assign(changes,{pricing,rentalAmount:pricing.rentalAmount,bookingDeposit:pricing.bookingDeposit,securityDeposit:pricing.securityDeposit,balanceAmount:Math.round(Math.max(0,pricing.rentalAmount-pricing.bookingDeposit)*100)/100});
+      Object.assign(changes,{pricing,rentalAmount:pricing.rentalAmount,bookingDeposit:pricing.bookingDeposit,securityDeposit:pricing.securityDeposit,balanceAmount:old.platformBookingFee?pricing.rentalAmount:Math.round(Math.max(0,pricing.rentalAmount-pricing.bookingDeposit)*100)/100});
     }
+    if(old.platformRental&&datesChanged&&!platformRentalPilot(String(startAt),String(endAt)))return res.status(409).json({error:'platform_rental_duration_not_available'});
     let failure='booking_changed_reload_required';
     const acceptanceKey=admin&&p.status==='confirmed'?this.firebase.db.ref('messageMessages').push().key:null;
     const parent=this.bookingPath(type,String(old.assetId));

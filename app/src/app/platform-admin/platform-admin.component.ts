@@ -35,7 +35,6 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
  get pages(){return Math.max(1,Math.ceil(this.rows.length/this.pageSize));}
  get assetCount(){return (this.data?.assets||[]).filter((a:any)=>!a.archived).length;}
  get online(){return (this.data?.assets||[]).filter((a:any)=>a.public).length;}
- get activeSubscriptions(){return (this.data?.subscriptions||[]).filter((b:any)=>b.entitled).length;}
  ownerEmail(uid:string):string{return this.data?.owners?.find((o:any)=>o.uid===uid)?.email||'';}
  ownerName(uid:string){return this.data?.owners?.find((o:any)=>o.uid===uid)?.name||uid||'—';}
 }

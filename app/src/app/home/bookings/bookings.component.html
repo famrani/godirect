@@ -206,7 +206,7 @@
       <button class="modal-close" type="button" (click)="closeStatusModal()">×</button>
       <span class="eyebrow">{{ t('bookingStatus') }}</span>
       <h2>{{ getStatusLabel(selectedStatusBooking) }}</h2>
-      <p>{{ bookingApiResourceType === 'car' ? ('ui.messages.tfc2a14504861' | siteText) : getStatusSummaryText(selectedStatusBooking) }}</p>
+      <p>{{ getStatusSummaryText(selectedStatusBooking) }}</p>
 
       <div class="status-timeline" *ngIf="bookingApiResourceType === 'boat'">
         <div class="status-step" [ngClass]="getStatusStepClass(getCanonicalState(selectedStatusBooking).termsAccepted)">
@@ -229,11 +229,6 @@
           <strong>{{ t('damage') }}</strong>
           <span>{{ getDamageStatusLabel(selectedStatusBooking) }}</span>
         </div>
-      </div>
-
-      <div class="status-timeline" *ngIf="bookingApiResourceType === 'car'">
-        <div class="status-step"><strong>{{ "ui.pages.tf53fafc56b35" | siteText }}</strong><span>{{ selectedStatusBooking.status || ('ui.messages.te22586930a5b' | siteText) }}</span></div>
-        <div class="status-step"><strong>{{ "ui.pages.t0564e9bab50a" | siteText }}</strong><span>{{ selectedStatusBooking.paymentStatus || 'unpaid' }}</span></div>
       </div>
 
       <div class="modal-actions">

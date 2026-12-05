@@ -39,6 +39,7 @@ const routes: Routes = [
   {path:'account/rental-history',component:PlatformLayoutComponent,canActivate:[ManagementWorkspaceGuard],children:[{path:'',loadComponent:()=>import('./workspace/rental-history.component').then(m=>m.RentalHistoryComponent)}]},
   {path:'account',children:[
     {path:'about',loadComponent:()=>import('./workspace/about.component').then(m=>m.AboutComponent)},
+    {path:'verify-phone',loadComponent:()=>import('./login/verify-phone.component').then(m=>m.VerifyPhoneComponent)},
     {path:'profile',loadComponent:()=>import('./workspace/workspace.component').then(m=>m.WorkspaceComponent),data:{kind:'profile'}},
     {path:'bookings',loadComponent:()=>import('./workspace/workspace.component').then(m=>m.WorkspaceComponent),data:{kind:'bookings'}},
     {path:'payments',loadComponent:()=>import('./workspace/workspace.component').then(m=>m.WorkspaceComponent),data:{kind:'payments'}},

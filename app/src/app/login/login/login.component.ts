@@ -1,3 +1,4 @@
+import {signInWithCustomToken} from 'firebase/auth';
 import {adminLoginDestination, isLegacySpacesUrl} from '../../services/login-destination';
 import {AssetAccessService} from '../../services/asset-access.service';
 import {siteReturn} from '../../services/site-return';
@@ -69,11 +70,38 @@ export class LoginComponent {
   }
 
   async ngOnInit(){
+    if(portalFor(location.hostname)==='asset'){
+      const arrival=this.route.snapshot.queryParamMap.get('customerArrival');
+      if(arrival){await this.redeemCustomerEntry(arrival);return;}
+      this.openCentralLogin();
+      return;
+    }
     const returnUrl=this.route.snapshot.queryParamMap.get('returnUrl');
     if(!returnUrl&&this.route.snapshot.queryParamMap.has('created'))return;
     try{await this.session.user();}catch{return;}
     if(this.sending||!location.pathname.replace(/\/$/,'').endsWith('/account/login'))return;
     try{await this.postLoginRedirect();}catch(e:any){this.openError(this.normalizeAuthError(e));}
+  }
+
+  private openCentralLogin(){
+    const requested=this.route.snapshot.queryParamMap.get('returnUrl')||this.route.snapshot.queryParamMap.get('redirect');
+    location.replace('/api/customer-entry/start?'+new URLSearchParams({returnUrl:siteReturn(requested,location.hostname,'/')}));
+  }
+
+  private async redeemCustomerEntry(state:string){
+    this.sending=true;
+    try{
+      const current=await this.session.user().catch(()=>null);
+      const entry=await firstValueFrom(this.http.post<{uid:string;token:string;returnUrl:string}>('/api/customer-entry/redeem',{state}));
+      if(current && current.uid!==entry.uid)throw Error('Un autre compte est déjà connecté sur cette vitrine. Déconnectez-le puis réessayez.');
+      const store:any=this.storeDb;
+      const auth=store.firebaseauth||store.firebaseAuth||store.auth;
+      if(!auth)throw Error('La connexion est indisponible. Réessayez.');
+      await (auth.signInWithCustomToken?auth.signInWithCustomToken(entry.token):signInWithCustomToken(auth,entry.token));
+      location.replace(siteReturn(entry.returnUrl,location.hostname,'/'));
+    }catch(error:any){
+      this.openError(error?.status===403?'Ce lien est expiré. Revenez sur la vitrine pour relancer la connexion.':this.normalizeAuthError(error));
+    }finally{this.sending=false;}
   }
 
   get f() { return this.loginForm.controls; }
@@ -114,7 +142,7 @@ export class LoginComponent {
     return rawMessage || 'Authentication failed. Please try again.';
   }
 
-  private async postLoginRedirect() {
+  private async postLoginRedirect(requireGooglePhone=false) {
     const portal=portalFor(window.location.hostname);
     const fallback=dedicatedPortalHome(window.location.hostname)??(portal==='owner'?'/locations':'/');
     const requested=this.route.snapshot.queryParamMap.get('returnUrl')||(portal==='asset'?(this.route.snapshot.queryParamMap.get('redirect')||''):this.redirectTo);
@@ -123,7 +151,18 @@ export class LoginComponent {
       localStorage.removeItem('redirectAfterLogin');
       sessionStorage.removeItem('redirectAfterLogin');
     } catch {}
-    await this.session.user();
+    const user=await this.session.user();
+    const status=await firstValueFrom(this.http.get<{required:boolean}>('/api/me/phone-verification',{headers:await this.session.headers()}));
+    if(requireGooglePhone && !status.required && !user.phoneNumber)await user.reload();
+    const verifyGooglePhone=requireGooglePhone && !user.phoneNumber;
+    if((status.required||verifyGooglePhone)&&!/^\/account\/verify-phone(?:[/?#]|$)/.test(target)){
+      await this.router.navigate(['/account/verify-phone'],{queryParams:{returnUrl:target,...(verifyGooglePhone?{verify:1}:{})},replaceUrl:true});
+      return;
+    }
+    if(/^\/account\/verify-phone\?/.test(target)&&new URL(target,location.origin).searchParams.has('customerEntry')){
+      await this.router.navigateByUrl(target,{replaceUrl:true});
+      return;
+    }
     if(await this.access.checkPlatformAdmin()){
       target=adminLoginDestination(target);
     }else if(isLegacySpacesUrl(target)||(!requested&&portal==='owner'&&!dedicatedPortalHome(window.location.hostname))){
@@ -209,7 +248,7 @@ export class LoginComponent {
       this.loginSvc.mainSvc.setLoggedUser(user);
       try{sessionStorage.setItem('loggedUser',JSON.stringify(user));if(localStorage.getItem('rememberLogin')==='true')localStorage.setItem('loggedUser',JSON.stringify(user));else localStorage.removeItem('loggedUser');}catch{}
 
-      await this.postLoginRedirect();
+      await this.postLoginRedirect(true);
     } catch (e: any) {
       const code = String(e?.code || '');
       console.error('[Google Auth]', { code, message: e?.message, error: e });

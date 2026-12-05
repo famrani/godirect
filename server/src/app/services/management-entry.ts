@@ -1,9 +1,11 @@
+import {installCustomerEntry} from './customer-entry.js';
 import {randomBytes} from 'node:crypto';
 import {matchesSite} from './portal-sites.js';
 import {activeDelegation} from './asset-delegation.js';
 import {isAssetType} from './asset-paths.service.js';
 import {portalFor} from './portal-policy.js';
 export function installManagementEntry(app:any,store:any,formParser:any){
+ installCustomerEntry(app,store);
  const codes=new Map<string,{type:string,id:string,uid:string,origin:string,source:string,expires:number}>();
  const wrap=(fn:any)=>(q:any,s:any,n:any)=>{s.set('Cache-Control','no-store');Promise.resolve(fn(q,s)).catch(n);};
  app.post('/api/management-entry',wrap(async(q:any,s:any)=>{

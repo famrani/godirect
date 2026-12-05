@@ -681,7 +681,7 @@
     </article>
     <article class="booking-detail-card" *ngIf="!loading && carBooking as b">
       <div class="booking-hero"><div>
-        <span class="eyebrow">{{ 'ui.pages.t90c300e1b5aa' | siteText }} {{ resourceContext.assetId }}</span>
+        <span class="eyebrow">{{ 'ui.pages.t90c300e1b5aa' | siteText }} {{ b.assetId }}</span>
         <h1>{{ b.customerName || ('ui.pages.t1bdd79b12628' | siteText) }}</h1>
         <p>{{ 'ui.pages.td3ebb895ef00' | siteText }} {{ bookingId }}</p>
       </div><div class="status-badges"><span class="status-badge">{{ b.status || ('ui.messages.te22586930a5b' | siteText) }}</span><span class="status-badge">{{ b.paymentStatus || 'unpaid' }}</span></div></div>

@@ -16,7 +16,7 @@ export interface GoDirectStripeConfig {
 
 export interface GoDirectCheckout {
   clientSecret: string;
-  connectedAccountId: string;
+  connectedAccountId: string | null;
   paymentId: string;
   mode: 'setup'|'payment';
   stripeMode?: 'test'|'live';
@@ -45,10 +45,10 @@ export class StripeConnectPaymentService {
    * because GoDirect creates direct-charge PaymentIntents on acct_... rather
    * than on the GoDirect platform account.
    */
-  async stripeForConnectedAccount(connectedAccountId: string): Promise<any> {
+  async stripeForConnectedAccount(connectedAccountId: string | null): Promise<any> {
     const [cfg] = await Promise.all([this.config(), this.loadStripeJs()]);
     if (!window.Stripe) throw new Error('stripe_js_unavailable');
-    return window.Stripe(cfg.publishableKey, { stripeAccount: connectedAccountId });
+    return connectedAccountId ? window.Stripe(cfg.publishableKey, { stripeAccount: connectedAccountId }) : window.Stripe(cfg.publishableKey);
   }
 
   async createPaymentElement(bookingId: string, kind: GoDirectPaymentKind):

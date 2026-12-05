@@ -14,3 +14,6 @@ server/config/*firebase-adminsdk*.json
 server/dist2/config/*.firebase-adminsdk*.json
 server/.env*
 godirect-local/*.*
+
+
+

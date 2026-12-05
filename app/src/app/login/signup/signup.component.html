@@ -37,8 +37,8 @@
       </div>
 
       <div class="col-md-6">
-        <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.phone_optional' | siteText }}</label>
-        <input class="form-control form-control-sm" formControlName="phone" placeholder="+33 6 ..." />
+        <label class="form-label small mb-1">{{phoneLabel}}</label>
+        <input class="form-control form-control-sm" formControlName="phone" type="tel" autocomplete="tel" placeholder="+33 6 ..." />
       </div>
 
       <div class="col-md-6">

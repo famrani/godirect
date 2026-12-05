@@ -4,91 +4,91 @@ export const OWNER_ONBOARDING_TEXT:Record<string,Record<string,string>>={
     "details": "1. Create the asset and set rental prices.",
     "photos": "2. Add pictures in the site-content editor.",
     "stripe": "3. Connect your own Stripe account to receive rental payments.",
-    "subscribe": "4. Subscribe annually for this listing.",
+    "subscribe": "Request publication",
     "moderate": "5. GoDirect reviews the listing before publication. You can preview your draft at any time.",
     "test": "Stripe test mode: no real payments.",
     "oauth": "Create a new test account on Stripe. Use the option to skip the account form if offered. Gmail + aliases are supported. Return here and refresh to check readiness.",
     "back": "My listings",
     "ready": "Stripe is ready for test rental payments.",
-    "billingError": "Test onboarding requires test subscription keys on the server."
+    "billingError": "No billing history"
   },
   "fr": {
     "title": "Publiez votre première annonce",
     "details": "1. Créez le bien et définissez les prix de location.",
     "photos": "2. Ajoutez les photos dans le contenu du site.",
     "stripe": "3. Connectez votre compte Stripe pour recevoir les paiements de location.",
-    "subscribe": "4. Souscrivez un abonnement annuel pour cette annonce.",
+    "subscribe": "Demander la publication",
     "moderate": "5. GoDirect modère l’annonce avant publication. Vous pouvez prévisualiser votre brouillon à tout moment.",
     "test": "Mode test Stripe : aucun paiement réel.",
     "oauth": "Créez un nouveau compte test chez Stripe. Utilisez l’option pour ignorer le formulaire si proposée. Les alias Gmail + sont acceptés. Revenez ici et actualisez pour vérifier le compte.",
     "back": "Mes annonces",
     "ready": "Stripe est prêt pour les paiements de location en test.",
-    "billingError": "Le parcours test nécessite des clés de facturation Stripe de test sur le serveur."
+    "billingError": "Aucune facturation"
   },
   "es": {
     "title": "Publique su primer anuncio",
     "details": "1. Cree el bien y defina los precios de alquiler.",
     "photos": "2. Añada fotos en el editor del sitio.",
     "stripe": "3. Conecte su cuenta Stripe para recibir los pagos del alquiler.",
-    "subscribe": "4. Contrate una suscripción anual para este anuncio.",
+    "subscribe": "Solicitar la publicación",
     "moderate": "5. GoDirect revisa el anuncio antes de publicarlo. Puede previsualizar el borrador en cualquier momento.",
     "test": "Modo de prueba Stripe: sin pagos reales.",
     "oauth": "Cree una cuenta de prueba en Stripe. Omita el formulario si se ofrece esa opción. Se admiten alias Gmail +. Vuelva y actualice para comprobar la cuenta.",
     "back": "Mis anuncios",
     "ready": "Stripe está listo para pagos de alquiler de prueba.",
-    "billingError": "El proceso de prueba requiere claves de facturación Stripe de prueba."
+    "billingError": "Sin historial de facturación"
   },
   "it": {
     "title": "Pubblica il primo annuncio",
     "details": "1. Crea il bene e imposta i prezzi di noleggio.",
     "photos": "2. Aggiungi le foto nell’editor del sito.",
     "stripe": "3. Collega il tuo conto Stripe per ricevere i pagamenti.",
-    "subscribe": "4. Attiva un abbonamento annuale per questo annuncio.",
+    "subscribe": "Richiedi la pubblicazione",
     "moderate": "5. GoDirect verifica l’annuncio prima della pubblicazione. Puoi vedere l’anteprima della bozza in qualsiasi momento.",
     "test": "Modalità test Stripe: nessun pagamento reale.",
     "oauth": "Crea un conto di prova su Stripe. Salta il modulo se viene offerta questa opzione. Sono supportati gli alias Gmail +. Torna e aggiorna per verificare il conto.",
     "back": "I miei annunci",
     "ready": "Stripe è pronto per i pagamenti di noleggio di prova.",
-    "billingError": "Il percorso di prova richiede chiavi Stripe di fatturazione di prova."
+    "billingError": "Nessuna fatturazione"
   },
   "de": {
     "title": "Erstes Inserat veröffentlichen",
     "details": "1. Objekt erstellen und Mietpreise festlegen.",
     "photos": "2. Bilder im Inhaltseditor hinzufügen.",
     "stripe": "3. Eigenes Stripe-Konto für Mietzahlungen verbinden.",
-    "subscribe": "4. Ein Jahresabonnement für dieses Inserat abschließen.",
+    "subscribe": "Veröffentlichung beantragen",
     "moderate": "5. GoDirect prüft das Inserat vor der Veröffentlichung. Eine Vorschau des Entwurfs ist jederzeit möglich.",
     "test": "Stripe-Testmodus: keine echten Zahlungen.",
     "oauth": "Neues Testkonto bei Stripe erstellen. Das Formular überspringen, falls diese Option angeboten wird. Gmail-Aliasse mit + werden unterstützt. Danach hier den Status aktualisieren.",
     "back": "Meine Inserate",
     "ready": "Stripe ist für Testmietzahlungen bereit.",
-    "billingError": "Für den Testablauf sind Stripe-Testschlüssel für Abonnements erforderlich."
+    "billingError": "Keine Abrechnung"
   },
   "nl": {
     "title": "Publiceer uw eerste advertentie",
     "details": "1. Maak het object aan en stel huurprijzen in.",
     "photos": "2. Voeg foto’s toe in de inhoudseditor.",
     "stripe": "3. Koppel uw eigen Stripe-account voor huurbetalingen.",
-    "subscribe": "4. Neem een jaarabonnement voor deze advertentie.",
+    "subscribe": "Publicatie aanvragen",
     "moderate": "5. GoDirect beoordeelt de advertentie vóór publicatie. U kunt uw concept altijd bekijken.",
     "test": "Stripe-testmodus: geen echte betalingen.",
     "oauth": "Maak een testaccount aan bij Stripe. Sla het formulier over als die optie beschikbaar is. Gmail-aliassen met + worden ondersteund. Keer terug en vernieuw de status.",
     "back": "Mijn advertenties",
     "ready": "Stripe is klaar voor testhuurbetalingen.",
-    "billingError": "De testprocedure vereist Stripe-testsleutels voor abonnementen."
+    "billingError": "Geen facturatie"
   },
   "ru": {
     "title": "Опубликуйте первое объявление",
     "details": "1. Создайте объект и укажите цены аренды.",
     "photos": "2. Добавьте фотографии в редакторе сайта.",
     "stripe": "3. Подключите свой аккаунт Stripe для получения платежей.",
-    "subscribe": "4. Оформите годовую подписку для объявления.",
+    "subscribe": "Запросить публикацию",
     "moderate": "5. GoDirect проверяет объявление перед публикацией. Предпросмотр черновика доступен в любое время.",
     "test": "Тестовый режим Stripe: без реальных платежей.",
     "oauth": "Создайте тестовый аккаунт Stripe. Пропустите анкету, если доступна такая возможность. Поддерживаются адреса Gmail с +. Вернитесь и обновите статус аккаунта.",
     "back": "Мои объявления",
     "ready": "Stripe готов к тестовым платежам за аренду.",
-    "billingError": "Для тестового процесса нужны тестовые ключи Stripe для подписок."
+    "billingError": "Нет истории счетов"
   }
 };
 

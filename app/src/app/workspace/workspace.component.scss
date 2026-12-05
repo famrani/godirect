@@ -17,3 +17,38 @@
 .review-score>span{color:#865a14;font-size:1.05rem;letter-spacing:.06em}
 .review-comment{white-space:pre-wrap;margin:.65rem 0 0}
 @media(max-width:700px){.review-groups{grid-template-columns:1fr;gap:12px}.workspace .review-group{padding:14px}}
+
+.workspace-asset-card {
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(10px, 2vw, 22px);
+}
+.workspace-asset-card > img {
+  flex: none;
+  width: clamp(72px, 22vw, 184px);
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 9px;
+}
+.workspace-asset-details { min-width: 0; overflow-wrap: anywhere; }
+.workspace-asset-details > a { display: inline-block; }
+
+.workspace .profile-phone > label { margin-bottom: 8px; }
+.profile-phone-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.profile-phone-row input { flex:1 1 11rem; min-width:0; }
+.workspace .profile-phone-action {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-height:44px; box-sizing:border-box;
+  background:#a5222e; border:1px solid #a5222e; color:white;
+  font-weight:600; text-decoration:none;
+}
+.workspace .profile-phone-action:hover { background:#841a24; border-color:#841a24; }
+.workspace .profile-phone-action:focus-visible { outline:2px solid #841a24; outline-offset:3px; }
+.profile-phone-status:not(:empty) { margin-top:6px; font-size:.9rem; }
+
+.profile-verification-status { margin: -4px 0 8px; }
+.profile-verified {
+  display:inline-flex; align-items:center; gap:5px;
+  padding:4px 8px; border-radius:6px; background:#e5f3e8;
+  color:#215132; font-size:.9rem; font-weight:600;
+}
