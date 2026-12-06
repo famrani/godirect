@@ -5,12 +5,19 @@ export function verifiedRegistrationPhone(value: unknown): string {
   return typeof value === 'string' && /^\+[1-9]\d{7,14}$/.test(value) ? value : '';
 }
 
+export function hasOptionalRegistrationPhone(profile:any): boolean {
+  const role=String(profile?.role||'').trim().toLowerCase();
+  return !!profile&&['customer','client','renter','tenant','locataire'].includes(role)&&
+    !profile.isAdmin&&!profile.roles?.admin&&!profile.roles?.assetOwner&&!profile.roles?.concierge&&!profile.roles?.serviceProvider;
+}
+
 export function requiresRegistrationPhone(profile: any): boolean {
-  return !profile || profile.phoneVerificationRequired === true;
+  return !hasOptionalRegistrationPhone(profile) && (!profile || profile.phoneVerificationRequired === true);
 }
 
 export async function assertRegistrationPhone(store: FirebaseService, identity: {uid: string; phone_number?: string}) {
   const profile = (await store.db.ref('backendusers/'+identity.uid).once('value')).val();
+  if(hasOptionalRegistrationPhone(profile))return;
   const pending=verifiedRegistrationPhone(profile?.pendingPhoneVerification);
   if (!pending && (!requiresRegistrationPhone(profile)||verifiedRegistrationPhone(identity.phone_number))) return;
   const user = await store.auth.getUser(identity.uid);
@@ -21,7 +28,7 @@ export async function assertRegistrationPhone(store: FirebaseService, identity: 
 export function registrationPhoneGuard(store: FirebaseService) {
   const onboarding = new Set([
     'POST /customer-entry/complete','POST /customer-entry/redeem','POST /me/session','GET /me/phone-verification','POST /me/phone-verification',
-    'GET /me/profile','GET /me/roles','GET /me/avatar',
+    'GET /me/profile','GET /me/roles','GET /me/avatar','GET /me/context',
     'PUT /me/profile','PUT /me/avatar','POST /me/verification-email',
     'GET /me/legal','POST /me/legal/accept'
   ]);

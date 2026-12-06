@@ -1,3 +1,5 @@
+import {LanguageService} from '../../services/language.service';
+import {showBookingConfirmation} from '../../services/booking-confirmation';
 import {inject} from '@angular/core';
 import {UiTextService} from '../../services/ui-text.service';
 import {localDateTime} from '../../services/discovery-search';
@@ -8,9 +10,10 @@ import { HttpClient } from '@angular/common/http';
 
 @Component({selector:'app-car-booking',templateUrl:'./car-booking.component.html',styleUrls:['./car-booking.component.scss'],standalone:false})
 export class CarBookingComponent implements OnInit {
+ private readonly language=inject(LanguageService);
  private readonly uiText=inject(UiTextService);
   @Input() admin=false;
-  assetId=''; asset:any=null; quote:any=null; quotedPayload=''; saving=false; calculating=false; message=''; error='';
+  assetId=''; asset:any=null; quote:any=null; quotedPayload=''; saving=false;bookingSubmitted=false; calculating=false; message=''; error='';
   private quoteRequestId=0;
   private hasCalculated=false;
   form:any={customerId:'guest',customerName:'',customerEmail:'',customerPhone:'',startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',pickupLocation:'',returnLocation:'',driverAge:25,licenseCountry:'FR',additionalDriver:false,childSeat:false,comments:''};
@@ -45,6 +48,7 @@ export class CarBookingComponent implements OnInit {
     });
   }
   async book(){
+  if(this.saving||this.bookingSubmitted)return;
     this.error='';this.message='';
     if(!this.datesValid()){this.error='Dates de réservation invalides.';return;}
     if(!this.form.customerName?.trim()||!/^\S+@\S+\.\S+$/.test(String(this.form.customerEmail||''))){this.error='Renseignez le nom du conducteur et une adresse e-mail valide.';return;}
@@ -52,6 +56,6 @@ export class CarBookingComponent implements OnInit {
     let headers;try{headers=await this.auth.headers();}catch(e:any){this.error=e.message;return;}
     this.saving=true;
     const p=this.payload();const signature=this.pricingSignature();
-    this.http.post<any>(`/api/car-bookings${this.admin?'?admin=1':''}`,p,{headers}).subscribe({next:b=>{this.saving=false;this.message=this.uiText.text('Demande de réservation créée : {id}').replace('{id}',String(b.id));this.quote=b.pricing;this.quotedPayload=signature;},error:e=>{this.saving=false;this.error=e?.error?.error==='asset_unavailable'?this.uiText.text('Indisponible pour cette période.'):this.uiText.text('Impossible de créer la réservation')+(e?.error?.error?' : '+this.uiText.text(e.error.error):'');}});
+    this.http.post<any>(`/api/car-bookings${this.admin?'?admin=1':''}`,p,{headers}).subscribe({next:b=>{this.saving=false;this.quote=b.pricing;this.quotedPayload=signature;this.bookingSubmitted=true;void showBookingConfirmation(b,'car',this.assetId,this.admin,this.language.currentLanguage);},error:e=>{this.saving=false;this.error=e?.error?.error==='asset_unavailable'?this.uiText.text('Indisponible pour cette période.'):this.uiText.text('Impossible de créer la réservation')+(e?.error?.error?' : '+this.uiText.text(e.error.error):'');}});
   }
 }

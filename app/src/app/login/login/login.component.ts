@@ -73,8 +73,6 @@ export class LoginComponent {
     if(portalFor(location.hostname)==='asset'){
       const arrival=this.route.snapshot.queryParamMap.get('customerArrival');
       if(arrival){await this.redeemCustomerEntry(arrival);return;}
-      this.openCentralLogin();
-      return;
     }
     if(this.route.snapshot.queryParamMap.get('chooseAccount')==='1')return;
     const returnUrl=this.route.snapshot.queryParamMap.get('returnUrl');
@@ -82,11 +80,6 @@ export class LoginComponent {
     try{await this.session.user();}catch{return;}
     if(this.sending||!location.pathname.replace(/\/$/,'').endsWith('/account/login'))return;
     try{await this.postLoginRedirect();}catch(e:any){this.openError(this.normalizeAuthError(e));}
-  }
-
-  private openCentralLogin(){
-    const requested=this.route.snapshot.queryParamMap.get('returnUrl')||this.route.snapshot.queryParamMap.get('redirect');
-    location.replace('/api/customer-entry/start?'+new URLSearchParams({returnUrl:siteReturn(requested,location.hostname,'/')}));
   }
 
   private async redeemCustomerEntry(state:string){
@@ -143,7 +136,7 @@ export class LoginComponent {
     return rawMessage || 'Authentication failed. Please try again.';
   }
 
-  private async postLoginRedirect(requireGooglePhone=false) {
+  private async postLoginRedirect() {
     const portal=portalFor(window.location.hostname);
     const fallback=dedicatedPortalHome(window.location.hostname)??(portal==='owner'?'/locations':'/');
     const requested=this.route.snapshot.queryParamMap.get('returnUrl')||(portal==='asset'?(this.route.snapshot.queryParamMap.get('redirect')||''):this.redirectTo);
@@ -152,19 +145,20 @@ export class LoginComponent {
       localStorage.removeItem('redirectAfterLogin');
       sessionStorage.removeItem('redirectAfterLogin');
     } catch {}
-    const user=await this.session.user();
     const status=await firstValueFrom(this.http.get<{required:boolean}>('/api/me/phone-verification',{headers:await this.session.headers()}));
-    if(requireGooglePhone && !status.required && !user.phoneNumber)await user.reload();
-    const verifyGooglePhone=requireGooglePhone && !user.phoneNumber;
-    if((status.required||verifyGooglePhone)&&!/^\/account\/verify-phone(?:[/?#]|$)/.test(target)){
-      await this.router.navigate(['/account/verify-phone'],{queryParams:{returnUrl:target,...(verifyGooglePhone?{verify:1}:{})},replaceUrl:true});
+    if(status.required&&!/^\/account\/verify-phone(?:[/?#]|$)/.test(target)){
+      if(portal==='asset'){
+        location.replace('/api/customer-entry/start?'+new URLSearchParams({returnUrl:target}));
+      }else{
+        await this.router.navigate(['/account/verify-phone'],{queryParams:{returnUrl:target},replaceUrl:true});
+      }
       return;
     }
     if(/^\/account\/verify-phone\?/.test(target)&&new URL(target,location.origin).searchParams.has('customerEntry')){
       await this.router.navigateByUrl(target,{replaceUrl:true});
       return;
     }
-    if(await this.access.checkPlatformAdmin()){
+    if(portal!=='asset'&&await this.access.checkPlatformAdmin()){
       target=adminLoginDestination(target);
     }else if(isLegacySpacesUrl(target)||(!requested&&portal==='owner'&&!dedicatedPortalHome(window.location.hostname))){
       await this.access.refresh();
@@ -249,7 +243,7 @@ export class LoginComponent {
       this.loginSvc.mainSvc.setLoggedUser(user);
       try{sessionStorage.setItem('loggedUser',JSON.stringify(user));if(localStorage.getItem('rememberLogin')==='true')localStorage.setItem('loggedUser',JSON.stringify(user));else localStorage.removeItem('loggedUser');}catch{}
 
-      await this.postLoginRedirect(true);
+      await this.postLoginRedirect();
     } catch (e: any) {
       const code = String(e?.code || '');
       console.error('[Google Auth]', { code, message: e?.message, error: e });

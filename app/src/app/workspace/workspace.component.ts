@@ -14,6 +14,7 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  get bookingScopeLabel(){const fr=this.language.currentLanguage==='fr';return this.storefront?(fr?'Vos réservations auprès de ':'Your bookings with ')+this.storefront:(fr?'Vos réservations auprès de tous les propriétaires GoDirect.':'Your bookings with all GoDirect owners.');}
  needsLogin=false;
  verifiedPhone:string|null=null;
+ phoneVerificationOptional:boolean|null=null;
  verifiedEmail:string|null=null;
  get emailVerified(){return !!this.verifiedEmail && this.verifiedEmail===(this.profile.email||'').trim().toLowerCase();}
  savedPhone='';
@@ -54,14 +55,25 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
   try{const user=await wait(this.auth.user()),uid=user.uid,headers=await wait(this.auth.headers());this.uid=uid;
   if(this.kind==='profile'){
    this.verifiedPhone=null;
+   this.phoneVerificationOptional=null;
    this.verifiedEmail=null;
    void this.refreshPhoneStatus(user,request);
+   void this.refreshPhonePolicy(uid,headers,request);
    const p=await wait(this.http.get<any>('/api/me/profile',{headers}));if(request!==this.request||(await wait(this.auth.user())).uid!==uid)return;this.profile=p;this.savedPhone=this.normalizePhone(p.phone);this.avatar={photo:'',googleAvailable:false};this.avatarUnavailable=false;await this.loadAvatar(uid,headers,request).catch(()=>{if(request===this.request)this.avatarUnavailable=true;});}
   else if(this.owner){const list=await wait(this.http.get<any[]>(this.concierge?'/api/concierge/assets':'/api/owner/listings',{headers}));if(request!==this.request||(await wait(this.auth.user())).uid!==uid)return;this.assets=this.concierge?list.filter(a=>!a.deletedAt&&a.permissions?.bookings):ownedAssets(list,uid);if(this.selected&&!this.assets.some(a=>`${a.assetType}/${a.id}`===this.selected))this.selected='';
    if(this.kind==='ratings'){if(!this.selected&&this.assets.length===1)this.selected=`${this.assets[0].assetType}/${this.assets[0].id}`;if(this.selected){const [type,id]=this.selected.split('/');const ratings=await wait(this.http.get<any>(`/api/manage/assets/${type}/${id}/feedbacks`,{headers,params:{includeExternal:"1"}}));if((await wait(this.auth.user())).uid===uid&&request===this.request){this.rows=Array.isArray(ratings)?ratings:ratings.reviews;this.clickAndBoat=Array.isArray(ratings)?null:ratings.clickAndBoat;}}}
    else{const rows=await wait(this.http.get<any[]>(this.concierge?'/api/manage/bookings':`/api/owners/${encodeURIComponent(uid)}/bookings`,{headers}));if(request===this.request&&(await wait(this.auth.user())).uid===uid)this.rows=rows.filter(b=>(this.concierge||b.ownerId===uid)&&this.assets.some(a=>a.assetType===b.assetType&&a.id===b.assetId));}}
   else{const rows=await wait(this.http.get<any[]>(this.kind==='ratings'?'/api/me/feedbacks':'/api/me/bookings',{headers}));if(request===this.request&&(await wait(this.auth.user())).uid===uid)this.rows=rows;}
  }catch{if(request===this.request){this.rows=[];this.assets=[];this.needsLogin=['bookings','reservations'].includes(this.kind)&&!this.access.authenticatedUid;this.error=this.needsLogin?'':ratingsPage?this.fr('Could not load reviews. Please refresh to try again.','Impossible de charger les avis. Clique sur Actualiser pour réessayer.'):this.t('error');}}finally{if(request===this.request){this.loading=false;this.changeDetector.markForCheck();if(this.route.snapshot.queryParamMap.get('review')==='1'){const b=this.visible.find(row=>this.canReview(row));if(b)this.openReview(b);}}}}
+ private async refreshPhonePolicy(uid:string,headers:Awaited<ReturnType<ReservationAuthService['headers']>>,request:number){
+  try{
+   const status=await firstValueFrom(this.http.get<{phoneVerificationOptional:boolean}>('/api/me/phone-verification',{headers}));
+   if(request===this.request&&uid===this.uid){
+    this.phoneVerificationOptional=status.phoneVerificationOptional===true;
+    this.changeDetector.markForCheck();
+   }
+  }catch{/* Leave the action hidden until the profile can be refreshed. */}
+ }
  private async refreshPhoneStatus(user:any,request:number){
   try{
    await user.reload();

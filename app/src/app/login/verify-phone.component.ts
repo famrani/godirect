@@ -87,13 +87,14 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
       if(this.destroyed)return;
       if(!user){await this.router.navigate(['/account/login'],{queryParams:{returnUrl:this.router.url},replaceUrl:true});return;}
       this.uid=user.uid;
-      const status=await firstValueFrom(this.http.get<{required:boolean;phone:string;verified?:boolean}>(this.url,{headers:await this.auth.headers()}));
+      const status=await firstValueFrom(this.http.get<{required:boolean;phone:string;verified?:boolean;phoneVerificationOptional?:boolean}>(this.url,{headers:await this.auth.headers()}));
       if(this.destroyed)return;
+      if(status.phoneVerificationOptional===true){await this.continue();return;}
       this.phone=status.phone||'';
       this.ready=true;
       if(!status.required&&status.phone&&!user.phoneNumber)await user.reload();
       if(status.verified===true||status.verified===undefined&&!!this.phone&&user.phoneNumber===this.phone){this.verified=true;await this.finish();}
-      else if(this.phone&&!status.required&&this.route.snapshot.queryParamMap.get('verify')!=='1')await this.continue();
+      else if(!status.required&&this.route.snapshot.queryParamMap.get('verify')!=='1')await this.continue();
     }catch{this.error=this.copy('Impossible de reprendre la vérification. Réessayez.','Could not resume verification. Please retry.');}
     finally{this.busy=false;}
   }
@@ -156,6 +157,7 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
       this.resetCode();
       await this.finish();
     }catch(e){
+      this.notice='';
       this.error=this.message(e);
       const failure=e as {code?:string;error?:{error?:string};status?:number};
       const code=failure?.code||failure?.error?.error;
@@ -189,6 +191,7 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
     if(error instanceof Error&&error.message==='session_changed')return this.copy('Le compte connecté a changé. Reconnectez-vous puis demandez un nouveau code.','The signed-in account changed. Sign in again and request a new code.');
     if(code==='auth/requires-recent-login')return this.copy('Reconnectez-vous au même compte avant de confirmer ce numéro.','Sign in to the same account again before confirming this number.');
     if(code==='auth/provider-already-linked')return this.copy('Un numéro est déjà associé à ce compte. Rechargez la page, puis reprenez la vérification.','A number is already linked to this account. Reload this page and resume verification.');
+    if(code==='auth/account-exists-with-different-credential')return this.copy('Firebase signale un conflit entre les comptes. Utilisez un autre numéro ou contactez GoDirect pour vérifier à quel compte celui-ci est associé.','Firebase reported a conflict between accounts. Use a different number or contact GoDirect to check which account this number is associated with.');
     if(code==='auth/credential-already-in-use')return this.copy('Ce numéro est déjà associé à un compte GoDirect.','This phone number is already linked to a GoDirect account.');
     if(code==='auth/invalid-verification-code')return this.copy('Le code est incorrect. Vérifiez le SMS reçu.','The code is incorrect. Check your text message.');
     if(code==='auth/code-expired'||code==='auth/session-expired')return this.copy('Le code a expiré. Demandez un nouveau SMS.','The code expired. Request a new text message.');

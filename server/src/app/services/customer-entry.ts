@@ -1,7 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {domainScope} from './portal-sites.js';
 import {isTestSite,portalFor} from './portal-policy.js';
-import {verifiedRegistrationPhone} from './registration-phone.js';
+import {hasOptionalRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
 
 const centralOrigin=(host:string)=>isTestSite(host)?'https://test-platform.godirect.fr':'https://godirect.fr';
 const randomCode=()=>randomBytes(32).toString('hex');
@@ -32,7 +32,7 @@ export function installCustomerEntry(app:any,store:any){
   const state=randomCode(),browser=randomCode(),central=centralOrigin(host);
   pending.set(state,{origin,central,target:customerPath(req.query.returnUrl,origin),browser:digest(browser),expires:now+20*60_000});
   res.cookie(cookieName,browser,{...cookieOptions,maxAge:20*60_000});
-  const verify='/account/verify-phone?'+new URLSearchParams({verify:'1',customerEntry:state});
+  const verify='/account/verify-phone?'+new URLSearchParams({customerEntry:state,...(req.query.mode==='verify'?{verify:'1'}:{})});
   if(req.query.mode==='verify')return res.redirect(303,central+verify);
   const page=req.query.mode==='signup'?'signup':'login';
   return res.redirect(303,central+'/account/'+page+'?'+new URLSearchParams({role:'customer',returnUrl:verify,...(page==='login'?{chooseAccount:'1'}:{})}));
@@ -49,7 +49,8 @@ export function installCustomerEntry(app:any,store:any){
    store.db.ref('backendusers/'+identity.uid).once('value').then((snap:any)=>snap.val())
   ]);
   if(['disabled','blocked','suspended','deleted'].includes(String(profile?.state||'').toLowerCase()))return res.sendStatus(403);
-  if(user.disabled||!verifiedRegistrationPhone(user.phoneNumber)||profile?.pendingPhoneVerification&&profile.pendingPhoneVerification!==user.phoneNumber)return res.status(403).json({error:'phone_verification_required'});
+  if(user.disabled)return res.sendStatus(403);
+  if(!hasOptionalRegistrationPhone(profile)&&(!verifiedRegistrationPhone(user.phoneNumber)||profile?.pendingPhoneVerification&&profile.pendingPhoneVerification!==user.phoneNumber))return res.status(403).json({error:'phone_verification_required'});
   if(pending.get(key)!==flow||flow.uid&&flow.uid!==identity.uid)return res.sendStatus(403);
   flow.uid=identity.uid;
   flow.expires=Date.now()+60_000;

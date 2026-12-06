@@ -13,7 +13,6 @@ import { requireOwner } from './stripe-auth.service.js';
 export class OwnersService {
   private listingImporter?:ListingImportService;
   importListing=(req:Request,res:Response)=>(this.listingImporter ||= new ListingImportService(this.firebase)).preview(req,res);
-  importReviews=(req:Request,res:Response)=>(this.listingImporter ||= new ListingImportService(this.firebase)).reviews(req,res);
   importPhoto=(req:Request,res:Response)=>(this.listingImporter ||= new ListingImportService(this.firebase)).photo(req,res);
   constructor(private readonly firebase: FirebaseService, private readonly stripeSvc: StripeService) {}
   connect = async (req: Request,res: Response) => {

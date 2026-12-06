@@ -1,4 +1,4 @@
-import {verifiedRegistrationPhone} from './registration-phone.js';
+import {requiresRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
 import {identityVerified, ownerIdentityPath, ownerIdentityRecord, OwnerIdentityService, ownerPublicationChecks} from './owner-identity.service.js';
 import {Storage} from '@google-cloud/storage';
 import {storageNamespace,storageObjectPath} from './storage-namespace.js';
@@ -36,8 +36,7 @@ const fail=(status:number,message:string)=>Object.assign(new Error(message),{sta
 const profileSchema=z.object({
   firstname:z.string().trim().max(120).optional(),lastname:z.string().trim().max(120).optional(),
   displayName:z.string().trim().max(240).optional(),country:z.string().max(120).optional(),
-  phone:z.string().trim().regex(/^(?:|\+[1-9]\d{7,14})$/).optional(),address:z.string().trim().max(1000).optional(),
-  postcode:z.string().trim().max(12).optional(),city:z.string().trim().max(120).optional(),role:z.string().optional(),
+  phone:z.string().max(80).optional(),address:z.string().max(1000).optional(),role:z.string().optional(),
   photos:z.array(z.string().max(2000)).max(20).optional(),photoURL:z.string().max(2000).optional(),
   socialnetwork:z.array(z.object({label:z.string().max(120),url:z.string().max(2000)})).max(20).optional(),
 });
@@ -136,7 +135,7 @@ export class AccountAccessService {
     const roles=[...(admin?['admin']:[]),...(delegated.length?['concierge']:[]),...(owner?['assetOwner']:[]),'customer'];
     res.setHeader('Cache-Control','no-store');return res.json({uid:user.uid,primaryRole:roles[0],roles,delegatedAssetCount:delegated.length});
   };
-  getProfile=async(req:Request,res:Response)=>{const u=await this.identity(req),p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};return res.json({firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||''),phone:String(p.phone||''),address:String(p.address||''),postcode:String(p.postcode||''),city:String(p.city||''),email:String(u.email||p.email||'')});};
+  getProfile=async(req:Request,res:Response)=>{const u=await this.identity(req),p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};return res.json({firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||''),phone:String(p.phone||''),address:String(p.address||''),email:String(u.email||p.email||'')});};
   private avatarFile(uid:string,id:string){
     if(!/^[a-f0-9-]{36}$/.test(id)||!storageNamespace())throw fail(503,'avatar_storage_unavailable');
     const bucket=process.env.GCS_BUCKET||process.env.GCS_MEDIA_BUCKET;
@@ -243,10 +242,6 @@ export class AccountAccessService {
   };
   saveProfile=async(req:Request,res:Response)=>{
     const user=await this.identity(req),input=profileSchema.parse(req.body);
-    if((input.postcode!==undefined||input.city!==undefined)&&(input.address||input.postcode||input.city)&&
-       (!input.address||!/[0-9]/.test(input.postcode||'')||!/^[A-Za-z0-9 -]{3,12}$/.test(input.postcode||'')||!/[\p{L}]/u.test(input.city||'')))throw fail(400,'invalid_profile_address');
-    const verifiedPhone=input.phone!==undefined?verifiedRegistrationPhone((await this.store.auth.getUser(user.uid)).phoneNumber):'';
-
     const ref=this.store.db.ref(`backendusers/${user.uid}`);
     const existing=(await ref.once('value')).val();
     const requested=accountRole(input.role??existing?.role);
@@ -259,7 +254,7 @@ export class AccountAccessService {
       // Re-evaluate the stored role on every retry; profile editing must not revoke an administrator.
       const role=accountRole(old?.role)==='admin'?'admin':requested==='admin'?accountRole(old?.role):requested;
       return {...(old||{phoneVerificationRequired:true}),...input,
-        ...(input.phone!==undefined?{pendingPhoneVerification:input.phone&&input.phone!==verifiedPhone?input.phone:null}:{}),
+        ...(requiresRegistrationPhone(old)&&verifiedRegistrationPhone(user.phone_number)?{phone:user.phone_number}:{}),
         role,userId:user.uid,email:user.email||old?.email||'',
         emailverified:user.email_verified===true,provider:old?.provider||user.firebase?.sign_in_provider||'firebase',
         state:old?.state||'active',createdTS:old?.createdTS||now,modifiedTS:now};

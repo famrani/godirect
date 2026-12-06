@@ -23,13 +23,13 @@
   <label for="profile-phone">{{t('phone')}}</label>
   <div class="profile-phone-row">
     <input id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32" aria-describedby="profile-phone-status">
-    <ng-container *ngIf="uid && verifiedPhone!==null && !phoneEditPending && !phoneVerified">
+    <ng-container *ngIf="uid && verifiedPhone!==null && phoneVerificationOptional===false && !phoneEditPending && !phoneVerified">
       <a *ngIf="access.onOwnerSite;else verifyOnPlatform" class="profile-phone-action" href="/api/customer-entry/start?mode=verify&amp;returnUrl=%2Faccount%2Fprofile">{{fr('Verify by SMS','Vérifier par SMS')}}</a>
       <ng-template #verifyOnPlatform><a class="profile-phone-action" routerLink="/account/verify-phone" [queryParams]="phoneVerificationQuery">{{fr('Verify by SMS','Vérifier par SMS')}}</a></ng-template>
     </ng-container>
   </div>
   <div id="profile-phone-status" class="profile-phone-status" aria-live="polite">
-    <span *ngIf="phoneEditPending">{{fr('Save the new number before verifying it.','Enregistrez le nouveau numéro avant de le vérifier.')}}</span>
+    <span *ngIf="phoneVerificationOptional===false && phoneEditPending">{{fr('Save the new number before verifying it.','Enregistrez le nouveau numéro avant de le vérifier.')}}</span>
     <span *ngIf="!phoneEditPending && phoneVerified" class="profile-verified"><span aria-hidden="true">✓</span> {{fr('Phone verified','Téléphone vérifié')}}</span>
   </div>
 </div>

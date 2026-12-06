@@ -20,6 +20,11 @@ export class PendingOfferLoginModalService {
   async checkAfterLogin(user: any): Promise<void> {
     if (!user || this.checking) return;
 
+    // GoDirect uses its booking API; the old Alegria proposal modal is not used here.
+    const host=typeof location==='undefined'?'':location.hostname.toLowerCase();
+    if(host==='godirect.fr'||host.endsWith('.godirect.fr'))return;
+
+
     await this.assetAccess.refresh();
     const isAdmin = this.assetAccess.canManage(user);
     const userId = String(user.userId || user.uid || user.id || '').trim();

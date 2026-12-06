@@ -77,7 +77,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  get filtered(){
   const query=this.search.trim().toLocaleLowerCase();
   return this.threads.filter(t=>this.matchesInterlocutor(t)&&(!this.contextAsset||this.assetKey(t)===this.contextAsset)&&
-   [t.assetName,t.title,t.bookingId,this.recipient(t)].join(' ').toLocaleLowerCase().includes(query));
+   [t.assetName,t.assetId,t.title,t.bookingId,t.listingOwner?.name,t.listingOwner?.email,t.listingOwner?.prefix,this.recipient(t)].join(' ').toLocaleLowerCase().includes(query));
  }
  trackOption(_index:number,option:{value:string}){return option.value;}
  trackAsset(_index:number,asset:[string,string]){return asset[0];}
@@ -102,7 +102,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
   this.uid=user.uid;await this.reload();const q=this.route.snapshot.queryParamMap;await this.contactRoute(q);await this.contextRoute(q);const threadId=q.get('threadId');if(threadId)await this.openRequested(threadId);this.subscriptions.add(this.route.queryParamMap.subscribe(params=>{void this.contactRoute(params);if(!params.get('threadId'))void this.contextRoute(params);const id=params.get('threadId');if(id&&id!==this.selected?.id)void this.openRequested(id);}));this.subscriptions.add(this.notifications.connection.subscribe(value=>this.live=value));this.subscriptions.add(this.notifications.changes.subscribe(()=>{if(!this.foreground())return;clearTimeout(this.debounce);this.debounce=setTimeout(()=>void this.sync(),100);}));window.addEventListener('focus',this.onForeground);window.addEventListener('scroll',this.onViewport,{capture:true,passive:true});window.addEventListener('resize',this.onViewport);document.addEventListener('visibilitychange',this.onForeground);if(this.router?.events)this.subscriptions.add(this.router.events.subscribe(event=>{if(event instanceof NavigationEnd)this.onForeground();}));}catch{this.error=this.t(26);}finally{this.openingMessaging=false;}}
  ngOnDestroy(){clearTimeout(this.readTimer);window.removeEventListener('focus',this.onForeground);window.removeEventListener('scroll',this.onViewport,true);window.removeEventListener('resize',this.onViewport);document.removeEventListener('visibilitychange',this.onForeground);this.readCursors.clear();this.subscriptions.unsubscribe();this.destroyed=true;this.contactRequest++;this.selection++;this.loadSequence++;clearTimeout(this.debounce);}
  private async contextRoute(q:ParamMap){
-  const kind=q.get('kind');
+  const managementBooking=q.get('kind')==='reservation'&&(q.get('audience')||'management')==='management';
+  const kind=managementBooking?'subscription':q.get('kind');
   const filter=q.get('interlocutor');
   const key=JSON.stringify([kind,filter,q.get('type'),q.get('assetId'),q.get('bookingId'),q.get('audience'),q.get('recipientId'),q.get('open')]);
   if(key===this.lastContextRoute)return;
@@ -112,7 +113,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   if(type&&assetId)this.contextAsset=type+'/'+assetId;
   if(!kind)return;
   const matches=this.contexts.filter(c=>c.kind===kind&&c.type===q.get('type')&&c.assetId===q.get('assetId')&&
-   (c.bookingId||'')===(q.get('bookingId')||'')&&c.audience===(q.get('audience')||'management')&&
+   (c.bookingId||'')===(managementBooking?'':q.get('bookingId')||'')&&c.audience===(q.get('audience')||'management')&&
    (!q.get('recipientId')||c.recipientId===q.get('recipientId')));
   if(matches.length){
    this.changeInterlocutor(this.group(matches[0]));

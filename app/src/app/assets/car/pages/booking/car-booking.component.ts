@@ -1,3 +1,4 @@
+import {showBookingConfirmation} from '../../../../services/booking-confirmation';
 import {BookingDayPickerComponent} from '../../../../shared/booking-day-picker.component';
 import {BookingQuestionComponent} from '../../../../messaging/booking-question.component';import {applyInquiryForm,prebookingRelation} from '../../../../messaging/booking-inquiry';
 import {CommonModule} from '@angular/common';
@@ -20,7 +21,7 @@ import { HttpClient } from '@angular/common/http';
 @Component({selector:'app-car-booking',templateUrl:'./car-booking.component.html',styleUrls:['./car-booking.component.scss'],standalone:true,imports:[BookingDayPickerComponent,CommonModule,FormsModule,BookingQuestionComponent,SiteTextPipe,ResourceRoutePipe]})
 export class CarBookingComponent implements OnInit {
  private readonly uiText=inject(UiTextService);private readonly ctx=inject(ResourceContextService);private readonly manager=inject(BookingManagerService);public readonly language=inject(LanguageService);canManage=false;managementReady=false;managerText(i:number){return bookingManagerMessage(i,this.language.currentLanguage);}
-  assetId=''; adminMode=false; authRequired=false; asset:any=null; quote:any=null; quotedPayload=''; saving=false; calculating=false; message=''; error='';
+  assetId=''; adminMode=false; authRequired=false; asset:any=null; quote:any=null; quotedPayload=''; saving=false;bookingSubmitted=false; calculating=false; message=''; error='';
   private quoteRequestId=0;
   private hasCalculated=false;
   form:any={customerId:'guest',customerName:'',customerEmail:'',customerPhone:'',startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',pickupLocation:'',returnLocation:'',driverAge:25,licenseCountry:'FR',additionalDriver:false,childSeat:false,comments:''};
@@ -68,6 +69,7 @@ export class CarBookingComponent implements OnInit {
     });
   }
   async book(){
+  if(this.saving||this.bookingSubmitted)return;
     this.error='';this.message='';
     if(!this.managementReady)await this.detectManager();
     if(!this.authUser){this.authRequired=true;this.error='Connectez-vous ou créez un compte pour réserver.';return;}
@@ -78,6 +80,6 @@ export class CarBookingComponent implements OnInit {
     this.saving=true;
     const p=this.payload();const signature=this.pricingSignature();
     let headers:HttpHeaders; try { headers=await this.bookingHeaders(); } catch(e:any){this.saving=false;this.error=e.message;return;}
-    this.http.post<any>('/api/car-bookings'+(this.adminMode?'?admin=1':''),p,{headers}).subscribe({next:b=>{this.saving=false;this.message=this.uiText.text('Demande de réservation créée : {id}').replace('{id}',String(b.id));this.quote=b.pricing;this.quotedPayload=signature;},error:e=>{this.saving=false;this.error=bookingPublicationMessage(e?.error?.error,this.language.currentLanguage)||(e?.error?.error==='asset_unavailable'?this.uiText.text('Indisponible pour cette période.'):this.uiText.text('Impossible de créer la réservation')+(e?.error?.error?' : '+this.uiText.text(e.error.error):''));}});
+    this.http.post<any>('/api/car-bookings'+(this.adminMode?'?admin=1':''),p,{headers}).subscribe({next:b=>{this.saving=false;this.quote=b.pricing;this.quotedPayload=signature;this.bookingSubmitted=true;void showBookingConfirmation(b,'car',this.assetId,this.adminMode,this.language.currentLanguage);},error:e=>{this.saving=false;this.error=bookingPublicationMessage(e?.error?.error,this.language.currentLanguage)||(e?.error?.error==='asset_unavailable'?this.uiText.text('Indisponible pour cette période.'):this.uiText.text('Impossible de créer la réservation')+(e?.error?.error?' : '+this.uiText.text(e.error.error):''));}});
   }
 }
