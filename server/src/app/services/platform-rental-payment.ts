@@ -11,21 +11,49 @@ import {platformAdministrator} from './account-access.service.js';
 import {requireUser} from './stripe-auth.service.js';
 
 const hour = 3600000;
+const rentalTypes = ['car', 'property', 'boat'] as const;
+
+export function platformRentalBookingPath(type: unknown, assetId: unknown, bookingId: unknown): string {
+  const validId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value);
+  if (!rentalTypes.some(candidate => candidate === type) || !validId(assetId) || !validId(bookingId)) {
+    throw fail(400, 'invalid_booking_scope');
+  }
+  return `bookings/${type}/${assetId}/${bookingId}`;
+}
+
+function matchesBookingPath(b: any, path: string): boolean {
+  const [,type,assetId,bookingId] = path.split('/');
+  return b?.assetType === type && b.assetId === assetId && b.id === bookingId;
+}
 const isPilot = (b: any) => b?.platformRental?.mode === 'test' && b.platformRental.namespace === stripeTestNamespace();
 const reportWindow = 24 * hour;
 const fail = (status: number, message: string) => Object.assign(new Error(message), {status});
 const closed = (b: any) => ['cancelled', 'rejected'].includes(b.status) || cancellationBlocksPayment(b);
 const minor = (b: any) => Math.round(Number(b.rentalAmount) * 100);
-const deadline = (b: any) => Date.parse(b.endAt) + reportWindow;
+const deadline = (b: any) => b.platformRental.handoverV1
+  ? Date.parse(b.startAt) + 2 * hour
+  : Date.parse(b.endAt) + reportWindow;
 
-export function platformRentalPilot(startAt: string, endAt: string): boolean {
+export function eligibleForHandoverTransfer(b: any, now: number): boolean {
+  const flow = b.platformRental;
+  return b.status === 'confirmed' && !closed(b) && flow?.state === 'captured' &&
+    Number.isFinite(flow.handoverAt) && now >= flow.handoverAt + reportWindow &&
+    (!flow.incident || flow.transferApproved === true);
+}
+
+export function platformRentalPilot(startAt: string, endAt: string, handover = false): boolean {
   const duration = Date.parse(endAt) - Date.parse(startAt);
   return process.env.STRIPE_PLATFORM_RENTAL_PILOT === 'true' &&
-    ownerStripeTestMode() && duration > 0 && duration <= 48 * hour;
+    ownerStripeTestMode() && Number.isFinite(duration) && duration > 0 && (handover || duration <= 48 * hour);
 }
 
 export function eligibleForPlatformCapture(b: any, now: number): boolean {
-  return b.status === 'confirmed' && !closed(b) && b.platformRental?.state === 'authorized' &&
+  const flow = b.platformRental;
+  if (flow?.handoverV1) {
+    return b.status === 'confirmed' && !closed(b) && flow.state === 'authorized' &&
+      Number.isFinite(flow.handoverAt) && !flow.incident && now < flow.captureBefore;
+  }
+  return b.status === 'confirmed' && !closed(b) && flow?.state === 'authorized' &&
     (b.platformRental.resolution?.action === 'capture' ||
       (!!b.platformRental.completedByCustomerAt && !b.platformRental.incident)) &&
     now >= deadline(b) && now < b.platformRental.captureBefore;
@@ -37,18 +65,15 @@ export class PlatformRentalPayment {
   private async booking(req: Request) {
     if (!ownerStripeTestMode()) throw fail(404, 'platform_payment_not_available');
     const uid = await requireUser(req, this.store);
-    const ref = this.bookingRef(req);
+    const path = this.bookingPath(req);
+    const ref = this.store.db.ref(path);
     const booking = (await ref.once('value')).val();
-    if (booking?.customerId !== uid || !isPilot(booking)) throw fail(404, 'booking_not_found');
+    if (!matchesBookingPath(booking,path) || booking.customerId !== uid || !isPilot(booking)) throw fail(404, 'booking_not_found');
     return {ref, booking, uid};
   }
 
-  private bookingRef(req: Request) {
-    const {assetId, bookingId} = req.params;
-    if (![assetId, bookingId].every(value => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value))) {
-      throw fail(400, 'invalid_booking_scope');
-    }
-    return this.store.db.ref(`bookings/car/${assetId}/${bookingId}`);
+  private bookingPath(req: Request): string {
+    return platformRentalBookingPath(req.query.type ?? 'car', req.params.assetId, req.params.bookingId);
   }
 
   checkout = async (req: Request, res: Response) => {
@@ -61,7 +86,7 @@ export class PlatformRentalPayment {
       throw fail(409, 'rental_authorization_not_available');
     }
     if (!Number.isSafeInteger(minor(b)) || minor(b) <= 0) throw fail(409, 'invalid_amount');
-    const asset = await findAsset(this.store, b.assetId, 'car');
+    const asset = await findAsset(this.store, b.assetId, b.assetType);
     const owner = (await this.store.db.ref(`owners/${b.ownerId}`).once('value')).val();
     if (asset?.ownerId !== b.ownerId || owner?.uid !== b.ownerId) throw fail(409, 'booking_owner_changed_review_required');
     const accountId = ownerStripeAccountId(owner);
@@ -71,7 +96,7 @@ export class PlatformRentalPayment {
     if (account.capabilities?.transfers !== 'active') throw fail(409, 'owner_stripe_transfers_not_enabled');
 
     const origin = new URL(process.env.FRONTEND_URL || '');
-    const returnUrl = new URL(`/car/${b.assetId}/my-bookings`, origin);
+    const returnUrl = new URL(`/${b.assetType}/${b.assetId}/my-bookings`, origin);
     returnUrl.searchParams.set('bookingId', b.id);
     // Persist all parameters before creating a session so a retry uses the same Stripe idempotency key.
     const proposed = {attempt: randomUUID(), expiresAt: Math.floor(now / 1000) + 3600, accountId, returnUrl: returnUrl.href};
@@ -88,7 +113,10 @@ export class PlatformRentalPayment {
     const flow = locked.snapshot.val().platformRental;
     const c = flow.checkout;
     if (c.expiresAt <= Math.floor(now / 1000)) throw fail(409, 'rental_authorization_expired');
-    const metadata = {platformRentalAttempt:c.attempt, bookingId:String(b.id), ownerId:String(b.ownerId)};
+    const metadata = {
+      platformRentalAttempt:c.attempt, bookingId:String(b.id), ownerId:String(b.ownerId),
+      ...(b.assetType !== 'car' ? {assetType:b.assetType, assetId:b.assetId} : {}),
+    };
     const session = c.sessionId ? await this.stripe.checkout.sessions.retrieve(c.sessionId) :
       await this.stripe.checkout.sessions.create({
         mode:'payment', payment_method_types:['card'], expires_at:c.expiresAt,
@@ -113,6 +141,17 @@ export class PlatformRentalPayment {
     const now = Date.now();
     const result = await updateExisting(ref, b => {
       const flow = b.platformRental;
+      if (flow?.handoverV1) {
+        if (b.customerId !== uid || closed(b) || now < Date.parse(b.startAt)) return;
+        if (action === 'incident' && ['authorized','capturing','captured'].includes(flow.state) && !flow.incident) {
+          return {...b,platformRental:{...flow,incident:{reportedBy:uid,at:now}}};
+        }
+        if (action === 'completed' && b.status === 'confirmed' && flow.state === 'authorized' &&
+            !flow.incident && !flow.handoverAt && now < flow.captureBefore) {
+          return {...b,platformRental:{...flow,handoverAt:now}};
+        }
+        return;
+      }
       if (b.customerId !== uid || closed(b) || flow?.state !== 'authorized' ||
           flow.incident || flow.resolution || now < Date.parse(action === 'completed' ? b.endAt : b.startAt)) return;
       return {...b,platformRental:{...flow,...(action === 'incident' ?
@@ -131,8 +170,26 @@ export class PlatformRentalPayment {
     const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
     if (!['capture','release'].includes(action) || !note || note.length > 1000) throw fail(400, 'invalid_rental_resolution');
     const now = Date.now();
-    const result = await updateExisting(this.bookingRef(req), b => {
+    const path = this.bookingPath(req);
+    const result = await updateExisting(this.store.db.ref(path), b => {
+      if (!matchesBookingPath(b,path)) return;
       const flow = b.platformRental;
+      if (isPilot(b) && flow.handoverV1) {
+        if (closed(b) || now < Date.parse(b.startAt)) return;
+        const review = {action,note,at:now,by:uid};
+        if (flow.state === 'captured' && flow.incident && action === 'capture') {
+          return {...b,platformRental:{...flow,transferApproved:true,transferReview:review}};
+        }
+        if (flow.state === 'captured' && flow.incident && action === 'release') {
+          return {...b,platformRental:{...flow,state:'refunding',transferReview:review}};
+        }
+        if (flow.state !== 'authorized' || now >= flow.captureBefore) return;
+        if (action === 'release') return {...b,platformRental:{...flow,state:'releasing',handoverReview:review}};
+        if (!flow.handoverAt && !flow.incident) {
+          return {...b,platformRental:{...flow,handoverAt:now,handoverReview:review}};
+        }
+        return;
+      }
       if (!isPilot(b) || flow.state !== 'authorized' || closed(b) ||
           now < Date.parse(action === 'capture' ? b.endAt : b.startAt) || now >= flow.captureBefore || flow.resolution) return;
       return {...b,platformRental:{...flow,resolution:{action,note,at:now,by:uid},
@@ -149,16 +206,8 @@ export class PlatformRentalPayment {
       if (running) return;
       running = true;
       try {
-        const cars = (await this.store.db.ref('bookings/car').once('value')).val() || {};
-        for (const [assetId, bookings] of Object.entries<any>(cars)) {
-          for (const [bookingId, b] of Object.entries<any>(bookings || {})) {
-            if (!isPilot(b) || !['checkout','authorized','releasing','capturing','captured'].includes(b.platformRental.state)) continue;
-            try {
-              await this.advance(this.store.db.ref(`bookings/car/${assetId}/${bookingId}`), b);
-            } catch {
-              console.warn('[Stripe] Platform rental needs reconciliation', bookingId);
-            }
-          }
+        for (const type of rentalTypes) {
+          await this.reconcileType(type);
         }
       } catch {
         console.warn('[Stripe] Platform rental reconciliation unavailable');
@@ -168,6 +217,22 @@ export class PlatformRentalPayment {
     };
     void tick();
     setInterval(() => void tick(), 60000).unref();
+  }
+
+  private async reconcileType(type: typeof rentalTypes[number]) {
+    const assets = (await this.store.db.ref(`bookings/${type}`).once('value')).val() || {};
+    for (const [assetId, bookings] of Object.entries<any>(assets)) {
+      for (const [bookingId, b] of Object.entries<any>(bookings || {})) {
+        if (!isPilot(b) || !['checkout','authorized','releasing','capturing','captured','transferring','refunding'].includes(b.platformRental.state)) continue;
+        try {
+          const path = platformRentalBookingPath(type,assetId,bookingId);
+          if (!matchesBookingPath(b,path)) continue;
+          await this.advance(this.store.db.ref(path), b);
+        } catch {
+          console.warn('[Stripe] Platform rental needs reconciliation', type, bookingId);
+        }
+      }
+    }
   }
 
   private async advance(ref: ReturnType<FirebaseService['db']['ref']>, b: any) {
@@ -185,6 +250,7 @@ export class PlatformRentalPayment {
     if (!intent) return;
     if (intent.livemode || intent.metadata.platformRentalAttempt !== checkout.attempt ||
         intent.metadata.bookingId !== b.id || intent.metadata.ownerId !== b.ownerId ||
+        (b.assetType !== 'car' && (intent.metadata.assetType !== b.assetType || intent.metadata.assetId !== b.assetId)) ||
         intent.amount !== minor(b) || intent.currency !== String(b.currency).toLowerCase() ||
         intent.capture_method !== 'manual') throw fail(409,'rental_payment_scope_mismatch');
     const captureBefore = Number(charge?.payment_method_details?.card?.capture_before || 0) * 1000;
@@ -218,7 +284,7 @@ export class PlatformRentalPayment {
         {idempotencyKey:`gd-rental-capture-${checkout.attempt}`});
       return;
     }
-    if (!['capturing','captured'].includes(b.platformRental.state) || intent.status !== 'succeeded' || !charge ||
+    if (!['capturing','captured','transferring','refunding'].includes(b.platformRental.state) || intent.status !== 'succeeded' || !charge ||
         charge.disputed || charge.amount_refunded || intent.amount_received !== minor(b)) return;
     if (b.platformRental.state === 'capturing') {
       const saved = await this.transition(ref,b,'captured');
@@ -226,10 +292,18 @@ export class PlatformRentalPayment {
       b = saved.snapshot.val();
     }
     if (closed(b)) return;
-    const asset = await findAsset(this.store,b.assetId,'car');
+    const asset = await findAsset(this.store,b.assetId,b.assetType);
     if (asset?.ownerId !== b.ownerId) throw fail(409,'booking_owner_changed_review_required');
     const owner = (await this.store.db.ref(`owners/${b.ownerId}`).once('value')).val();
     if (owner?.uid !== b.ownerId || ownerStripeAccountId(owner) !== checkout.accountId) throw fail(409,'booking_owner_changed_review_required');
+    const account = await this.stripe.accounts.retrieve(checkout.accountId);
+    assertOwnerTestAccount(account,b.ownerId);
+    if (account.capabilities?.transfers !== 'active') throw fail(409,'owner_stripe_transfers_not_enabled');
+    if (b.platformRental.handoverV1 && b.platformRental.state !== 'transferring') {
+      const locked = await this.transition(ref,b,'transferring',{},current => eligibleForHandoverTransfer(current,Date.now()));
+      if (!locked.committed) return;
+      b = locked.snapshot.val();
+    }
     const group = `gd_rental_${checkout.attempt}`;
     const transfers = await this.stripe.transfers.list({transfer_group:group,limit:2});
     const existing = transfers.data[0];
@@ -257,9 +331,11 @@ export class PlatformRentalPayment {
           previous.state !== b.platformRental.state || !guard(current)) return;
       const operations = {...current.checkoutOperations};
       if (state === 'capturing') operations.platformRentalCapture = true;
-      if (['transferred','expired','released'].includes(state)) delete operations.platformRentalCapture;
+      if (['transferred','expired','released','refunded'].includes(state)) delete operations.platformRentalCapture;
       return advanceReservation({...current, checkoutOperations:operations,
-        ...(state === 'transferred' ? {status:'completed'} : {}),
+        ...(state === 'transferred' && !previous.handoverV1 ? {status:'completed'} : {}),
+        ...(state === 'refunded' ? {status:'cancelled'} : {}),
+        ...(previous.handoverV1 && state === 'transferred' ? {workflow:{...current.workflow,balancePaid:true}} : {}),
         platformRental:{...previous,...updates,state}});
 
     });

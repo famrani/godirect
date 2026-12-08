@@ -52,3 +52,9 @@
   padding:4px 8px; border-radius:6px; background:#e5f3e8;
   color:#215132; font-size:.9rem; font-weight:600;
 }
+
+.booking-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.booking-summary img { width: min(10rem, 100%); aspect-ratio: 4 / 3; object-fit: cover; border-radius: .5rem; }
+.booking-summary h2 { margin: 0; overflow-wrap: anywhere; }
+.booking-summary .booking-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; margin: .35rem 0 0; }
+.booking-price span { font-size: .85em; }

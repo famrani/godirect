@@ -34,14 +34,15 @@ export class CancellationService {
   constructor(private readonly firebase:FirebaseService,private readonly stripe:Stripe) {}
   private async pages(list:any,params:any,options:any):Promise<any[]> {
     const rows:any[]=[];let after:string|undefined;
-    for(;;){const page=await list({...params,limit:100,...(after?{starting_after:after}:{})},options);rows.push(...page.data);if(!page.has_more)break;const last=page.data.at(-1)?.id;if(!last||last===after)throw fail('stripe_pagination_incomplete');after=last;}
+    const requestOptions = Object.keys(options).length ? [options] : [];
+    for(;;){const page=await list({...params,limit:100,...(after?{starting_after:after}:{})},...requestOptions);rows.push(...page.data);if(!page.has_more)break;const last=page.data.at(-1)?.id;if(!last||last===after)throw fail('stripe_pagination_incomplete');after=last;}
     return rows;
   }
   async run(path:string,ownerId:string,initiate:boolean,depositPolicy?:'keep'|'refund'):Promise<any> {
     const ref=this.firebase.db.ref(path);const token=randomUUID();
     const locked=await updateExisting(ref,(b:any)=>{
       const past=b.cancellation?.mode==='past_refund';
-      if(['capturing','captured','transferred'].includes(b.platformRental?.state))throw fail('platform_rental_refund_review_required');
+      if(['capturing','captured','transferring','refunding','transferred'].includes(b.platformRental?.state))throw fail('platform_rental_refund_review_required');
       if(b.ownerId===ownerId&&initiate&&(past||!refundRequestAllowed(b)))throw fail('refund_request_after_start');
       if(b.ownerId!==ownerId||['cancelled','rejected'].includes(b.status)||(!past&&b.status==='completed'))return;
       if(past&&!cancellationLocked(b))return;
@@ -77,11 +78,12 @@ export class CancellationService {
         const keepDeposit=!platform&&record.kind==='booking_deposit'&&b.cancellation.depositPolicy==='keep';
         const pair=account+':'+id;if(seen.has(pair))continue;seen.add(pair);
         const opts=stripeBookingOptions(account);const setup=id.startsWith('seti_');
-        let intent:any=setup?await this.stripe.setupIntents.retrieve(id,{},opts):await this.stripe.paymentIntents.retrieve(id,{},opts);
+        const requestOptions: [options?: typeof opts] = Object.keys(opts).length ? [opts] : [];
+        let intent:any=setup?await this.stripe.setupIntents.retrieve(id,{},...requestOptions):await this.stripe.paymentIntents.retrieve(id,{},...requestOptions);
         if((intent.metadata?.paymentScope==='platform_booking')!==platform||intent.metadata?.kind!==record.kind||setup!==(record.kind==='security_deposit')||intent.livemode!==(expectedMode==='live')||intent.metadata?.platform!=='godirect'||intent.metadata?.bookingPath!==path||intent.metadata?.bookingId!==b.id||intent.metadata?.ownerId!==ownerId)throw fail('cancellation_payment_scope_mismatch');
         if(!['succeeded','canceled'].includes(intent.status)&&initiate&&!past){
           // Processing intents may reject cancellation: leave the booking active.
-          intent=setup?await this.stripe.setupIntents.cancel(id,{},opts):await this.stripe.paymentIntents.cancel(id,{},opts);
+          intent=setup?await this.stripe.setupIntents.cancel(id,{},...requestOptions):await this.stripe.paymentIntents.cancel(id,{},...requestOptions);
         }
         if(past&&setup)continue;
         if(setup){

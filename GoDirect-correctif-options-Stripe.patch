@@ -1,0 +1,57 @@
+diff --git a/server/src/app/services/cancellation.service.ts b/server/src/app/services/cancellation.service.ts
+index 77733cd..67276d0 100644
+--- a/server/src/app/services/cancellation.service.ts
++++ b/server/src/app/services/cancellation.service.ts
+@@ -34,7 +34,8 @@ export class CancellationService {
+   constructor(private readonly firebase:FirebaseService,private readonly stripe:Stripe) {}
+   private async pages(list:any,params:any,options:any):Promise<any[]> {
+     const rows:any[]=[];let after:string|undefined;
+-    for(;;){const page=await list({...params,limit:100,...(after?{starting_after:after}:{})},options);rows.push(...page.data);if(!page.has_more)break;const last=page.data.at(-1)?.id;if(!last||last===after)throw fail('stripe_pagination_incomplete');after=last;}
++    const requestOptions = Object.keys(options).length ? [options] : [];
++    for(;;){const page=await list({...params,limit:100,...(after?{starting_after:after}:{})},...requestOptions);rows.push(...page.data);if(!page.has_more)break;const last=page.data.at(-1)?.id;if(!last||last===after)throw fail('stripe_pagination_incomplete');after=last;}
+     return rows;
+   }
+   async run(path:string,ownerId:string,initiate:boolean,depositPolicy?:'keep'|'refund'):Promise<any> {
+@@ -77,11 +78,12 @@ export class CancellationService {
+         const keepDeposit=!platform&&record.kind==='booking_deposit'&&b.cancellation.depositPolicy==='keep';
+         const pair=account+':'+id;if(seen.has(pair))continue;seen.add(pair);
+         const opts=stripeBookingOptions(account);const setup=id.startsWith('seti_');
+-        let intent:any=setup?await this.stripe.setupIntents.retrieve(id,{},opts):await this.stripe.paymentIntents.retrieve(id,{},opts);
++        const requestOptions: [options?: typeof opts] = Object.keys(opts).length ? [opts] : [];
++        let intent:any=setup?await this.stripe.setupIntents.retrieve(id,{},...requestOptions):await this.stripe.paymentIntents.retrieve(id,{},...requestOptions);
+         if((intent.metadata?.paymentScope==='platform_booking')!==platform||intent.metadata?.kind!==record.kind||setup!==(record.kind==='security_deposit')||intent.livemode!==(expectedMode==='live')||intent.metadata?.platform!=='godirect'||intent.metadata?.bookingPath!==path||intent.metadata?.bookingId!==b.id||intent.metadata?.ownerId!==ownerId)throw fail('cancellation_payment_scope_mismatch');
+         if(!['succeeded','canceled'].includes(intent.status)&&initiate&&!past){
+           // Processing intents may reject cancellation: leave the booking active.
+-          intent=setup?await this.stripe.setupIntents.cancel(id,{},opts):await this.stripe.paymentIntents.cancel(id,{},opts);
++          intent=setup?await this.stripe.setupIntents.cancel(id,{},...requestOptions):await this.stripe.paymentIntents.cancel(id,{},...requestOptions);
+         }
+         if(past&&setup)continue;
+         if(setup){
+diff --git a/server/src/app/services/payments.service.ts b/server/src/app/services/payments.service.ts
+index c777e10..75d4916 100644
+--- a/server/src/app/services/payments.service.ts
++++ b/server/src/app/services/payments.service.ts
+@@ -78,12 +78,13 @@ export class PaymentsService {
+     try{
+     const metadata={bookingId:String(b.id),bookingPath,kind:p.kind,assetId:String(b.assetId),ownerId:canonicalOwnerId,platform:'godirect',...(platform?{paymentScope:'platform_booking'}:{})};
+     const warranty=p.kind==='security_deposit';const options=stripeBookingOptions(accountId);
++    const requestOptions: [options?: typeof options] = Object.keys(options).length ? [options] : [];
+     const pending=existing.filter(r=>r.kind===p.kind&&r.status!=='canceled'&&r.status!=='succeeded');
+     if(pending.length>1)return res.status(409).json({error:'multiple_pending_payments_review_required'});
+     let pi:any=null;
+     if(pending.length){
+       const previous=pending[0];const previousId=String(previous.stripePaymentIntentId||previous.id||'');
+-      pi=warranty?await this.stripeSvc.stripe.setupIntents.retrieve(previousId,{},options):await this.stripeSvc.stripe.paymentIntents.retrieve(previousId,{},options);
++      pi=warranty?await this.stripeSvc.stripe.setupIntents.retrieve(previousId,{},...requestOptions):await this.stripeSvc.stripe.paymentIntents.retrieve(previousId,{},...requestOptions);
+       if(['succeeded','processing','requires_capture'].includes(pi.status))return res.status(409).json({error:'payment_confirmation_pending'});
+       if(pi.status==='canceled')return res.status(409).json({error:'payment_cancellation_pending'});
+       if(Object.entries(metadata).some(([key,value])=>pi.metadata?.[key]!==value)||(!warranty&&(pi.amount!==Math.round(Number(amount)*100)||pi.currency!==String(b.currency||'eur').toLowerCase())))return res.status(409).json({error:'payment_scope_mismatch'});
+@@ -101,7 +102,7 @@ export class PaymentsService {
+     if(pi.status==='canceled')return res.status(409).json({error:'payment_cancellation_pending'});
+     if(!warranty){
+       if(pi.customer&&(typeof pi.customer==='string'?pi.customer:pi.customer.id)!==customer.id)return res.status(409).json({error:'stripe_customer_scope_mismatch'});
+-      pi=await this.stripeSvc.stripe.paymentIntents.update(pi.id,{customer:customer.id,receipt_email:customer.email},options);
++      pi=await this.stripeSvc.stripe.paymentIntents.update(pi.id,{customer:customer.id,receipt_email:customer.email},...requestOptions);
+     }else if((typeof pi.customer==='string'?pi.customer:pi.customer?.id)!==customer.id)return res.status(409).json({error:'stripe_customer_scope_mismatch'});
+     const paymentId=pi.id;
+     const payment={id:paymentId,stripeMode,bookingId:b.id,bookingPath,ownerId:canonicalOwnerId,assetId:b.assetId,customerUid:uid,stripeCustomerId:customer.id,customerEmail:customer.email,kind:p.kind,amount:Number(amount),currency:String(b.currency||'eur').toLowerCase(),stripePaymentIntentId:pi.id,stripeConnectedAccountId:accountId,goDirectCommissionAmount:0,goDirectCommissionPercent:0,...(platform&&p.kind==='booking_deposit'?{goDirectBookingFeeAmount:Number(amount)}:{}),status:pi.status,createdAt:new Date().toISOString()};

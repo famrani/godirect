@@ -1,3 +1,4 @@
+import Swal from 'sweetalert2';
 import {portalFor} from '../services/portal-policy';
 import {AssetAccessService} from '../services/asset-access.service';
 import {Interlocutor,interlocutor,interlocutorText,recipientLabel} from './message-interlocutor';
@@ -18,7 +19,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  deleting='';
  openingMessaging=true;
  openingThreads=0;
- contactMode=false;contactLoading=false;contactInfo:any=null;recipientId='';private contactKey='';private contactRequest=0;private lastContextRoute='';
+ contactMode=false;bookingContact=false;contactLoading=false;contactInfo:any=null;recipientId='';private contactKey='';private contactRequest=0;private lastContextRoute='';
  threads:any[]=[];contexts:any[]=[];messages:any[]=[];selected:any=null;contextIndex='';search='';draft='';error='';loading=false;sending=false;hasMore=false;live='connecting';uid='';
  private readTimer:any;private readCursors=new Map<string,string>();private reading='';private subscriptions=new Subscription();private destroyed=false;private debounce:any;private selection=0;private loadSequence=0;private pendingNonce='';private pendingText='';
  constructor(private http:HttpClient,private auth:ReservationAuthService,public language:LanguageService,private route:ActivatedRoute,private notifications:MessageNotificationsService,private router:Router,private access:AssetAccessService){}
@@ -124,9 +125,14 @@ export class MessagingComponent implements OnInit,OnDestroy{
    }
   }else if(q.get('open')==='moderation')this.error=this.t(16);
  }
- private async contactRoute(q:ParamMap){const type=q.get('contactType'),assetId=q.get('contactAsset'),key=type&&assetId?type+'|'+assetId+'|'+(q.get('prebooking')||''):'';if(key===this.contactKey)return;this.contactKey=key;this.contactMode=!!key;this.contactInfo=null;const request=++this.contactRequest;if(!key){this.contactLoading=false;return;}this.contactLoading=true;this.error='';this.selected=null;this.replyTarget=null;this.messages=[];this.selection++;
- try{const info=await firstValueFrom(this.http.get<any>('/api/messaging/contact',{...await this.options(),params:{type:type!,assetId:assetId!}}));if(this.destroyed||request!==this.contactRequest)return;await this.options();this.contactInfo={...info,type,assetId};this.recipientId=info.defaultRecipientId;this.prebookingForm={startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',guests:1};const p=inquiryFromQuery(q);if(p){const a=localDateTime(p.startAt),b=localDateTime(p.endAt);this.prebookingForm={...this.prebookingForm,...p,startDate:a.slice(0,10),startTime:a.slice(11,16),endDate:b.slice(0,10),endTime:b.slice(11,16)};await this.changeContact();}}catch(e:any){if(request===this.contactRequest)this.error=this.t(e.status===503?27:16);}finally{if(request===this.contactRequest)this.contactLoading=false;}}
- async changeContact(){if(!this.contactInfo||this.sending||this.deleting)return;const request=++this.contactRequest;this.contactLoading=true;this.error='';try{const thread=await firstValueFrom(this.http.post<any>('/api/messaging/contact',{type:this.contactInfo.type,assetId:this.contactInfo.assetId,recipientId:this.recipientId,prebooking:inquiryFromForm(this.contactInfo.type,this.prebookingForm)},await this.options()));if(this.destroyed||request!==this.contactRequest)return;await this.options();await this.reload();if(request===this.contactRequest)await this.open(this.threads.find(t=>t.id===thread.id)||thread);}catch(e:any){if(request===this.contactRequest){this.error=e.message==='invalid_prebooking_dates'||e.error?.error?.startsWith('invalid_prebooking')?this.bt(6):this.t(e.status===503?27:16);this.selected=null;this.replyTarget=null;this.messages=[];}}finally{if(request===this.contactRequest)this.contactLoading=false;}}
+ private async contactRoute(q:ParamMap){const type=q.get('contactType'),assetId=q.get('contactAsset'),recipient=q.get('contactRecipient'),key=type&&assetId?JSON.stringify([type,assetId,q.get('prebooking'),recipient]):'';if(key===this.contactKey)return;this.contactKey=key;this.contactMode=!!key;this.bookingContact=!!key&&!!recipient;this.contactInfo=null;const request=++this.contactRequest;if(!key){this.contactLoading=false;return;}this.contactLoading=true;this.error='';this.selected=null;this.replyTarget=null;this.messages=[];this.selection++;
+ try{const info=await firstValueFrom(this.http.get<any>('/api/messaging/contact',{...await this.options(),params:{type:type!,assetId:assetId!}}));if(this.destroyed||request!==this.contactRequest)return;await this.options();this.contactInfo={...info,type,assetId};this.recipientId=info.defaultRecipientId;this.prebookingForm={startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',guests:1};const p=inquiryFromQuery(q);if(p){const a=localDateTime(p.startAt),b=localDateTime(p.endAt);this.prebookingForm={...this.prebookingForm,...p,startDate:a.slice(0,10),startTime:a.slice(11,16),endDate:b.slice(0,10),endTime:b.slice(11,16)};}
+ const selected = recipient && info.contacts.some((contact:any)=>contact.id===recipient);
+ if (selected) this.recipientId = recipient;
+ if (recipient && !selected) { this.error=this.t(16); return; }
+ if (p || selected) await this.changeContact();
+ }catch(e:any){if(request===this.contactRequest)this.error=this.t(e.status===503?27:16);}finally{if(request===this.contactRequest)this.contactLoading=false;}}
+ async changeContact(){if(!this.contactInfo||this.sending||this.deleting)return;const request=++this.contactRequest;this.contactLoading=true;this.error='';try{const thread=await firstValueFrom(this.http.post<any>('/api/messaging/contact',{type:this.contactInfo.type,assetId:this.contactInfo.assetId,recipientId:this.recipientId,...(this.bookingContact?{}:{prebooking:inquiryFromForm(this.contactInfo.type,this.prebookingForm)})},await this.options()));if(this.destroyed||request!==this.contactRequest)return;await this.options();await this.reload();if(request===this.contactRequest)await this.open(this.threads.find(t=>t.id===thread.id)||thread);}catch(e:any){if(request===this.contactRequest){this.error=e.message==='invalid_prebooking_dates'||e.error?.error?.startsWith('invalid_prebooking')?this.bt(6):this.t(e.status===503?27:16);this.selected=null;this.replyTarget=null;this.messages=[];}}finally{if(request===this.contactRequest)this.contactLoading=false;}}
  async reload(){this.loading=true;this.error='';try{const opts=await this.options();const q=this.route.snapshot.queryParamMap;
  const type=q.get('type'),assetId=q.get('assetId');
  const params=type&&assetId?{type,assetId}:undefined;
@@ -136,7 +142,32 @@ export class MessagingComponent implements OnInit,OnDestroy{
  ]);if(this.destroyed)return;await this.options();this.threads=threads;this.contexts=contexts;if(this.selected){const fresh=threads.find(t=>t.id===this.selected.id);if(fresh)this.selected=fresh;else{this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';}}}catch(e:any){if(e.error?.error==='phone_verification_required'&&this.startCustomerEntry())return;this.error=this.t(e.status===503?27:16);}finally{this.loading=false;}}
  async start(){const c=this.filteredContexts.find(c=>this.contextKey(c)===this.contextIndex);if(!c||this.starting||this.sending||this.deleting)return;this.starting=true;this.error='';try{const t=await firstValueFrom(this.http.post<any>('/api/messaging/threads',c,await this.options()));if(this.destroyed)return;await this.reload();await this.open(this.threads.find(x=>x.id===t.id)||t);}catch{this.error=this.t(16);}finally{this.starting=false;}}
  private async openRequested(id:string){if(this.deleting||this.sending)return;const existing=this.threads.find(t=>t.id===id);if(existing){await this.open(existing);return;}try{const thread=await firstValueFrom(this.http.post<any>(`/api/messaging/threads/${id}/open`,{},await this.options()));if(this.destroyed)return;await this.options();await this.reload();await this.open(this.threads.find(t=>t.id===id)||thread);}catch{this.error=this.t(16);}}
- async deleteConversation(){const thread=this.selected;if(!thread||this.deleting||this.sending||!window.confirm(this.dt(1)))return;this.deleting='conversation';this.error='';this.selection++;this.loadSequence++;clearTimeout(this.readTimer);
+ private confirmingConversationDeletion=false;
+ async deleteConversation(){
+  const thread=this.selected;
+  if(!thread||this.deleting||this.sending||this.confirmingConversationDeletion)return;
+  this.confirmingConversationDeletion=true;
+  const fr=this.language.currentLanguage==='fr';
+  const uid=this.uid;
+  let confirmed=false;
+  try{
+   const result=await Swal.fire({
+    titleText:this.dt(0)+' ?',
+    text:[thread.assetName,this.dt(1)].filter(Boolean).join(' — '),
+    icon:'warning',
+    showCancelButton:true,
+    confirmButtonText:this.dt(2),
+    cancelButtonText:fr?'Annuler':'Cancel',
+    confirmButtonColor:'#a5222e',
+    cancelButtonColor:'#51635e',
+    reverseButtons:true,
+    focusCancel:true,
+    allowOutsideClick:false
+   });
+   confirmed=result.isConfirmed;
+  }finally{this.confirmingConversationDeletion=false;}
+  if(!confirmed||this.destroyed||this.uid!==uid||this.selected?.id!==thread.id||this.deleting||this.sending)return;
+  this.deleting='conversation';this.error='';this.selection++;this.loadSequence++;clearTimeout(this.readTimer);
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.selected?.id===thread.id){this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';this.hasMore=false;}this.threads=this.threads.filter(t=>t.id!==thread.id);await this.reload();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
  async deleteMessage(message:any){const thread=this.selected;if(!thread||message.deletedAt||this.deleting||this.sending||!window.confirm(this.dt(message.senderId===this.uid?8:3)))return;this.deleting=message.id;this.error='';this.loadSequence++;
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}/messages/${message.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.replyTarget?.id===message.id)this.replyTarget=null;this.messages=this.messages.filter(m=>m.id!==message.id);await this.reload();if(this.selected?.id===thread.id)await this.history();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}

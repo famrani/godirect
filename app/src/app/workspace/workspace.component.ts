@@ -49,6 +49,16 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
  get bookingReturnUrl(){const q=this.route.snapshot.queryParamMap;const path=this.owner?'/owner/activity/reservations':'/account/bookings';if(q.get('review')!=='1')return path;return path+'?'+new URLSearchParams({bookingId:q.get('bookingId')||'',assetType:q.get('assetType')||'',assetId:q.get('assetId')||'',review:'1'});}
  bookingAssetName(b:any):string{return b.assetName||this.assets.find(a=>a.assetType===b.assetType&&a.id===b.assetId)?.name||this.fr('Rental listing','Bien loué');}
+ bookingCover(b:any):string {
+  return this.assetCover({coverImage:b.assetCover}) ||
+   this.assetCover(this.assets.find(a=>a.assetType===b.assetType && a.id===b.assetId));
+ }
+ bookingPrice(b:any):number|null {
+  const amount = b.rentalAmount ?? b.pricing?.rentalAmount ?? b.totalAmount;
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
+  const fee = !this.owner && b.platformBookingFee && Number.isFinite(b.bookingDeposit) ? b.bookingDeposit : 0;
+  return amount + fee;
+ }
  detail(b:any){return assetLink(b,this.owner?'admin/reservations':'my-bookings');}
  async refresh(){const request=++this.request;this.loading=true;this.needsLogin=false;this.error='';this.rows=[];this.clickAndBoat=null;this.reviewRow=null;const ratingsPage=this.kind==='ratings',deadline=Date.now()+15000;
   const wait=<T>(task:Promise<T>|import('rxjs').Observable<T>):Promise<T>=>firstValueFrom(ratingsPage?from(task).pipe(timeout({first:Math.max(1,deadline-Date.now())})):from(task));

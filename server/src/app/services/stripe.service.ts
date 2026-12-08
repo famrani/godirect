@@ -34,6 +34,21 @@ export class StripeService {
     try{event=this.stripe.webhooks.constructEvent(req.body,sig,secret);}catch{return res.status(400).send('Invalid webhook signature');}
     if(platformBooking&&(event.account||event.livemode!==(String(process.env.STRIPE_SECRET_KEY||'').startsWith('sk_live_'))))return res.status(400).json({error:'payment_scope_mismatch'});
     const accountId=platformBooking?PLATFORM_BOOKING_ACCOUNT:event.account;
+    if(platformBooking&&event.type==='checkout.session.expired'){
+      const session=event.data.object as Stripe.Checkout.Session;
+      const metadata=session.metadata;
+      if(metadata?.platform==='godirect'&&metadata.paymentScope==='platform_booking'&&
+          metadata.kind==='booking_deposit'&&metadata.hostedFeeAttempt&&this.validBookingPath(metadata.bookingPath)){
+        await updateExisting(this.firebase.db.ref(metadata.bookingPath),b=>{
+          if(b.id!==metadata.bookingId||b.hostedBookingFee?.attempt!==metadata.hostedFeeAttempt||
+              (b.hostedBookingFee.sessionId&&b.hostedBookingFee.sessionId!==session.id))return;
+          const checkoutOperations={...b.checkoutOperations};
+          delete checkoutOperations.hostedBookingFee;
+          return {...b,checkoutOperations,hostedBookingFee:{...b.hostedBookingFee,sessionId:session.id}};
+        });
+      }
+      return res.json({received:true});
+    }
     if(['refund.created','refund.updated','refund.failed','charge.refunded'].includes(event.type)&&accountId){
       const object:any=event.data.object;const id=typeof object.payment_intent==='string'?object.payment_intent:object.payment_intent?.id;
       if(id)await this.cancellations.reconcilePayment(id,accountId);
@@ -67,6 +82,11 @@ export class StripeService {
       const intent:any=event.data.object;
       if(!accountId||intent.metadata?.platform!=='godirect'||(intent.metadata?.paymentScope==='platform_booking')!==platformBooking)return res.json({received:true});
       let record=(await this.firebase.db.ref(`payments/${intent.id}`).once('value')).val();
+      if(!record&&platformBooking&&intent.metadata?.hostedFeeAttempt){
+        if(event.type!=='payment_intent.succeeded')return res.json({received:true});
+        record=await this.recordHostedFee(intent);
+        if(!record)return res.status(409).json({error:'booking_payment_mismatch'});
+      }
       // Return a retryable error if Stripe delivered before checkout persistence.
       if(!record&&!platformBooking){
         // R22.4 stored random payment keys and did not include bookingPath metadata.
@@ -91,7 +111,12 @@ export class StripeService {
           if(Number(expected)!==record.amount||String(b.currency).toLowerCase()!==record.currency)return;
           const field=record.kind==='booking_deposit'?'depositPaid':record.kind==='balance'?'balancePaid':'warrantyProvided';
           if(b.workflow?.[field+'Proof']?.intentId===intent.id)return b;
-          return advanceReservation({...b,workflow:{...(b.workflow||{}),[field]:true,
+          const checkoutOperations={...b.checkoutOperations};
+          if(platformBooking&&intent.metadata?.hostedFeeAttempt){
+            if(b.hostedBookingFee?.attempt!==intent.metadata.hostedFeeAttempt||b.workflow?.depositPaid)return;
+            delete checkoutOperations.hostedBookingFee;
+          }
+          return advanceReservation({...b,checkoutOperations,workflow:{...(b.workflow||{}),[field]:true,
             [field+'Proof']:{kind:record.kind,intentId:intent.id,eventId:event.id,accountId,verifiedAt:new Date().toISOString(),...(record.kind==='security_deposit'?{paymentMethodId:String(intent.payment_method),customerId:String(intent.customer||'')}:{})}},updatedAt:new Date().toISOString()});
         });
         if(!result.committed)return res.status(409).json({error:'booking_payment_mismatch'});
@@ -105,4 +130,31 @@ export class StripeService {
     }
     return res.json({received:true});
   };
+
+  private validBookingPath(path: unknown): path is string {
+    return typeof path==='string'&&/^bookings\/(boat|car|parking|property|pool)\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(path);
+  }
+
+  private async recordHostedFee(intent: Stripe.PaymentIntent) {
+    const m=intent.metadata;
+    if(m.kind!=='booking_deposit'||!this.validBookingPath(m.bookingPath))return null;
+    const b=(await this.firebase.db.ref(m.bookingPath).once('value')).val();
+    const flow=b?.hostedBookingFee;
+    const amount=Number(b?.bookingDeposit),currency=String(b?.currency).toLowerCase();
+    const stripeMode=intent.livemode?'live':'test';
+    if(b?.platformBookingFee!==true||b.id!==m.bookingId||b.assetId!==m.assetId||b.ownerId!==m.ownerId||
+        b.stripeMode!==stripeMode||flow?.attempt!==m.hostedFeeAttempt||
+        ![b.customerId,b.userId,b.customerUid].includes(flow.uid)||
+        !(amount>0)||intent.amount!==Math.round(amount*100)||intent.amount_received!==intent.amount||
+        intent.currency!==currency||intent.status!=='succeeded')return null;
+    const record={id:intent.id,stripeMode,bookingId:b.id,bookingPath:m.bookingPath,ownerId:b.ownerId,
+      assetId:b.assetId,customerUid:flow.uid,customerEmail:String(b.customerEmail||''),kind:'booking_deposit',
+      amount,currency,stripePaymentIntentId:intent.id,stripeConnectedAccountId:PLATFORM_BOOKING_ACCOUNT,
+      goDirectBookingFeeAmount:amount,goDirectCommissionAmount:0,goDirectCommissionPercent:0,status:'succeeded',
+      createdAt:new Date(intent.created*1000).toISOString()};
+    const result=await this.firebase.db.ref(`payments/${intent.id}`).transaction(old=>old||record,undefined,false);
+    await this.firebase.db.ref(`paymentsByBooking/${b.id}/${intent.id}`).set(true);
+    return result.snapshot.val();
+  }
+
 }

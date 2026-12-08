@@ -20,6 +20,7 @@
       <h4>{{importResult.draft.name}}</h4><p class="import-description">{{importResult.draft.description}}</p><p>{{importResult.draft.location.city}} {{importResult.draft.location.country}}</p>
       <p *ngIf="importResult.draft.referencePrice">{{ix('referencePrice')}} : {{importResult.draft.referencePrice.amount}} {{importResult.draft.referencePrice.currency}}</p><p>{{ix('priceNoticeExpanded')}}</p>
       <fieldset [disabled]="importBusy"><legend>{{ix('photos')}}</legend><p>{{ix('photosHint')}}</p><p *ngIf="!importPreviews.length">{{ix('noPhotos')}}</p>
+      <button *ngIf="importPreviews.length" type="button" class="quiet" (click)="selectAllImportPhotos()" [disabled]="!readyImportPhotos || importPreviewsLoading">{{prefixText('Sélectionner toutes les photos','Select all photos')}}</button>
       <div class="import-photo-grid"><label class="import-photo-card" *ngFor="let photo of importPreviews; let i=index" [class.selected]="importPhotoChoices[i]">
         <img *ngIf="photo.url" [src]="photo.url" [alt]="ix('photo')+' '+(i+1)" (error)="importPreviewFailed(i)" decoding="async">
         <span class="import-photo-placeholder" *ngIf="!photo.url" role="status">{{ix(photo.state==='error'?'photoUnavailable':'photoLoading')}}</span>
@@ -42,7 +43,7 @@
             <label>{{wx('title')}} *<input name="name" [(ngModel)]="form.name" required maxlength="120" [placeholder]="wx(form.assetType==='car'?'carTitle':'titleExample')"><small>{{wx('titleHint')}}</small></label>
           </div>
           <p *ngIf="editing?.prefix">{{prefixText('Adresse actuelle','Current address')}} : <a [href]="'/b/'+editing.prefix" target="_blank" rel="noopener">{{editing.prefix}}.godirect.fr</a></p>
-          <p *ngIf="sitePrefix || editing?.prefix">Site du propriétaire : {{sitePrefix || editing?.prefix}}.godirect.fr</p>
+          <p *ngIf="sitePrefix || editing?.prefix">Site du propriétaire : {{sitePrefix || editing?.prefix}}.godirect.fr · Un abonnement par bien.</p>
           <section *ngIf="!sitePrefix && !editing?.prefix" class="prefix-picker" aria-labelledby="prefix-label">
             <h3 id="prefix-label">{{prefixText('Préfixe du site de tous vos biens','Your listing address')}}</h3>
             <label>{{prefixText('Saisissez au moins six lettres','Enter at least six letters')}}<input name="prefixQuery" (blur)="prefixTouched=true" [class.prefix-invalid]="prefixInvalid" [attr.aria-invalid]="prefixInvalid" [ngModel]="prefixInput" (ngModelChange)="prefixChanged($event)" maxlength="63" autocomplete="off" placeholder="monbien" aria-describedby="prefix-hint prefix-error"></label>
@@ -96,9 +97,11 @@
             <label>{{wx('rentalPrice')}} *<input name="basePrice" type="number" min="0.01" max="1000000" step="0.01" [(ngModel)]="form.pricing.basePrice" required></label>
             <label>{{'ui.labels.t0b6c4a3b107b' | siteText:'Unité de location'}}<select name="unit" [(ngModel)]="form.pricing.pricingUnit"><option value="hour">{{'ui.labels.t5073129fadb8' | siteText:'Heure'}}</option><option value="day">{{'ui.labels.t240ce85d68f5' | siteText:'Jour'}}</option><option value="night">{{'ui.labels.t3359902f0d42' | siteText:'Nuit'}}</option></select></label>
           </div>
+          <h3>{{wx('deposit')}}</h3><p class="muted">{{wx('depositHint')}}</p>
+          <div class="fields"><label>{{lx('depositType')}}<select name="depositType" [(ngModel)]="form.depositType"><option value="percentage">{{lx('percent')}}</option><option value="fixed">{{lx('fixed')}}</option></select></label><label>{{form.depositType==='percentage'?wx('depositPercent'):wx('depositFixed')}}<input name="deposit" type="number" min="0" [max]="form.depositType==='percentage'?100:1000000" step="0.01" [(ngModel)]="form.depositPercent"></label></div>
           <label><input type="checkbox" name="acceptCash" [(ngModel)]="form.properties.acceptCash"> {{'Autoriser les paiements en espèces à la remise du bien' | siteText}}</label>
           <label>{{'ui.labels.t83e815fcfbdc' | siteText:'Montant maximal de caution (EUR)'}}<input name="security" type="number" min="0" max="1000000" step="0.01" [(ngModel)]="form.securityDeposit"><small>{{wx('warrantyHint')}}</small></label>
-          <aside class="subscription-note"><strong>{{prefixText("Frais de réservation GoDirect de 5 %","5% GoDirect booking fee")}}</strong><p>{{prefixText("Le client règle ces frais à GoDirect en plus du prix de la location. Vous fixez votre prix et le client vous règle directement.","The customer pays this fee to GoDirect on top of the rental price. You set your price and the customer pays you directly.")}}</p></aside>
+          <aside class="subscription-note"><strong>{{wx('subscription')}}</strong><p>{{prices[form.assetType]/100 | number:'1.2-2'}} {{language.currentLanguage==='fr'?'€ TTC/an':'€ incl. tax/year'}} · {{wx('commission')}}</p><p>{{wx('publicationHint')}}</p></aside>
           <ng-container *ngIf="editing"><ng-container *ngTemplateOutlet="impactWarning"></ng-container></ng-container>
         </div>
       </fieldset>
@@ -143,7 +146,7 @@
       </header>
     </div>
     <nav class="listing-checks" aria-label="État du bien">
-    
+    <button type="button" (click)="openSubscription(a)" [class.ready]="a.billing?.active" [attr.aria-expanded]="subscriptionAsset?.id===a.id">{{a.billing?.active?'✓':'○'}} Abonnement</button>
     <a [routerLink]="['/owner/listings',a.assetType,a.id,'documents']" [class.ready]="['exempted','validated'].includes(a.documents?.status)">{{['exempted','validated'].includes(a.documents?.status)?'✓':'○'}} Justificatifs</a>
     <span *ngIf="a.moderation?.status==='approved';else needsReview" class="ready">✓ Modération</span>
     <ng-template #needsReview><a *ngIf="!a.deletedAt;else archived" routerLink="/messages" [queryParams]="{kind:'subscription',audience:'management',type:a.assetType,assetId:a.id,open:'moderation'}" [title]="moderationLabel(a)">○ {{moderationLabel(a)}} ↗</a><ng-template #archived><span>○ Modération</span></ng-template></ng-template>
@@ -153,26 +156,41 @@
       <a *ngIf="a.ratings?.goDirect as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · GoDirect · {{score.count}} {{language.currentLanguage==='fr'?'avis':'reviews'}}</a>
       <a *ngIf="a.ratings?.clickAndBoat as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · Click&amp;Boat · {{score.count}} {{language.currentLanguage==='fr'?'résumés':'summaries'}}</a>
     </div>
-    <p class="actions" *ngIf="showSiteLink(a.prefix)"><a [href]="'/b/'+a.prefix" target="_blank" rel="noopener" (click)="adminScope ? null : openManagedLink($event,a)">{{a.prefix}}.godirect.fr</a></p>
+    <p *ngIf="showSiteLink(a.prefix)"><a [href]="'/b/'+a.prefix" target="_blank" rel="noopener" (click)="adminScope ? null : openManagedLink($event,a)">{{a.prefix}}.godirect.fr</a></p>
     <p *ngIf="a.billing?.paidUntil">{{'ui.labels.t0d63aefb4029' | siteText:'Échéance :'}} {{a.billing.paidUntil*1000 | date:'dd/MM/yyyy'}}</p>
     <p class="reservation-warning listing-reservations" *ngIf="a.reservationSummary?.active>0">{{lx('pending')}} {{a.reservationSummary.pending}} · {{lx('confirmed')}} {{a.reservationSummary.confirmed}}</p>
-    <div class="actions"><app-message-link *ngIf="!a.deletedAt" [assetMenu]="true" [type]="a.assetType" [assetId]="a.id"></app-message-link><app-asset-calendar-link *ngIf="!a.deletedAt" [type]="a.assetType" [assetId]="a.id"></app-asset-calendar-link><details #actionsMenu class="more-actions"><summary>{{prefixText('Actions du bien','Listing actions')}}</summary><div (click)="actionsMenu.open=false">
+    <div class="actions"><app-message-link *ngIf="!a.deletedAt" kind="subscription" audience="management" [type]="a.assetType" [assetId]="a.id"></app-message-link><app-asset-calendar-link *ngIf="!a.deletedAt" [type]="a.assetType" [assetId]="a.id"></app-asset-calendar-link><details #actionsMenu class="more-actions"><summary>{{prefixText('Actions du bien','Listing actions')}}</summary><div (click)="actionsMenu.open=false">
       <button *ngIf="!onDedicatedSite" type="button" (click)="openManaged(a)">{{prefixText('Ouvrir mon site','Open my site')}}</button><a [routerLink]="['/owner/listings',a.assetType,a.id,'documents']">{{ 'ui.documents.title' | siteText }}</a>
       <button *ngIf="!a.deletedAt" type="button" (click)="prepare(a,'edit')" [disabled]="busy">{{wx('manage')}}</button>
       <a *ngIf="!a.deletedAt" class="secondary" [routerLink]="path(a,'home')">{{'ui.labels.ta79cb6e52048' | siteText:'Voir l’annonce'}}</a>
-      <button *ngIf="a.billing?.canOpenPortal || a.billing?.status==='active'" type="button" class="quiet" (click)="openSubscription(a)" [disabled]="busy" [attr.aria-expanded]="subscriptionAsset?.id===a.id">{{prefixText('Historique de facturation','Billing history')}}</button>
+      <button type="button" class="quiet" (click)="openSubscription(a)" [disabled]="busy" [attr.aria-expanded]="subscriptionAsset?.id===a.id">{{wx('subscription')}}</button>
       
         <a routerLink="/owner/activity/reservations" [queryParams]="{type:a.assetType,id:a.id}">{{'ui.labels.t3571ba76f535' | siteText:'Réservations'}}</a>
         <button type="button" *ngIf="!a.deletedAt" (click)="action(a,a.moderation?.status==='rejected'?'resubmit':'publication')" [disabled]="busy">{{a.moderation?.status==='rejected'?wx('requestPublication'):(a.published?('ui.labels.tadb05f2ba3e9' | siteText:'Masquer'):('ui.labels.tac3d5933ad45' | siteText:'Demander la publication'))}}</button>
         <button type="button" class="danger-text" *ngIf="!a.deletedAt" (click)="prepare(a,'delete')" [disabled]="busy">{{lx('remove')}}</button>
       </div></details>
     </div>
+    <details *ngIf="!adminScope && !a.deletedAt" (toggle)="$any($event.target).open && reviewImportAsset?.id!==a.id && openReviewImport(a)">
+      <summary>{{prefixText('Importer les avis d’une autre plateforme','Import reviews from another platform')}}</summary>
+      <form *ngIf="reviewImportAsset?.id===a.id" (ngSubmit)="importExternalReviews(a)">
+        <fieldset [disabled]="reviewImportBusy">
+          <label>{{prefixText('URL publique de votre annonce (Click&Boat, Airbnb, Booking.com…)','Public URL of your listing (Click&Boat, Airbnb, Booking.com…)')}}
+            <input name="reviewUrl" type="url" [(ngModel)]="reviewImportUrl" required maxlength="2048" placeholder="https://…">
+          </label>
+          <label><input name="reviewRights" type="checkbox" [(ngModel)]="reviewImportRights" required>
+            {{prefixText('Cette annonce correspond à mon bien et je suis autorisé à afficher sa note.','This listing is for my property and I am authorized to display its rating.')}}
+          </label>
+          <button type="submit" [disabled]="!reviewImportRights || !reviewImportUrl.trim()">{{prefixText('Récupérer la note et le lien vers les avis','Retrieve the rating and review link')}}</button>
+        </fieldset>
+        <p *ngIf="reviewImportStatus" role="status">{{reviewImportStatus}}</p>
+      </form>
+    </details>
     <div class="subscription-panel" *ngIf="subscriptionAsset?.id===a.id">
-      <h3>{{prefixText('Historique de facturation','Billing history')}}</h3><p *ngIf="!a.billing?.waived">{{a.annualPrice/100 | number:'1.2-2'}} {{a.annualTaxBehavior==='exclusive'?(language.currentLanguage==='fr'?'€ HT/an':'€ excl. tax/year'):(language.currentLanguage==='fr'?'€ TTC/an':'€ incl. tax/year')}}</p>
-      
-      <p *ngIf="a.billing?.startedAt">{{prefixText('Facturation ouverte le','Billing started on')}} {{a.billing.startedAt*1000 | date:'dd/MM/yyyy'}}</p>
+      <h3>{{wx('subscription')}}</h3><p *ngIf="a.billing?.waived">{{prefixText('Abonnement dispensé','Subscription waived')}}</p><p *ngIf="!a.billing?.waived">{{(a.annualPrice ?? prices[a.assetType])/100 | number:'1.2-2'}} {{a.annualTaxBehavior==='exclusive'?(language.currentLanguage==='fr'?'€ HT/an':'€ excl. tax/year'):(language.currentLanguage==='fr'?'€ TTC/an':'€ incl. tax/year')}} · {{wx('commission')}}</p>
+      <p *ngIf="a.billing?.status==='checkout_expired'" role="status">{{wx('checkoutExpiredHint')}}</p>
+      <p *ngIf="a.billing?.startedAt">{{wx('subscribedOn')}} {{a.billing.startedAt*1000 | date:'dd/MM/yyyy'}}</p>
       <p *ngIf="a.billing?.paidUntil">{{'ui.labels.t0d63aefb4029' | siteText:'Échéance :'}} {{a.billing.paidUntil*1000 | date:'dd/MM/yyyy'}} · {{a.billing.cancelAtPeriodEnd?('ui.labels.tebe23409c76a' | siteText:'Renouvellement arrêté'):('ui.labels.tebd3fe7f150b' | siteText:'Renouvellement automatique')}}</p>
-      <div class="actions"><button *ngIf="a.billing?.canReconcile && a.billing.status!=='active'" class="quiet" (click)="action(a,'reconcile')" [disabled]="busy">{{'ui.labels.t5345fd6297bf' | siteText:'Vérifier le paiement'}}</button><button *ngIf="a.billing?.canOpenPortal" (click)="action(a,'portal')" [disabled]="busy">{{'ui.labels.t4d8a96c1796f' | siteText:'Factures et paiement'}}</button><button *ngIf="a.billing?.status==='active' && !a.billing.cancelAtPeriodEnd" class="quiet" (click)="action(a,'renewal')" [disabled]="busy">{{'ui.labels.tfb388938ad82' | siteText:'Arrêter le renouvellement'}}</button></div>
+      <div class="actions"><button *ngIf="!a.deletedAt && (!a.billing || ['required','not_subscribed','checkout_pending','checkout_expired','canceled','incomplete_expired'].includes(a.billing.status))" (click)="action(a,'checkout')" [disabled]="busy">{{a.billing?.status==='checkout_expired'?wx('resumeCheckout'):a.billing?.status==='checkout_pending'?wx('continueCheckout'):('ui.labels.ta12aebe73a3a' | siteText:'Souscrire pour cette annonce')}}</button><button *ngIf="a.billing?.canReconcile && a.billing.status!=='active'" class="quiet" (click)="action(a,'reconcile')" [disabled]="busy">{{'ui.labels.t5345fd6297bf' | siteText:'Vérifier le paiement'}}</button><button *ngIf="a.billing?.canOpenPortal" (click)="action(a,'portal')" [disabled]="busy">{{'ui.labels.t4d8a96c1796f' | siteText:'Factures et paiement'}}</button><button *ngIf="a.billing?.status==='active'" class="quiet" (click)="action(a,'renewal')" [disabled]="busy">{{a.billing.cancelAtPeriodEnd?('ui.labels.tc3b2220545fa' | siteText:'Réactiver le renouvellement'):('ui.labels.tfb388938ad82' | siteText:'Arrêter le renouvellement')}}</button></div>
     </div>
   </article>
 </ng-container>

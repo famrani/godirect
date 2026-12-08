@@ -1,3 +1,4 @@
+import {assetPhotoPaths} from '../services/asset-photos';
 import {AdminSuccessComponent} from '../shared/admin-success.component';
 import {MessageLinkComponent} from '../messaging/message-link.component';
 import {AssetListFiltersComponent} from '../shared/asset-list-filters.component';
@@ -25,6 +26,10 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
  assetForRow(r:any){return this.tab==='subscriptions'?(this.data?.assets||[]).find((a:any)=>a.assetType===r.assetType&&a.id===r.assetId):r;}
  review(a:any){this.selected=a;this.reason='';this.error='';}
  image(value:string){return this.media.objectUrl(value);}
+ assetThumbnail(asset:any):string {
+  const [photo]=assetPhotoPaths(asset,asset.assetType,asset.id);
+  return photo ? this.image(photo) : '';
+ }
  get photos():string[]{const m=this.selected?.media||{};return [...new Set<string>([m.hero,m.cover,...(Array.isArray(m.gallery)?m.gallery:[])].filter(v=>typeof v==='string'&&!!v))];}
  async decide(decision:'approved'|'rejected'){
   if(this.working||!this.selected||(decision==='rejected'&&!this.reason.trim()))return;this.working=true;this.error='';
@@ -35,6 +40,7 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
  get pages(){return Math.max(1,Math.ceil(this.rows.length/this.pageSize));}
  get assetCount(){return (this.data?.assets||[]).filter((a:any)=>!a.archived).length;}
  get online(){return (this.data?.assets||[]).filter((a:any)=>a.public).length;}
+ get activeSubscriptions(){return (this.data?.subscriptions||[]).filter((b:any)=>b.entitled).length;}
  ownerEmail(uid:string):string{return this.data?.owners?.find((o:any)=>o.uid===uid)?.email||'';}
  ownerName(uid:string){return this.data?.owners?.find((o:any)=>o.uid===uid)?.name||uid||'—';}
 }

@@ -170,6 +170,7 @@ export class WebServerComponent {
     this.app.get('/api/owner/site-settings',this.asyncRoute(this.billing.siteSettings));
     this.app.put('/api/owner/site-settings',this.asyncRoute(this.billing.siteSettings));
     this.app.get('/api/owner/prefixes',this.asyncRoute(this.billing.prefixes));
+    this.app.post('/api/owner/listings/:type/:id/external-reviews',this.asyncRoute(this.owners.importReviews));
     this.app.post('/api/owner/listing-import/preview',this.asyncRoute(this.owners.importListing));
     this.app.post('/api/owner/listing-import/photo',this.asyncRoute(this.owners.importPhoto));
     this.app.post('/api/owner/listings',this.asyncRoute(this.billing.create));

@@ -50,7 +50,18 @@
     </div>
   </article>
 </div>
-<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!visible.length">{{t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record" *ngFor="let b of (kind==='ratings'?[]:visible)"><h2>{{bookingAssetName(b)}}</h2><p *ngIf="owner && kind==='reservations'"><strong>{{fr('Customer','Locataire')}} :</strong> {{b.customerName?.trim() || fr('Name not provided','Nom non renseigné')}}</p><ng-container *ngIf="kind!=='ratings'"><p>{{reservationDate(b.startAt || b.outingDate)}}<ng-container *ngIf="b.endAt"> → {{reservationDate(b.endAt)}}</ng-container></p><p>{{b.status}}</p><button *ngIf="canReview(b)" (click)="openReview(b)">{{owner?fr('Review this customer','Évaluer ce client'):fr('Leave a review','Laisser un avis')}}</button><div *ngIf="reviewRow===b"><label>{{fr('Rating out of 5','Note sur 5')}}<select [(ngModel)]="stars"><option [ngValue]="null" disabled>{{fr('Select a rating','Choisir une note')}}</option><option *ngFor="let score of reviewScores" [ngValue]="score">{{score}} / 5</option></select></label><label>{{fr('Comment (optional)','Commentaire (facultatif)')}}<textarea maxlength="2000" [(ngModel)]="comment"></textarea></label><button [disabled]="reviewBusy||stars===null" (click)="submitReview(b)">{{fr('Save my review','Enregistrer mon avis')}}</button></div><p *ngIf="kind==='payments'">{{b.totalAmount||b.rentalAmount||0}} {{b.currency||'EUR'}} · {{b.paymentStatus||b.status}}</p><app-message-link [threadId]="b.messageThreadId||''" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id||b.bookingId"></app-message-link><app-message-link *ngIf="owner" audience="management" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id||b.bookingId"></app-message-link><button type="button" [routerLink]="detail(b)" [queryParams]="{bookingId:b.id||b.bookingId}">{{t('open')}}</button></ng-container></article></ng-container>
+<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!visible.length">{{t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record" *ngFor="let b of (kind==='ratings'?[]:visible)"><div class="booking-summary">
+  <img *ngIf="bookingCover(b) as cover" [src]="cover" alt="" loading="lazy"
+    decoding="async" (error)="$any($event.target).hidden=true">
+  <div>
+    <h2>{{bookingAssetName(b)}}</h2>
+    <p *ngIf="kind!=='payments' && bookingPrice(b) !== null" class="booking-price">
+      <strong>{{bookingPrice(b) | currency:(b.currency || 'EUR').toUpperCase()}}</strong>
+      <span>{{!owner && b.platformBookingFee ? fr('including booking fee','frais de réservation inclus') : fr('rental price','prix de la location')}}</span>
+    </p>
+  </div>
+</div><p *ngIf="owner && kind==='reservations'"><strong>{{fr('Customer','Locataire')}} :</strong> {{b.customerName?.trim() || fr('Name not provided','Nom non renseigné')}}</p><ng-container *ngIf="kind!=='ratings'"><p>{{reservationDate(b.startAt || b.outingDate)}}<ng-container *ngIf="b.endAt"> → {{reservationDate(b.endAt)}}</ng-container></p><p>{{b.status}}</p><button *ngIf="canReview(b)" (click)="openReview(b)">{{owner?fr('Review this customer','Évaluer ce client'):fr('Leave a review','Laisser un avis')}}</button><div *ngIf="reviewRow===b"><label>{{fr('Rating out of 5','Note sur 5')}}<select [(ngModel)]="stars"><option [ngValue]="null" disabled>{{fr('Select a rating','Choisir une note')}}</option><option *ngFor="let score of reviewScores" [ngValue]="score">{{score}} / 5</option></select></label><label>{{fr('Comment (optional)','Commentaire (facultatif)')}}<textarea maxlength="2000" [(ngModel)]="comment"></textarea></label><button [disabled]="reviewBusy||stars===null" (click)="submitReview(b)">{{fr('Save my review','Enregistrer mon avis')}}</button></div><p *ngIf="kind==='payments'">{{b.totalAmount||b.rentalAmount||0}} {{b.currency||'EUR'}} · {{b.paymentStatus||b.status}}</p><app-message-link [bookingMenu]="true" [bookingManager]="owner" [conciergeMenu]="concierge"
+  [threadId]="b.messageThreadId||''" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id||b.bookingId"></app-message-link><button type="button" [routerLink]="detail(b)" [queryParams]="{bookingId:b.id||b.bookingId}">{{t('open')}}</button></ng-container></article></ng-container>
 <section class="review-group received" *ngIf="owner && kind==='ratings' && !loading && !error && clickAndBoat as external" aria-labelledby="owner-clickandboat-title">
  <h2 id="owner-clickandboat-title">{{fr('Click&Boat reviews','Avis Click&Boat')}}</h2>
  <p><strong>★ {{external.overallRating | number:'1.1-1'}} / 5</strong> · {{external.reviews.length}} {{fr('guest review summaries (in French)','résumés d’avis de voyageurs')}}</p>
@@ -67,7 +78,7 @@
   <p class="review-hint" *ngIf="!group.rows.length">{{fr('No reviews yet.','Aucun avis pour le moment.')}}</p>
   <article class="review-card" *ngFor="let b of group.rows">
    <div class="review-meta"><strong>{{reviewLabel(b)}}</strong><span *ngIf="reviewDate(b.date) as date">{{date}}</span></div>
-   <h3>{{b.assetName || fr('Rental listing','Bien loué')}}<ng-container *ngIf="owner && b.customerName"> · {{b.customerName}}</ng-container></h3>
+   <h3>{{bookingAssetName(b)}}<ng-container *ngIf="owner && b.customerName"> · {{b.customerName}}</ng-container></h3>
    <div *ngIf="b.rating>=1 && b.rating<=5" class="review-score"><span aria-hidden="true"><span *ngFor="let i of reviewIcons">{{i<=b.rating?'★':'☆'}}</span></span> <strong>{{b.rating}} / 5</strong></div>
    <p class="review-comment" *ngIf="b.comments">{{b.comments}}</p>
   </article>

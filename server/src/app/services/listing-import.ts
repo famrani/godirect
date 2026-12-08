@@ -67,15 +67,38 @@ export function extractListing(html:string,provider:string,assetType:string){
  for(const image of images){try{const value=photoUrl(typeof image==='string'?image:image?.contentUrl||image?.url).href;if(!photos.includes(value))photos.push(value);}catch{}}
  const offer=Array.isArray(listing.offers)?listing.offers[0]:listing.offers;const price=number(offer?.price,1000000000);
  const amenities=[].concat(accommodation.amenityFeature||[]).filter((x:any)=>x?.value!==false).map((x:any)=>plain(x?.name,100)).filter(Boolean).slice(0,40);
- return{assetType,name,description,location:{city:plain(address.addressLocality,120),country:plain(typeof address.addressCountry==='string'?address.addressCountry:address.addressCountry?.name,80)},properties,photos:photos.slice(0,20),amenities,referencePrice:price?{amount:price,currency:plain(offer?.priceCurrency,5)}:null,provider};
+ const aggregate=listing.aggregateRating;
+ const score=Number(aggregate?.ratingValue), maximum=Number(aggregate?.bestRating??5);
+ const count=Number(aggregate?.reviewCount??aggregate?.ratingCount);
+ const reviewScore=score>0&&maximum>0&&Number.isFinite(maximum)&&score<=maximum&&Number.isSafeInteger(count)&&count>0?{score,maximum,count}:null;
+ return{reviewScore,assetType,name,description,location:{city:plain(address.addressLocality,120),country:plain(typeof address.addressCountry==='string'?address.addressCountry:address.addressCountry?.name,80)},properties,photos:photos.slice(0,20),amenities,referencePrice:price?{amount:price,currency:plain(offer?.priceCurrency,5)}:null,provider};
 }
 export class ListingImportService{
  private users=new Map<string,{at:number,count:number,active:boolean}>();
  constructor(private firebase:FirebaseService){}
- private async authorized(req:Request){const uid=await requireUser(req,this.firebase);const now=Date.now();if(this.users.size>1000)for(const[k,v]of this.users)if(now-v.at>60000&&!v.active)this.users.delete(k);let entry=this.users.get(uid);if(!entry||now-entry.at>60000&&!entry.active){entry={at:now,count:0,active:false};this.users.set(uid,entry);}if(entry.active||++entry.count>25)throw fail(429,'import_rate_limited');entry.active=true;return entry;}
+ private async authorized(req:Request,uid?:string){uid??=await requireUser(req,this.firebase);const now=Date.now();if(this.users.size>1000)for(const[k,v]of this.users)if(now-v.at>60000&&!v.active)this.users.delete(k);let entry=this.users.get(uid);if(!entry||now-entry.at>60000&&!entry.active){entry={at:now,count:0,active:false};this.users.set(uid,entry);}if(entry.active||++entry.count>25)throw fail(429,'import_rate_limited');entry.active=true;return entry;}
  preview=async(req:Request,res:Response)=>{const entry=await this.authorized(req);try{if(req.body?.rightsConfirmed!==true)throw fail(400,'import_rights_required');const source=listingUrl(req.body?.url);const pasted=String(req.body?.text||'').trim();if(pasted.length>30000)throw fail(400,'import_text_too_long');let html='',fallback=false;try{if(!pasted){html=(await download(source.url)).body.toString('utf8');}}catch{fallback=true;}
  const selected=String(req.body?.assetType||'');if(selected&&!['boat','car','property','parking','pool'].includes(selected))throw fail(400,'import_invalid_asset_type');const draft=extractListing(html,source.provider,source.provider==='leboncoin'&&selected?selected:source.assetType);if(pasted){const lines=pasted.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);draft.name=plain(lines.shift()||'',120);draft.description=plain(lines.join('\n'),10000);}
  res.setHeader('Cache-Control','no-store');return res.json({draft,sourceUrl:source.url.href,needsManualInput:fallback||!draft.name||!draft.description,requiresPriceConfirmation:true,requiresPhotoRights:true});
  }finally{entry.active=false;}};
+ reviews=async(req:Request,res:Response)=>{
+  const uid=await requireUser(req,this.firebase);
+  const {type,id}=req.params;
+  if(!['boat','car','property','parking','pool'].includes(String(type))||!/^[-a-zA-Z0-9_]{1,180}$/.test(String(id)))throw fail(404,'listing_not_found');
+  const path=`assets/${type}/${id}`;
+  const asset=(await this.firebase.db.ref(path).once('value')).val();
+  if(asset?.ownerId!==uid||asset.deletedAt)throw fail(404,'listing_not_found');
+  if(req.body?.rightsConfirmed!==true)throw fail(400,'import_rights_required');
+  const source=listingUrl(req.body?.url);
+  const entry=await this.authorized(req,uid);
+  try{
+   const html=(await download(source.url)).body.toString('utf8');
+   const draft=extractListing(html,source.provider,source.assetType);
+   if(!draft.reviewScore)throw fail(422,'import_reviews_unavailable');
+   const record={sourceUrl:source.url.href,...draft.reviewScore,ownerId:uid};
+   await this.firebase.db.ref(`externalListingReviews/${type}/${id}/sources/${uid}/${source.provider}`).set(record);
+   res.json(record);
+  }finally{entry.active=false;}
+ };
  photo=async(req:Request,res:Response)=>{const entry=await this.authorized(req);try{if(req.body?.rightsConfirmed!==true)throw fail(400,'import_rights_required');const result=await download(photoUrl(req.body?.url),true);const b=result.body;const valid=result.type==='image/jpeg'?b[0]===255&&b[1]===216&&b[2]===255:result.type==='image/png'?b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):b.subarray(0,4).toString()==='RIFF'&&b.subarray(8,12).toString()==='WEBP';if(!valid)throw fail(422,'import_invalid_photo');res.setHeader('Cache-Control','no-store');return res.type(result.type).send(b);}finally{entry.active=false;}};
 }

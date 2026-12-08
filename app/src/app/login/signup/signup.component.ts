@@ -1,3 +1,4 @@
+import {portalFor} from '../../services/portal-policy';
 import {HttpClient} from '@angular/common/http';
 import {firstValueFrom} from 'rxjs';
 import {GoogleSessionService} from '../../services/google-session.service';import {ServicesService} from 'godigital-lib';
@@ -79,7 +80,13 @@ export class SignupComponent {
   get retryLegalText(){return this.copy('Recharger les conditions','Reload terms');}
   publishIntent=false;
   roles:Array<{id:string,labelKey:string}>=[];
-  async ngOnInit():Promise<void>{this.publishIntent=this.route?.snapshot.queryParamMap.get('returnUrl')==='/owner/listings';try{this.roles=await this.registrationProfile.roles();if(this.route.snapshot.queryParamMap.get('returnUrl')==='/concierge'&&this.roles.some(r=>r.id==='concierge'))this.form.patchValue({role:'concierge'});else if(this.publishIntent&&this.roles.some(r=>r.id==='assetOwner'))this.form.patchValue({role:'assetOwner'});}catch{this.error='Le catalogue des rôles est indisponible. Réessayez.';}this.legalLanguageSub=this.legalLanguage.language$.subscribe(()=>{void this.loadLegal();});this.form.get('role')?.valueChanges.subscribe(()=>{void this.loadLegal();});}
+  async ngOnInit():Promise<void>{
+  if(portalFor(location.hostname)==='asset'){
+   const returnUrl=this.route.snapshot.queryParamMap.get('returnUrl')||'/';
+   location.replace('/api/customer-entry/start?'+new URLSearchParams({mode:'signup',returnUrl}));
+   return;
+  }
+  this.publishIntent=this.route?.snapshot.queryParamMap.get('returnUrl')==='/owner/listings';try{this.roles=await this.registrationProfile.roles();if(this.route.snapshot.queryParamMap.get('returnUrl')==='/concierge'&&this.roles.some(r=>r.id==='concierge'))this.form.patchValue({role:'concierge'});else if(this.publishIntent&&this.roles.some(r=>r.id==='assetOwner'))this.form.patchValue({role:'assetOwner'});}catch{this.error='Le catalogue des rôles est indisponible. Réessayez.';}this.legalLanguageSub=this.legalLanguage.language$.subscribe(()=>{void this.loadLegal();});this.form.get('role')?.valueChanges.subscribe(()=>{void this.loadLegal();});}
 
   ngOnDestroy(){this.legalLanguageSub?.unsubscribe();this.legalLoad++;}
   socialControl(index: number, key: 'label' | 'url'): FormControl {
@@ -171,6 +178,10 @@ export class SignupComponent {
 
   private async openPhoneVerification(emailSent=false) {
     const requested=this.route.snapshot.queryParamMap.get('returnUrl');
+    if(requested?.startsWith('/account/verify-phone?')&&new URL(requested,location.origin).searchParams.has('customerEntry')){
+      await this.router.navigateByUrl(requested,{replaceUrl:true});
+      return;
+    }
     const fallback=this.publishIntent?'/owner/listings':'/account/profile';
     await this.router.navigate(['/account/verify-phone'],{
       queryParams:{returnUrl:requested||fallback,emailSent:emailSent?'1':null},replaceUrl:true

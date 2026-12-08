@@ -53,8 +53,11 @@
   color: #173b36;
 }
 .site-preview-toolbar a {
-  padding: 6px 10px;
-  color: inherit;
+  padding: 10px 16px;
+  border: 1px solid #173b36;
+  border-radius: 8px;
+  background: #173b36;
+  color: white;
   font-weight: 600;
-  text-decoration: underline;
+  text-decoration: none;
 }

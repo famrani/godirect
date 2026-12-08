@@ -1,16 +1,16 @@
-import {Component,OnInit} from '@angular/core';
+import {Component,Input,OnInit} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
 import {HttpClient} from '@angular/common/http';
 import {firstValueFrom} from 'rxjs';
 import {ReservationAuthService} from '../services/reservation-auth.service';
 @Component({standalone:true,imports:[CommonModule,FormsModule],template:`
-<main><h1>Paramètres de mon site</h1>
+<div class="site-settings" [class.embedded]="prefixOnly"><h1 *ngIf="!prefixOnly">Paramètres de mon site</h1>
 <p *ngIf="loading" role="status">Chargement des réglages…</p>
 <p *ngIf="loadError" role="alert">Impossible de charger les réglages. <button type="button" (click)="ngOnInit()">Réessayer</button></p>
 <ng-container *ngIf="!loading && !loadError">
 <p *ngIf="!canEditPrefix && !siteUrl">Créez votre première annonce pour obtenir l’adresse de votre vitrine.</p>
-<nav *ngIf="siteUrl" aria-label="Pages publiques">
+<nav *ngIf="!prefixOnly && siteUrl" aria-label="Pages publiques">
   <a class="preview-button" [href]="siteUrl+'/?preview=renter'" target="_blank" rel="noopener">Voir mon accueil public <span aria-hidden="true">↗</span></a>
   <a class="preview-button" [href]="siteUrl+'/contact'" target="_blank" rel="noopener">Voir ma page Contact <span aria-hidden="true">↗</span></a>
 </nav>
@@ -28,9 +28,10 @@ import {ReservationAuthService} from '../services/reservation-auth.service';
   <p *ngIf="success.prefix" role="status">{{success.prefix}}</p>
   <p *ngIf="error.prefix" role="alert">{{error.prefix}}</p>
 </form>
-<form (ngSubmit)="save('home')"><h2>Page d’accueil</h2><label>Titre<input name="title" maxlength="100" [(ngModel)]="home.title"></label><label>Présentation<textarea name="intro" rows="5" maxlength="2500" [(ngModel)]="home.intro"></textarea></label><button [disabled]="!!saving">Enregistrer l’accueil</button><p role="status">{{success.home}}</p><p *ngIf="error.home" role="alert">{{error.home}}</p></form>
-<form (ngSubmit)="save('contact')"><h2>Coordonnées publiques</h2><p>Ces informations seront visibles sur la page Contact de votre vitrine.</p><label>Email<input name="email" type="email" email maxlength="254" [(ngModel)]="contact.email"></label><label>Téléphone<input name="phone" type="tel" maxlength="40" [(ngModel)]="contact.phone"></label><label>Adresse<input name="address" maxlength="300" [(ngModel)]="contact.address"></label><button [disabled]="!!saving">Enregistrer les coordonnées</button><p role="status">{{success.contact}}</p><p *ngIf="error.contact" role="alert">{{error.contact}}</p></form>
-</ng-container></main>`,styles:[`main{max-width:48rem;margin:auto;padding:1.2rem;color:#173d37}nav{display:flex;gap:1rem;flex-wrap:wrap}form{padding:1rem;margin:1rem 0;background:white;border:1px solid #d0dfd8;border-radius:12px}label{display:grid;gap:.35rem;margin:.7rem 0}input,textarea{padding:.6rem;border:1px solid #acbdb6;border-radius:6px;min-width:0}button{background:#175348;color:white;border:0;border-radius:8px;padding:.65rem}p[role=alert]{color:#9c2519}
+<form *ngIf="!prefixOnly" (ngSubmit)="save('home')"><h2>Page d’accueil</h2><label>Titre<input name="title" maxlength="100" [(ngModel)]="home.title"></label><label>Présentation<textarea name="intro" rows="5" maxlength="2500" [(ngModel)]="home.intro"></textarea></label><button [disabled]="!!saving">Enregistrer l’accueil</button><p role="status">{{success.home}}</p><p *ngIf="error.home" role="alert">{{error.home}}</p></form>
+<form *ngIf="!prefixOnly" (ngSubmit)="save('contact')"><h2>Coordonnées publiques</h2><p>Ces informations seront visibles sur la page Contact de votre vitrine.</p><label>Email<input name="email" type="email" email maxlength="254" [(ngModel)]="contact.email"></label><label>Téléphone<input name="phone" type="tel" maxlength="40" [(ngModel)]="contact.phone"></label><label>Adresse<input name="address" maxlength="300" [(ngModel)]="contact.address"></label><button [disabled]="!!saving">Enregistrer les coordonnées</button><p role="status">{{success.contact}}</p><p *ngIf="error.contact" role="alert">{{error.contact}}</p></form>
+</ng-container></div>`,styles:[`.site-settings{max-width:48rem;margin:auto;padding:1.2rem;color:#173d37}nav{display:flex;gap:1rem;flex-wrap:wrap}form{padding:1rem;margin:1rem 0;background:white;border:1px solid #d0dfd8;border-radius:12px}label{display:grid;gap:.35rem;margin:.7rem 0}input,textarea{padding:.6rem;border:1px solid #acbdb6;border-radius:6px;min-width:0}button{background:#175348;color:white;border:0;border-radius:8px;padding:.65rem}p[role=alert]{color:#9c2519}
+.site-settings.embedded{max-width:none;padding:0}
 .preview-button{display:inline-flex;align-items:center;gap:.45rem;padding:.65rem .85rem;border:1px solid #a9c5b9;border-radius:8px;background:#eff6f2;color:#173d37;font-weight:600;text-decoration:none}
 .preview-button:hover{background:#e2f0e9}
 .preview-button:focus-visible,button:focus-visible{outline:2px solid #175348;outline-offset:3px}
@@ -38,6 +39,7 @@ import {ReservationAuthService} from '../services/reservation-auth.service';
 .current-address{font-weight:600;overflow-wrap:anywhere}button:disabled{opacity:.55}
 `]})
 export class OwnerSiteSettingsComponent implements OnInit{
+ @Input() prefixOnly=false;
  private readonly url='/api/owner/site-settings';
  prefix='';savedPrefix='';canEditPrefix=false;
  get cleanedPrefix(){return this.prefix.trim().toLowerCase();}

@@ -35,7 +35,24 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   shortBookingReference(id:unknown):string{return id?'GD-'+String(id).slice(-8):'—';}
   compactLabel(fr:string,en:string,full:string){const lang=this.language.currentLanguage;return lang==='fr'?fr:lang==='en'?en:full;}
   offer(key:string){const lang=this.language?.currentLanguage||'fr';return this.texts?.tFromContent(this.offerCopy,'ui.ownerOffer.'+key,lang,OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key])||OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key];}
-  async ngOnInit(){void this.texts?.getContent().then(c=>this.offerCopy=c).catch(()=>{});this.route.queryParamMap.subscribe(params=>{this.createOpen=this.admin&&params.get('create')==='1';});await this.refresh();const id=this.route.snapshot.queryParamMap.get('bookingId');const booking=this.bookings.find(b=>b.id===id);if(booking)await this.open(booking);}
+  async ngOnInit(){void this.texts?.getContent().then(c=>this.offerCopy=c).catch(()=>{});this.route.queryParamMap.subscribe(params=>{this.createOpen=this.admin&&params.get('create')==='1';});await this.refresh();const id=this.route.snapshot.queryParamMap.get('bookingId');const booking=this.bookings.find(b=>b.id===id);if(booking){
+    await this.open(booking);
+    const params=this.route.snapshot.queryParamMap;
+    const feeAttempt=params.get('feeAttempt');
+    if(!this.admin&&params.get('feeCheckout')==='canceled'&&feeAttempt&&!this.depositDone(booking)){
+      try{
+        await firstValueFrom(this.http.post('/api/payments/checkout',
+          {bookingId:booking.id,kind:'booking_deposit',cancelHostedFee:feeAttempt},{headers:await this.auth.headers()}));
+        await this.refresh();
+      }catch(e:any){this.error=this.explain(e);}
+    }
+    if(this.route.snapshot.queryParamMap.get('feeCheckout')==='returned'&&!this.depositDone(booking)){
+      this.pendingPayment={bookingId:booking.id,kind:'booking_deposit'};
+      this.paymentMessage=this.paymentText('pending');
+      let attempts=0;
+      this.timer=setInterval(()=>{void this.refresh();if(++attempts>=12)clearInterval(this.timer);},5000);
+    }
+  }}
   async refresh(){
     this.loading=true;
     try{
@@ -107,7 +124,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   balanceDone(b:any){return Number(b.balanceAmount)===0||b.workflow?.balancePaid===true;}
   financialLocked(b:any){return !!(b.cashSettlement||b.financialChangesLocked||b.paymentCheckoutStartedAt||b.financialReviewRequired||b.workflow?.depositPaid||b.workflow?.warrantyProvided||b.workflow?.balancePaid);}
   warrantyLabel(b:any){if(Number(b.securityDeposit)===0)return 'Non requise';if(b.paymentMode==='cash'&&!b.platformBookingFee)return b.cashSettlement?.warrantyReturnedAt?'Restituée en espèces':b.cashSettlement?.warrantyMinor?'Reçue en espèces':'À remettre en espèces';if(b.warrantyStatus==='paid'||b.workflow?.warrantyProvidedProof?.kind==='security_payment')return 'Caution payée';return this.warrantyDone(b)?'Carte enregistrée — aucun montant bloqué':'Carte à enregistrer — aucun débit ni blocage';}
-  canPay(b:any,kind:PaymentKind){if(b?.platformBookingFee&&kind==='balance'&&(b.paymentMode==='cash'||!['confirmed','completed'].includes(b.status)))return false;if(b?.platformRental&&kind!=='security_deposit')return false;return ['booking_deposit','balance','security_deposit'].includes(kind)&&!this.admin&&(this.active(b)||(b?.status==='completed'&&kind==='balance'))&&!b.financialReviewRequired&&!this.paymentBlocked(b)&&(b.platformBookingFee||b.paymentMode!=='cash'||kind==='balance'&&!!b.cashSettlement&&!b.cashSettlement.rentReturnedAt)&&this.money(b,kind)>0&&(kind==='booking_deposit'?!this.depositDone(b):kind==='balance'?!this.balanceDone(b):!this.warrantyDone(b));}
+  canPay(b:any,kind:PaymentKind){if(b?.platformBookingFee&&kind==='balance'&&(b.paymentMode==='cash'||!['confirmed','completed'].includes(b.status)))return false;if(b?.platformRental&&kind!=='security_deposit'&&!(b.platformRental.handoverV1&&kind==='booking_deposit'))return false;return ['booking_deposit','balance','security_deposit'].includes(kind)&&!this.admin&&(this.active(b)||(b?.status==='completed'&&kind==='balance'))&&!b.financialReviewRequired&&!this.paymentBlocked(b)&&(b.platformBookingFee||b.paymentMode!=='cash'||kind==='balance'&&!!b.cashSettlement&&!b.cashSettlement.rentReturnedAt)&&this.money(b,kind)>0&&(kind==='booking_deposit'?!this.depositDone(b):kind==='balance'?!this.balanceDone(b):!this.warrantyDone(b));}
   money(b:any,kind:PaymentKind){return Number(kind==='booking_deposit'?b.bookingDeposit:kind==='balance'?b.balanceAmount:b.securityDeposit)||0;}
   rentalAuthorizationOpen(b:any) {
     const start=Date.parse(b.startAt), now=Date.now();
@@ -117,6 +134,12 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   }
   rentalReportOpen(b:any,action:'completed'|'incident') {
     const flow=b.platformRental;
+    if(flow?.handoverV1) {
+      return !this.admin && this.active(b) && !this.paymentBlocked(b) &&
+        Date.now()>=Date.parse(b.startAt) && !flow.incident &&
+        (action==='incident' ? ['authorized','capturing','captured'].includes(flow.state) :
+          b.status==='confirmed' && flow.state==='authorized' && !flow.handoverAt && Date.now()<flow.captureBefore);
+    }
     return !this.admin && this.active(b) && !this.paymentBlocked(b) && flow?.state==='authorized' &&
       !flow.incident && !flow.resolution && (action==='incident'||!flow.completedByCustomerAt) &&
       Date.now()>=Date.parse(action==='incident'?b.startAt:b.endAt);
@@ -124,7 +147,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   async platformRentalAction(b:any,action:'checkout'|'completed'|'incident') {
     if(this.busy)return;
     const message=action==='completed'
-      ? this.reviewLabel('Confirmer que la location a bien eu lieu ?', 'Confirm that the rental took place?')
+      ? (b.platformRental?.handoverV1 ? this.reviewLabel('Confirmer la prise de possession et débiter le prix de la location ?', 'Confirm handover and charge the rental amount?') : this.reviewLabel('Confirmer que la location a bien eu lieu ?', 'Confirm that the rental took place?'))
       : this.reviewLabel('Signaler un incident de location ?', 'Report a rental issue?');
     if(action!=='checkout'&&!window.confirm(message))return;
     this.busy=b.id;
@@ -132,7 +155,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     try {
       const base='/api/me/platform-rentals/'+encodeURIComponent(b.assetId)+'/'+encodeURIComponent(b.id);
       const result=await firstValueFrom(this.http.post<{url?:string}>(base+(action==='checkout'?'/checkout':'/report'),
-        action==='checkout'?{}:{action},{headers:await this.auth.headers()}));
+        action==='checkout'?{}:{action},{headers:await this.auth.headers(),params:{type:b.assetType}}));
       if(action==='checkout'){
         const url=new URL(result.url||'');
         if(url.origin!=='https://checkout.stripe.com')throw Error('invalid_checkout_url');
@@ -142,6 +165,13 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   }
   platformRentalLabel(b:any) {
     const flow=b.platformRental;
+    if(flow?.handoverV1){
+      if(flow.state==='refunded')return this.reviewLabel('Solde remboursé.','Balance refunded.');
+      if(flow.state==='refunding')return this.reviewLabel('Remboursement du solde en cours.','Balance refund in progress.');
+      if(flow.incident&&!flow.transferApproved&&['authorized','capturing','captured'].includes(flow.state))return this.reviewLabel('Incident signalé. Paiement en cours d’examen par GoDirect.','Issue reported. GoDirect is reviewing the payment.');
+      if(flow.state==='captured')return this.reviewLabel('Solde débité. Transfert prévu 24 h après la remise confirmée.','Balance charged. Transfer scheduled 24 hours after confirmed handover.');
+      if(flow.state==='transferring')return this.reviewLabel('Transfert en cours.','Transfer in progress.');
+    }
     if(flow?.incident&&!flow.resolution&&flow.state==='authorized')return this.reviewLabel('Incident signalé. Débit suspendu.', 'Issue reported. Charge paused.');
     switch(flow?.state){
       case 'authorized':return this.reviewLabel('Montant préautorisé. Aucun débit effectué.', 'Amount authorized. No charge collected.');
@@ -188,6 +218,14 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     try{
       this.closePayment();
       this.selected=await firstValueFrom(this.http.get<any>(this.url(b),{headers:await this.auth.headers()}));
+      if(this.selected.platformBookingFee&&kind==='booking_deposit'){
+        const result=await firstValueFrom(this.http.post<{url:string}>('/api/payments/checkout',
+          {bookingId:b.id,kind,returnOrigin:window.location.origin},{headers:await this.auth.headers()}));
+        const url=new URL(result.url);
+        if(url.origin!=='https://checkout.stripe.com')throw Error('invalid_checkout_url');
+        window.location.assign(url.href);
+        return;
+      }
       this.checkout={...await this.stripePayments.createPaymentElement(b.id,kind as 'booking_deposit'|'balance'|'security_deposit'),bookingId:b.id,kind,amount:this.money(this.selected,kind),currency:this.selected.currency};
     }catch(e:any){this.error=this.explain(e);}finally{this.busy='';}
   }
