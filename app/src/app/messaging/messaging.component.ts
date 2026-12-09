@@ -4,7 +4,7 @@ import {AssetAccessService} from '../services/asset-access.service';
 import {Interlocutor,interlocutor,interlocutorText,recipientLabel} from './message-interlocutor';
 import {messageDeletionText} from './message-deletion-text';
 import {messagesPage,readAllowed} from './message-unread';import {Router,NavigationEnd} from '@angular/router';
-import {PrebookingSummaryComponent} from './prebooking-summary.component';import {inquiryFromForm,inquiryFromQuery,bookingQuery} from './booking-inquiry';import {prebookingText} from './prebooking-text';import {localDateTime} from '../services/discovery-search';
+import {PrebookingSummaryComponent} from './prebooking-summary.component';import {inquiryFromForm,inquiryFromQuery} from './booking-inquiry';import {prebookingText} from './prebooking-text';import {localDateTime} from '../services/discovery-search';
 import {conversationLabel,conversationAudience,presentationText} from './message-presentation';
 import {assetContactText} from './asset-contact-text';import {ParamMap} from '@angular/router';
 import {MessageNotificationsService} from './message-notifications.service';import {Subscription} from 'rxjs';
@@ -30,7 +30,6 @@ export class MessagingComponent implements OnInit,OnDestroy{
  bt(i:number){return prebookingText(this.language.currentLanguage,i);}
  inquiryChanged(){this.contactRequest++;this.contactLoading=false;this.selected=null;this.replyTarget=null;this.messages=[];this.selection++;}
  get inquiryValid(){try{inquiryFromForm(this.contactInfo?.type,this.prebookingForm);return true;}catch{return false;}}
- bookingQuery(){const p=inquiryFromForm(this.contactInfo.type,this.prebookingForm);return bookingQuery({prebooking:p,id:this.selected?.id});}
  ct(i:number){return assetContactText(this.language.currentLanguage,i);}
  t(i:number){return messagingText(this.language.currentLanguage,i);}
  starting=false;
@@ -85,6 +84,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  trackAsset(_index:number,asset:[string,string]){return asset[0];}
  readonly trackContext=(_index:number,context:any)=>this.contextKey(context);
  trackThread(_index:number,thread:any){return thread.id;}
+ trackMessage(_index:number,message:{id:string}):string{return message.id;}
  contextKey(c:any){return [c.kind,c.type,c.assetId,c.bookingId||'',c.audience,c.recipientId||''].join('|');}
  shortThreadLabel(thread:any){
   return this.label(thread).split(' — ')[0].replace(/^Projet de réservation · Échanges avec (le |la )?/, 'Projet · ').replace(/^Échanges avec (le |la )?/, '');
@@ -98,11 +98,33 @@ export class MessagingComponent implements OnInit,OnDestroy{
   location.replace('/api/customer-entry/start?'+new URLSearchParams({returnUrl:this.router.url}));
   return true;
  }
+ get latestReceivedOffer(){
+  if(this.selected?.customerId!==this.uid)return undefined;
+  for(let i=this.messages.length-1;i>=0;i--){
+   const message=this.messages[i];
+   if(message.bookingOffer&&!message.deletedAt&&message.senderId!==this.uid)return message;
+  }
+  return undefined;
+ }
+ showReceivedOffer(id:string){
+  const card=document.getElementById('booking-offer-'+id) as HTMLDetailsElement|null;
+  if(!card)return;
+  card.open=true;
+  card.scrollIntoView({block:'nearest'});
+  card.querySelector('summary')?.focus({preventScroll:true});
+ }
+ private offerRefreshPending=false;
+ private offerRefreshTimer?:ReturnType<typeof setInterval>;
+ private async refreshReceivedOffers(){
+  if(this.messages.length>50||this.offerRefreshPending||this.destroyed||!this.foreground()||!this.selected||this.selected.customerId!==this.uid||this.sending||this.deleting||this.offerAction)return;
+  this.offerRefreshPending=true;
+  try{await this.history(false,true);}finally{this.offerRefreshPending=false;}
+ }
  async ngOnInit(){try{
   const user=await this.auth.user().catch(()=>null);
   if(!user){if(!this.startCustomerEntry())this.error=this.t(26);return;}
-  this.uid=user.uid;await this.reload();const q=this.route.snapshot.queryParamMap;await this.contactRoute(q);await this.contextRoute(q);const threadId=q.get('threadId');if(threadId)await this.openRequested(threadId);this.subscriptions.add(this.route.queryParamMap.subscribe(params=>{void this.contactRoute(params);if(!params.get('threadId'))void this.contextRoute(params);const id=params.get('threadId');if(id&&id!==this.selected?.id)void this.openRequested(id);}));this.subscriptions.add(this.notifications.connection.subscribe(value=>this.live=value));this.subscriptions.add(this.notifications.changes.subscribe(()=>{if(!this.foreground())return;clearTimeout(this.debounce);this.debounce=setTimeout(()=>void this.sync(),100);}));window.addEventListener('focus',this.onForeground);window.addEventListener('scroll',this.onViewport,{capture:true,passive:true});window.addEventListener('resize',this.onViewport);document.addEventListener('visibilitychange',this.onForeground);if(this.router?.events)this.subscriptions.add(this.router.events.subscribe(event=>{if(event instanceof NavigationEnd)this.onForeground();}));}catch{this.error=this.t(26);}finally{this.openingMessaging=false;}}
- ngOnDestroy(){clearTimeout(this.readTimer);window.removeEventListener('focus',this.onForeground);window.removeEventListener('scroll',this.onViewport,true);window.removeEventListener('resize',this.onViewport);document.removeEventListener('visibilitychange',this.onForeground);this.readCursors.clear();this.subscriptions.unsubscribe();this.destroyed=true;this.contactRequest++;this.selection++;this.loadSequence++;clearTimeout(this.debounce);}
+  this.uid=user.uid;this.offerRefreshTimer=setInterval(()=>void this.refreshReceivedOffers(),15000);await this.reload();const q=this.route.snapshot.queryParamMap;await this.contactRoute(q);await this.contextRoute(q);const threadId=q.get('threadId');if(threadId)await this.openRequested(threadId);this.subscriptions.add(this.route.queryParamMap.subscribe(params=>{void this.contactRoute(params);if(!params.get('threadId'))void this.contextRoute(params);const id=params.get('threadId');if(id&&id!==this.selected?.id)void this.openRequested(id);}));this.subscriptions.add(this.notifications.connection.subscribe(value=>this.live=value));this.subscriptions.add(this.notifications.changes.subscribe(()=>{if(!this.foreground())return;clearTimeout(this.debounce);this.debounce=setTimeout(()=>void this.sync(),100);}));window.addEventListener('focus',this.onForeground);window.addEventListener('scroll',this.onViewport,{capture:true,passive:true});window.addEventListener('resize',this.onViewport);document.addEventListener('visibilitychange',this.onForeground);if(this.router?.events)this.subscriptions.add(this.router.events.subscribe(event=>{if(event instanceof NavigationEnd)this.onForeground();}));}catch{this.error=this.t(26);}finally{this.openingMessaging=false;}}
+ ngOnDestroy(){clearInterval(this.offerRefreshTimer);clearTimeout(this.readTimer);window.removeEventListener('focus',this.onForeground);window.removeEventListener('scroll',this.onViewport,true);window.removeEventListener('resize',this.onViewport);document.removeEventListener('visibilitychange',this.onForeground);this.readCursors.clear();this.subscriptions.unsubscribe();this.destroyed=true;this.contactRequest++;this.selection++;this.loadSequence++;clearTimeout(this.debounce);}
  private async contextRoute(q:ParamMap){
   const managementBooking=q.get('kind')==='reservation'&&(q.get('audience')||'management')==='management';
   const kind=managementBooking?'subscription':q.get('kind');
@@ -189,12 +211,16 @@ export class MessagingComponent implements OnInit,OnDestroy{
  async deleteMessage(message:any){const thread=this.selected;if(!thread||message.deletedAt||this.deleting||this.sending||!window.confirm(this.dt(message.senderId===this.uid?8:3)))return;this.deleting=message.id;this.error='';this.loadSequence++;
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}/messages/${message.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.replyTarget?.id===message.id)this.replyTarget=null;this.messages=this.messages.filter(m=>m.id!==message.id);await this.reload();if(this.selected?.id===thread.id)await this.history();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
  async open(thread:any){if(this.sending||this.deleting)return;if(!this.contactMode&&!this.matchesInterlocutor(thread))this.interlocutorFilter=this.group(thread);this.selected=thread;this.replyTarget=null;this.messages=[];this.draft='';this.pendingNonce='';this.pendingText='';this.error='';this.hasMore=false;this.selection++;
- this.offerForm=null;this.offerSent=false;
- if(this.route.snapshot.queryParamMap.get('composeOffer')==='1'&&this.selected?.bookingId===this.route.snapshot.queryParamMap.get('bookingId'))this.startOffer();
+ this.offerForm=null;this.offerSent=false;this.handoverCodes={};this.offerFeedback={};this.handoverInputs={};
+ const query=this.route.snapshot.queryParamMap;
+ const requestedBooking=query.get('bookingId');
+ const matchesOfferScope=requestedBooking?thread.bookingId===requestedBooking:
+   thread.type===query.get('type')&&thread.assetId===query.get('assetId');
+ if(query.get('composeOffer')==='1'&&matchesOfferScope)this.startOffer();
   this.openingThreads++;
   try{await this.history();}finally{this.openingThreads--;}
  }
- private async history(older=false){const t=this.selected;if(!t)return;const seq=this.selection,n=++this.loadSequence,el=this.stream?.nativeElement,oldHeight=el?.scrollHeight||0,nearBottom=!this.messages.length||!el||el.scrollHeight-el.scrollTop-el.clientHeight<100;try{const opts=await this.options();const params:Record<string,string>=older&&this.messages[0]?{before:String(this.messages[0].id)}:{};const r:any=await firstValueFrom(this.http.get(`/api/messaging/threads/${t.id}/messages`,{...opts,params}));if(this.destroyed||seq!==this.selection||n!==this.loadSequence)return;await this.options();this.messages=older?[...r.messages,...this.messages]:r.messages;this.hasMore=r.hasMore;requestAnimationFrame(()=>{const e=this.stream?.nativeElement;if(e&&seq===this.selection){if(older)e.scrollTop+=e.scrollHeight-oldHeight;else if(nearBottom)e.scrollTop=e.scrollHeight;if(!older)this.scheduleRead(seq);}});}catch{if(seq===this.selection){this.error=this.t(16);this.selected=null;this.replyTarget=null;this.messages=[];}}}
+ private async history(older=false,silent=false){const t=this.selected;if(!t)return;const seq=this.selection,n=++this.loadSequence,el=this.stream?.nativeElement,oldHeight=el?.scrollHeight||0,nearBottom=!this.messages.length||!el||el.scrollHeight-el.scrollTop-el.clientHeight<100;try{const opts=await this.options();const params:Record<string,string>=older&&this.messages[0]?{before:String(this.messages[0].id)}:{};const r:any=await firstValueFrom(this.http.get(`/api/messaging/threads/${t.id}/messages`,{...opts,params}));if(this.destroyed||seq!==this.selection||n!==this.loadSequence)return;await this.options();this.messages=older?[...r.messages,...this.messages]:r.messages;this.hasMore=r.hasMore;requestAnimationFrame(()=>{const e=this.stream?.nativeElement;if(e&&seq===this.selection){if(older)e.scrollTop+=e.scrollHeight-oldHeight;else if(nearBottom)e.scrollTop=e.scrollHeight;if(!older)this.scheduleRead(seq);}});}catch{if(!silent&&seq===this.selection&&n===this.loadSequence){this.error=this.t(16);this.selected=null;this.replyTarget=null;this.messages=[];}}}
  private pageUrl(){return this.router?.url||(typeof location==='undefined'?'':location.pathname);}
  private foreground(){return !this.destroyed&&messagesPage(this.pageUrl())&&typeof document!=='undefined'&&document.visibilityState==='visible'&&document.hasFocus();}
  private readonly onViewport=()=>{if(this.foreground())this.scheduleRead();};
@@ -211,8 +237,11 @@ export class MessagingComponent implements OnInit,OnDestroy{
   event.preventDefault();
   if(!event.repeat)void this.send();
  }
- offerForm:{start:string;end:string;amount:number|null;note:string}|null=null;
+ offerForm:{start:string;end:string;amount:number|null;discount:number|null;caution:number|null;note:string}|null=null;
  offerSent=false;
+ get offerDiscountMinor(){return Math.round(Number(this.offerForm?.discount||0)*100);}
+ get offerRentalMinor(){return Math.round(Number(this.offerForm?.amount||0)*100)-this.offerDiscountMinor;}
+ get offerFeeMinor(){return Math.round(this.offerRentalMinor*5/100);}
  get canOffer():boolean {
   const thread=this.selected;
   return !!thread&&thread.ownerId===this.uid&&!!thread.customerId&&thread.customerId!==this.uid&&
@@ -224,7 +253,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   const details=this.selected.bookingContext||this.selected.prebooking||{};
   const amount=Number(details.rentalAmount??details.amount);
   this.offerForm={start:localDateTime(details.startAt||''),end:localDateTime(details.endAt||''),
-   amount:Number.isFinite(amount)&&amount>0?amount:null,note:''};
+   amount:Number.isFinite(amount)&&amount>0?amount:null,discount:null,caution:null,note:''};
   this.offerSent=false;
   this.error='';
  }
@@ -232,33 +261,86 @@ export class MessagingComponent implements OnInit,OnDestroy{
   if(!this.canOffer||!this.offerForm||this.sending)return;
   const form=this.offerForm;
   const start=new Date(form.start),end=new Date(form.end),amount=Number(form.amount);
-  if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start||!Number.isFinite(amount)||amount<=0||amount>1000000||form.note.length>2000){
+  if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start||!Number.isFinite(amount)||amount<1||amount>1000000||this.offerDiscountMinor<0||this.offerRentalMinor<100||form.note.length>2000){
    this.error=this.frOffer('Renseignez une période valide et un montant positif.','Enter valid dates and a positive amount.');return;
   }
+  const cautionMinor=form.caution===null?undefined:Math.round(form.caution*100);
+  if(cautionMinor!==undefined&&(!Number.isSafeInteger(cautionMinor)||cautionMinor<0||cautionMinor>100000000)){
+   this.error=this.frOffer('Saisissez une caution valide ou laissez le champ vide.','Enter a valid security deposit or leave the field blank.');return;
+  }
   const fr=this.language.currentLanguage==='fr';
-  const date=new Intl.DateTimeFormat(fr?'fr-FR':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZoneName:undefined});
-  const price=new Intl.NumberFormat(fr?'fr-FR':'en-GB',{style:'currency',currency:'EUR'}).format(amount);
+  const date=new Intl.DateTimeFormat(fr?'fr-FR':'en-GB',{dateStyle:'medium',timeStyle:'short'});
+  const price=new Intl.NumberFormat(fr?'fr-FR':'en-GB',{style:'currency',currency:'EUR'}).format(this.offerRentalMinor/100);
   const text=[this.frOffer('Offre de réservation','Booking offer'),
    this.frOffer('Du ','From ')+date.format(start)+this.frOffer(' au ',' to ')+date.format(end),
    this.frOffer('Prix de la location : ','Rental price: ')+price,form.note.trim()].filter(Boolean).join('\n');
-  if(await this.sendMessage(text,undefined)){this.offerForm=null;this.offerSent=true;}
+  if(await this.sendMessage(text,undefined,false,{startAt:start.toISOString(),endAt:end.toISOString(),rentalMinor:Math.round(amount*100),...(this.offerDiscountMinor?{discountMinor:this.offerDiscountMinor}:{}),...(cautionMinor!==undefined?{cautionMinor}:{}),note:form.note.trim()})){this.offerForm=null;this.offerSent=true;}
+ }
+ offerAction='';
+ handoverInputs:Record<string,string>={};
+ handoverCodes:Record<string,string>={};
+ offerFeedback:Record<string,string>={};
+ async acceptBookingOffer(message:any){
+  if(this.offerAction||this.selected?.customerId!==this.uid)return;
+  this.offerAction=message.id;this.error='';
+  try{
+   const result=await firstValueFrom(this.http.post<{type:string;assetId:string;bookingId:string}>(
+    `/api/messaging/threads/${this.selected.id}/offers/${message.id}/accept`,{},await this.options()));
+   await this.router.navigate(['/',result.type,result.assetId,'my-bookings'],{queryParams:{bookingId:result.bookingId,payOffer:'1'}});
+  }catch(e:any){this.error=this.offerError(e);}
+  finally{this.offerAction='';}
+ }
+ async offerHandover(message:any,action:'code'|'confirm'|'incident'){
+  if(this.offerAction||!this.selected)return;
+  this.offerAction=message.id;this.error='';
+  try{
+   const result=await firstValueFrom(this.http.post<{code?:string}>(
+    `/api/messaging/threads/${this.selected.id}/offers/${message.id}/handover`,
+    {action,...(action==='confirm'?{code:this.handoverInputs[message.id]}:{})},await this.options()));
+   if(action==='code'&&result.code)this.handoverCodes[message.id]=result.code;
+   if(action==='confirm'){
+    delete this.handoverInputs[message.id];
+    this.offerFeedback[message.id]=this.frOffer('Remise confirmée.','Handover confirmed.');
+   }
+   if(action==='incident')this.offerFeedback[message.id]=this.frOffer('Incident signalé.','Issue reported.');
+  }catch(e:any){this.error=this.offerError(e);}
+  finally{this.offerAction='';}
+ }
+ private offerError(e:any):string{
+  switch(e?.error?.error){
+   case 'booking_offer_live_limit':return this.frOffer('En essai Stripe live, le total avec frais est limité à 5 €. Saisissez au maximum 4,76 € pour la location.','In the Stripe live pilot, the total including fees is limited to €5. Enter a rental price of €4.76 or less.');
+   case 'booking_offer_price_invalid':return this.frOffer('Vérifiez le prix et la remise. Le montant de la location après remise doit être d’au moins 1 €.', 'Check the price and discount. The discounted rental amount must be at least €1.');
+   case 'booking_offer_dates_invalid':return this.frOffer('Choisissez une date de début future et une date de fin postérieure.','Choose a future start and an end after the start.');
+   case 'booking_offer_forbidden':return this.frOffer('Cette conversation ne permet pas l’envoi d’une offre à ce destinataire.','Offers cannot be sent to this recipient in this conversation.');
+   case 'booking_offer_not_enabled':return this.frOffer('Le parcours d’offre est indisponible sur cet environnement.','Booking offers are unavailable in this environment.');
+   case 'booking_offer_unavailable':return this.frOffer('Cette offre a expiré ou les dates ne sont plus disponibles.','The offer expired or the dates are no longer available.');
+   case 'booking_offer_existing_booking_locked':return this.frOffer('Cette réservation est déjà engagée. Continuez la conversation avec le propriétaire.','This booking is already in progress. Continue the conversation with the owner.');
+   case 'booking_handover_code_invalid':return this.frOffer('Code de remise incorrect.','Incorrect handover code.');
+   case 'booking_handover_rate_limited':return this.frOffer('Trop de tentatives. Réessayez dans 15 minutes.','Too many attempts. Try again in 15 minutes.');
+   case 'booking_handover_unavailable':return this.frOffer('La remise est accessible à partir du début de la location, après confirmation du paiement et de la caution.','Handover opens at the start of the rental after payment and card registration are confirmed.');
+   default:return this.frOffer('Impossible de terminer cette action. Réessayez.','This action could not be completed. Try again.');
+  }
  }
  frOffer(fr:string,en:string){return this.language.currentLanguage==='fr'?fr:en;}
  async send(){await this.sendMessage(this.draft.trim(),this.replyTarget?.id,true);}
- private async sendMessage(text:string,replyToId?:string,clearDraft=false):Promise<boolean>{
+ private async sendMessage(text:string,replyToId?:string,clearDraft=false,bookingOffer?:object):Promise<boolean>{
   if(this.deleting||this.contactLoading||this.sending||!this.selected||!text||text.length>4000)return false;
-  const thread=this.selected,seq=this.selection,signature=JSON.stringify([text,replyToId]);
+  const thread=this.selected,seq=this.selection,signature=JSON.stringify([text,replyToId,bookingOffer]);
   this.sending=true;this.error='';
   if(this.pendingText!==signature||!this.pendingNonce){this.pendingText=signature;this.pendingNonce=crypto.randomUUID();}
   try{
-   await firstValueFrom(this.http.post(`/api/messaging/threads/${thread.id}/messages`,
-    {text,nonce:this.pendingNonce,...(replyToId?{replyToId}:{})},await this.options()));
+   const result=await firstValueFrom(this.http.post<{bookingOffer?:object}>(`/api/messaging/threads/${thread.id}/messages`,
+    {text,nonce:this.pendingNonce,...(replyToId?{replyToId}:{}),...(bookingOffer?{bookingOffer}:{})},await this.options()));
    if(this.destroyed||seq!==this.selection)return false;
+   if(bookingOffer&&!result?.bookingOffer){
+    this.error=this.frOffer('Le serveur n’a pas enregistré cette offre comme offre de réservation. Vérifiez la version du backend.','The server did not save this as a booking offer. Check the backend version.');
+    return false;
+   }
    if(clearDraft){this.draft='';this.replyTarget=null;}
    this.pendingNonce='';this.pendingText='';
    await this.history();await this.reload();void this.notifications.refresh();
    return !this.destroyed&&seq===this.selection;
-  }catch(e:any){this.error=e.error?.error==='invalid_reply'?this.replyLabel(2):this.t(e.status===429?25:18);return false;}
+  }catch(e:any){this.error=bookingOffer?this.offerError(e):e.error?.error==='invalid_reply'?this.replyLabel(2):this.t(e.status===429?25:18);return false;}
   finally{this.sending=false;}
  }
  private async sync(){if(this.deleting)return;await this.reload();if(this.selected)await this.history();}

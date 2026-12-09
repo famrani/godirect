@@ -1,3 +1,4 @@
+import {bookingReference,matchesBookingReference} from '../services/booking-reference';
 import {portfolioCover} from '../services/management-entry.service';
 import {OwnerIdentityComponent} from './owner-identity.component';
 import {assetDomainSlug} from '../services/asset-domain';
@@ -46,7 +47,10 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  ngOnDestroy(){this.request++;this.sub?.unsubscribe();this.rows=[];this.assets=[];}
  path(a:any,tail='home'){return assetLink(a,tail);}
  get concierge(){return this.route?.snapshot?.data?.['concierge']===true;}
- get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
+ bookingReferenceSearch='';
+ reservationReference(b:any){return bookingReference(b.bookingId||b.id);}
+ get showReferenceSearch(){return ['reservations','bookings'].includes(this.kind);}
+ get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>(!this.showReferenceSearch||matchesBookingReference(b.bookingId||b.id,this.bookingReferenceSearch))&&(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
  get bookingReturnUrl(){const q=this.route.snapshot.queryParamMap;const path=this.owner?'/owner/activity/reservations':'/account/bookings';if(q.get('review')!=='1')return path;return path+'?'+new URLSearchParams({bookingId:q.get('bookingId')||'',assetType:q.get('assetType')||'',assetId:q.get('assetId')||'',review:'1'});}
  bookingAssetName(b:any):string{return b.assetName||this.assets.find(a=>a.assetType===b.assetType&&a.id===b.assetId)?.name||this.fr('Rental listing','Bien loué');}
  bookingCover(b:any):string {
@@ -141,6 +145,27 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
   return [{id:'given',label:this.fr('Reviews I left','Avis que j’ai laissés'),hint:this.owner?this.fr('Your reviews of renters.','Vos avis sur les locataires.'):this.fr('Your reviews of rented listings.','Vos avis sur les biens loués.'),rows:inGroup(given)},
    {id:'received',label:this.fr('Reviews I received','Avis que j’ai reçus'),hint:this.owner?this.fr('Reviews left by renters.','Les avis laissés par vos locataires.'):this.fr('What owners wrote about you.','Les avis laissés sur vous par les propriétaires.'),rows:inGroup(received)},
    {id:'legacy',label:this.fr('Older reviews','Anciens avis'),hint:'',rows:rows.filter(r=>r.direction!==given&&r.direction!==received)}].filter(g=>g.id!=='legacy'||g.rows.length);
+ }
+ reservationStateLabel(status:unknown):string{
+  const labels:Record<string,[string,string]>={
+   pending:['Pending','En attente'],confirmed:['Confirmed','Confirmée'],completed:['Completed','Terminée'],
+   cancelled:['Cancelled','Annulée'],rejected:['Declined','Refusée']
+  };
+  const label=typeof status==='string'?labels[status]:undefined;
+  return label?this.fr(...label):this.fr('Unknown','Non renseigné');
+ }
+ reservationPaymentLabel(b:any):string{
+  const refund=b.cancellation?.status;
+  if(refund==='refund_pending')return this.fr('Refund pending','Remboursement en cours');
+  if(refund==='refund_failed')return this.fr('Refund failed','Remboursement échoué');
+  const label:Record<string,[string,string]>={
+   paid:['Paid in full','Payé intégralement'],deposit_paid:['Deposit paid','Acompte ou frais payés'],
+   partially_paid:['Partially paid','Partiellement payé'],authorized:['Authorized','Paiement autorisé'],
+   unpaid:['Unpaid','Non payé']
+  };
+  const state=b.paymentStatus;
+  const copy=typeof state==='string'?label[state]:undefined;
+  return copy?this.fr(...copy):this.fr('Unknown','Non renseigné');
  }
  private readonly reservationDateFormats=new Map<string,Intl.DateTimeFormat>();
  reservationDate(value:unknown):string{

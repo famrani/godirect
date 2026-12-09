@@ -1,3 +1,4 @@
+import {isLiveBookingOfferTest} from './booking-offer.js';
 import {randomUUID} from 'node:crypto';
 import type {Request, Response} from 'express';
 import type Stripe from 'stripe';
@@ -11,7 +12,7 @@ import {platformAdministrator} from './account-access.service.js';
 import {requireUser} from './stripe-auth.service.js';
 
 const hour = 3600000;
-const rentalTypes = ['car', 'property', 'boat'] as const;
+const rentalTypes = ['car', 'property', 'boat', 'parking'] as const;
 
 export function platformRentalBookingPath(type: unknown, assetId: unknown, bookingId: unknown): string {
   const validId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value);
@@ -200,14 +201,16 @@ export class PlatformRentalPayment {
   };
 
   start() {
-    if (!ownerStripeTestMode()) return;
+    const test=ownerStripeTestMode();
+    const liveAsset=process.env.STRIPE_BOOKING_OFFER_LIVE_ASSET_ID;
+    if (!test && !isLiveBookingOfferTest(liveAsset)) return;
     let running = false;
     const tick = async () => {
       if (running) return;
       running = true;
       try {
         for (const type of rentalTypes) {
-          await this.reconcileType(type);
+          await this.reconcileType(type,test?undefined:liveAsset);
         }
       } catch {
         console.warn('[Stripe] Platform rental reconciliation unavailable');
@@ -219,11 +222,19 @@ export class PlatformRentalPayment {
     setInterval(() => void tick(), 60000).unref();
   }
 
-  private async reconcileType(type: typeof rentalTypes[number]) {
-    const assets = (await this.store.db.ref(`bookings/${type}`).once('value')).val() || {};
+  private async reconcileType(type: typeof rentalTypes[number], scopedAsset?:string) {
+    const snapshot=await this.store.db.ref(scopedAsset?`bookings/${type}/${scopedAsset}`:`bookings/${type}`).once('value');
+    const assets=scopedAsset?{[scopedAsset]:snapshot.val()}:snapshot.val()||{};
     for (const [assetId, bookings] of Object.entries<any>(assets)) {
       for (const [bookingId, b] of Object.entries<any>(bookings || {})) {
-        if (!isPilot(b) || !['checkout','authorized','releasing','capturing','captured','transferring','refunding'].includes(b.platformRental.state)) continue;
+        if (b?.acceptedOffer) {
+          try {
+            const path=platformRentalBookingPath(type,assetId,bookingId);
+            if(matchesBookingPath(b,path))await this.reconcileOffer(this.store.db.ref(path),b);
+          } catch { console.warn('[Stripe] Offer transfer needs reconciliation',type,bookingId); }
+          continue;
+        }
+        if (scopedAsset || !isPilot(b) || !['checkout','authorized','releasing','capturing','captured','transferring','refunding'].includes(b.platformRental.state)) continue;
         try {
           const path = platformRentalBookingPath(type,assetId,bookingId);
           if (!matchesBookingPath(b,path)) continue;
@@ -233,6 +244,61 @@ export class PlatformRentalPayment {
         }
       }
     }
+  }
+
+  private async reconcileOffer(ref: ReturnType<FirebaseService['db']['ref']>, b:any) {
+    const eligible=(current:any)=>{
+      const offer=current.acceptedOffer;
+      const live=isLiveBookingOfferTest(current.assetId);
+      return (current.stripeMode==='test'?ownerStripeTestMode():current.stripeMode==='live'&&live)&&current.status==='confirmed'&&!closed(current)&&
+        !offer?.incident&&Number.isFinite(offer?.handoverAt)&&Date.now()>=offer.handoverAt+24*hour&&
+        Number(current.rentalAmount)>0&&offer?.paidIntentId===current.workflow?.depositPaidProof?.intentId&&
+        ['paid','transferring'].includes(offer?.state);
+    };
+    if(!eligible(b))return;
+    const flow=b.acceptedOffer;
+    const owner=(await this.store.db.ref(`owners/${b.ownerId}`).once('value')).val();
+    const asset=await findAsset(this.store,b.assetId,b.assetType);
+    if(asset?.ownerId!==b.ownerId||owner?.uid!==b.ownerId||ownerStripeAccountId(owner)!==flow.payoutAccount)return;
+    const account=await this.stripe.accounts.retrieve(flow.payoutAccount);
+    if(b.stripeMode==='test')assertOwnerTestAccount(account,b.ownerId);
+    if(account.capabilities?.transfers!=='active')return;
+    const intent=await this.stripe.paymentIntents.retrieve(flow.paidIntentId,{expand:['latest_charge.balance_transaction']});
+    const charge=intent.latest_charge as Stripe.Charge|null;
+    if(intent.livemode!==(b.stripeMode==='live')||intent.status!=='succeeded'||intent.metadata?.bookingId!==b.id||
+      intent.metadata?.assetId!==b.assetId||intent.metadata?.ownerId!==b.ownerId||intent.metadata?.combinedBookingOffer!=='1'||
+      intent.amount_received!==Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100)||
+      intent.currency!==String(b.currency).toLowerCase()||!charge||charge.disputed||charge.amount_refunded)return;
+    const group=`gd-offer-${intent.id}`;
+    const transfers=await this.stripe.transfers.list({transfer_group:group,limit:2});
+    const existing=transfers.data[0];
+    const balance=charge.balance_transaction;
+    if(!balance||typeof balance==='string')return;
+    if(balance.currency!==intent.currency||balance.amount!==intent.amount_received||
+        !Number.isSafeInteger(balance.fee)||balance.fee<0)return;
+    const calculatedMinor=Math.max(0,Math.round(intent.amount_received*95/100)-balance.fee);
+    // Finish recording legacy transfers if Stripe accepted them before this rule was deployed.
+    const expectedMinor=flow.ownerTransferMinor??(existing&&flow.state==='transferring'&&existing.amount===minor(b)?existing.amount:calculatedMinor);
+    if(transfers.data.length>1||(existing&&(existing.destination!==flow.payoutAccount||existing.amount!==expectedMinor||
+      existing.currency!==intent.currency||existing.source_transaction!==charge.id||existing.reversed||existing.amount_reversed>0)))
+      throw fail(409,'rental_transfer_scope_mismatch');
+    const claimed=await updateExisting(ref,current=>{
+      const offer=current.acceptedOffer;
+      if(!eligible(current)||offer.paidIntentId!==intent.id||offer.payoutAccount!==flow.payoutAccount||
+          (offer.ownerTransferMinor!==undefined&&offer.ownerTransferMinor!==expectedMinor))return;
+      return {...current,acceptedOffer:{...offer,state:'transferring',ownerTransferMinor:expectedMinor,stripeFeeMinor:balance.fee},
+        checkoutOperations:{...current.checkoutOperations,offerTransfer:true}};
+    });
+    if(!claimed.committed)return;
+    const transfer=existing||(expectedMinor>0?await this.stripe.transfers.create({amount:expectedMinor,currency:intent.currency,
+      destination:flow.payoutAccount,source_transaction:charge.id,transfer_group:group},
+      {idempotencyKey:group}):null);
+    await updateExisting(ref,current=>{
+      if(current.acceptedOffer?.state!=='transferring'||current.acceptedOffer.paidIntentId!==intent.id)return;
+      const checkoutOperations={...current.checkoutOperations};
+      delete checkoutOperations.offerTransfer;
+      return {...current,checkoutOperations,acceptedOffer:{...current.acceptedOffer,state:'transferred',...(transfer?{transferId:transfer.id}:{})}};
+    });
   }
 
   private async advance(ref: ReturnType<FirebaseService['db']['ref']>, b: any) {

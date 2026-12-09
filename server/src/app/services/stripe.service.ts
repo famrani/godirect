@@ -81,12 +81,12 @@ export class StripeService {
     if(['payment_intent.succeeded','setup_intent.succeeded','payment_intent.payment_failed','payment_intent.canceled','setup_intent.setup_failed','setup_intent.canceled'].includes(event.type)) {
       const intent:any=event.data.object;
       if(!accountId||intent.metadata?.platform!=='godirect'||(intent.metadata?.paymentScope==='platform_booking')!==platformBooking)return res.json({received:true});
-      let record=(await this.firebase.db.ref(`payments/${intent.id}`).once('value')).val();
-      if(!record&&platformBooking&&intent.metadata?.hostedFeeAttempt){
+      if(platformBooking&&intent.metadata?.hostedFeeAttempt){
         if(event.type!=='payment_intent.succeeded')return res.json({received:true});
-        record=await this.recordHostedFee(intent);
-        if(!record)return res.status(409).json({error:'booking_payment_mismatch'});
+        await this.applyHostedFee(intent,event.id);
+        return res.json({received:true});
       }
+      const record=(await this.firebase.db.ref(`payments/${intent.id}`).once('value')).val();
       // Return a retryable error if Stripe delivered before checkout persistence.
       if(!record&&!platformBooking){
         // R22.4 stored random payment keys and did not include bookingPath metadata.
@@ -111,12 +111,7 @@ export class StripeService {
           if(Number(expected)!==record.amount||String(b.currency).toLowerCase()!==record.currency)return;
           const field=record.kind==='booking_deposit'?'depositPaid':record.kind==='balance'?'balancePaid':'warrantyProvided';
           if(b.workflow?.[field+'Proof']?.intentId===intent.id)return b;
-          const checkoutOperations={...b.checkoutOperations};
-          if(platformBooking&&intent.metadata?.hostedFeeAttempt){
-            if(b.hostedBookingFee?.attempt!==intent.metadata.hostedFeeAttempt||b.workflow?.depositPaid)return;
-            delete checkoutOperations.hostedBookingFee;
-          }
-          return advanceReservation({...b,checkoutOperations,workflow:{...(b.workflow||{}),[field]:true,
+          return advanceReservation({...b,workflow:{...(b.workflow||{}),[field]:true,
             [field+'Proof']:{kind:record.kind,intentId:intent.id,eventId:event.id,accountId,verifiedAt:new Date().toISOString(),...(record.kind==='security_deposit'?{paymentMethodId:String(intent.payment_method),customerId:String(intent.customer||'')}:{})}},updatedAt:new Date().toISOString()});
         });
         if(!result.committed)return res.status(409).json({error:'booking_payment_mismatch'});
@@ -124,12 +119,63 @@ export class StripeService {
       const saved=await updateExisting(this.firebase.db.ref(`payments/${intent.id}`),(old:any)=>({...old,status:old.status==='succeeded'?'succeeded':intent.status,webhookEventId:event.id,updatedAt:new Date().toISOString()}));
       if(!saved.committed)return res.status(503).json({error:'payment_record_update_retry'});
       const b=(await this.firebase.db.ref(record.bookingPath).once('value')).val();
-      if(success){await emitNotification(this.firebase,{key:intent.id,kind:platformBooking&&record.kind==='booking_deposit'?'payment.platform_booking_fee':'payment.'+record.kind,type:record.bookingPath.split('/')[1],assetId:record.bookingPath.split('/')[2],ownerId:record.ownerId,bookingId:record.bookingId,...(record.kind==='security_deposit'?{}:{amount:record.amount,currency:record.currency})});if(b?.status==='confirmed')await emitNotification(this.firebase,{key:b.id+'|confirmed',kind:'booking.confirmed',type:b.assetType,assetId:b.assetId,ownerId:b.ownerId,bookingId:b.id});}
+      if(success){await emitNotification(this.firebase,{key:intent.id,kind:platformBooking&&record.kind==='booking_deposit'?'payment.platform_booking_fee':'payment.'+record.kind,type:record.bookingPath.split('/')[1],assetId:record.bookingPath.split('/')[2],ownerId:record.ownerId,bookingId:record.bookingId,...(record.kind==='security_deposit'?{}:{amount:record.goDirectBookingFeeAmount??record.amount,currency:record.currency})});if(b?.status==='confirmed')await emitNotification(this.firebase,{key:b.id+'|confirmed',kind:'booking.confirmed',type:b.assetType,assetId:b.assetId,ownerId:b.ownerId,bookingId:b.id});}
       else if(event.type.endsWith('.payment_failed'))await emitNotification(this.firebase,{key:event.id,kind:'payment.failed',type:record.bookingPath.split('/')[1],assetId:record.bookingPath.split('/')[2],ownerId:record.ownerId,bookingId:record.bookingId});
       await this.cancellations.reconcilePayment(intent.id,accountId);
     }
     return res.json({received:true});
   };
+
+  async reconcileHostedFee(bookingPath:string,b:any):Promise<boolean>{
+    const flow=b.hostedBookingFee;
+    if(!flow?.sessionId)return false;
+    const session=await this.stripe.checkout.sessions.retrieve(flow.sessionId,{expand:['payment_intent']});
+    if(session.status!=='complete'||session.payment_status!=='paid')return false;
+    const intent=session.payment_intent;
+    if(!intent||typeof intent==='string'||session.mode!=='payment'||intent.metadata?.bookingPath!==bookingPath||
+        intent.metadata?.hostedFeeAttempt!==flow.attempt||session.amount_total!==intent.amount_received){
+      throw Object.assign(Error('booking_payment_mismatch'),{status:409});
+    }
+    await this.applyHostedFee(intent,undefined,flow.sessionId);
+    return true;
+  }
+
+  private async applyHostedFee(intent:Stripe.PaymentIntent,eventId?:string,sessionId?:string){
+    const mismatch=()=>Object.assign(Error('booking_payment_mismatch'),{status:409});
+    const m=intent.metadata;
+    if(m.platform!=='godirect'||m.paymentScope!=='platform_booking'||!m.hostedFeeAttempt)throw mismatch();
+    const record=await this.recordHostedFee(intent);
+    if(!record||record.bookingPath!==m.bookingPath||record.bookingId!==m.bookingId||record.ownerId!==m.ownerId||
+        record.kind!=='booking_deposit'||record.stripeConnectedAccountId!==PLATFORM_BOOKING_ACCOUNT||
+        record.stripeMode!==(intent.livemode?'live':'test')||Math.round(record.amount*100)!==intent.amount_received||
+        record.currency!==intent.currency)throw mismatch();
+    const combined=m.combinedBookingOffer==='1';
+    const result=await updateExisting(this.firebase.db.ref(record.bookingPath),(b:any)=>{
+      const flow=b.hostedBookingFee;
+      if(b.id!==record.bookingId||b.ownerId!==record.ownerId||b.stripeMode!==record.stripeMode||
+          b.platformBookingFee!==true||flow?.attempt!==m.hostedFeeAttempt||(sessionId&&flow.sessionId!==sessionId)||
+          combined!==!!b.acceptedOffer||(combined&&!flow.payoutAccount))return;
+      const expected=combined?Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100):Math.round(Number(b.bookingDeposit)*100);
+      if(expected!==intent.amount_received||String(b.currency).toLowerCase()!==record.currency)return;
+      if(b.workflow?.depositPaidProof?.intentId===intent.id)return b;
+      if(b.workflow?.depositPaid)return;
+      const checkoutOperations={...b.checkoutOperations};
+      delete checkoutOperations.hostedBookingFee;
+      return advanceReservation({...b,checkoutOperations,
+        ...(combined?{acceptedOffer:{...b.acceptedOffer,state:'paid',paidIntentId:intent.id,payoutAccount:flow.payoutAccount}}:{}),
+        workflow:{...b.workflow,depositPaid:true,...(combined?{balancePaid:true}:{}),
+          depositPaidProof:{kind:'booking_deposit',intentId:intent.id,...(eventId?{eventId}:{}),
+            accountId:PLATFORM_BOOKING_ACCOUNT,verifiedAt:new Date().toISOString()}},updatedAt:new Date().toISOString()});
+    });
+    if(!result.committed)throw mismatch();
+    if(eventId)await this.firebase.db.ref(`payments/${intent.id}`).update({webhookEventId:eventId});
+    const b=result.snapshot.val();
+    await emitNotification(this.firebase,{key:intent.id,kind:'payment.platform_booking_fee',type:b.assetType,assetId:b.assetId,
+      ownerId:b.ownerId,bookingId:b.id,amount:record.goDirectBookingFeeAmount??record.amount,currency:record.currency});
+    if(b.status==='confirmed')await emitNotification(this.firebase,{key:b.id+'|confirmed',kind:'booking.confirmed',type:b.assetType,
+      assetId:b.assetId,ownerId:b.ownerId,bookingId:b.id});
+    await this.cancellations.reconcilePayment(intent.id,PLATFORM_BOOKING_ACCOUNT);
+  }
 
   private validBookingPath(path: unknown): path is string {
     return typeof path==='string'&&/^bookings\/(boat|car|parking|property|pool)\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(path);
@@ -140,7 +186,9 @@ export class StripeService {
     if(m.kind!=='booking_deposit'||!this.validBookingPath(m.bookingPath))return null;
     const b=(await this.firebase.db.ref(m.bookingPath).once('value')).val();
     const flow=b?.hostedBookingFee;
-    const amount=Number(b?.bookingDeposit),currency=String(b?.currency).toLowerCase();
+    const combined=m.combinedBookingOffer==='1';
+    if(combined&&(!b?.acceptedOffer||!flow?.payoutAccount))return null;
+    const amount=combined?Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100)/100:Number(b?.bookingDeposit),currency=String(b?.currency).toLowerCase();
     const stripeMode=intent.livemode?'live':'test';
     if(b?.platformBookingFee!==true||b.id!==m.bookingId||b.assetId!==m.assetId||b.ownerId!==m.ownerId||
         b.stripeMode!==stripeMode||flow?.attempt!==m.hostedFeeAttempt||
@@ -150,7 +198,7 @@ export class StripeService {
     const record={id:intent.id,stripeMode,bookingId:b.id,bookingPath:m.bookingPath,ownerId:b.ownerId,
       assetId:b.assetId,customerUid:flow.uid,customerEmail:String(b.customerEmail||''),kind:'booking_deposit',
       amount,currency,stripePaymentIntentId:intent.id,stripeConnectedAccountId:PLATFORM_BOOKING_ACCOUNT,
-      goDirectBookingFeeAmount:amount,goDirectCommissionAmount:0,goDirectCommissionPercent:0,status:'succeeded',
+      goDirectBookingFeeAmount:Number(b.bookingDeposit),goDirectCommissionAmount:0,goDirectCommissionPercent:0,status:'succeeded',
       createdAt:new Date(intent.created*1000).toISOString()};
     const result=await this.firebase.db.ref(`payments/${intent.id}`).transaction(old=>old||record,undefined,false);
     await this.firebase.db.ref(`paymentsByBooking/${b.id}/${intent.id}`).set(true);

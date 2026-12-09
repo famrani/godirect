@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {handoverCode,offerHandoverCodeAvailable} from './booking-offer.js';
 import {bookingFee,bookingFeeStripeMode} from './booking-fee-policy.js';
 import {stripeTestNamespace} from './owner-stripe-mode.js';
 import {platformRentalPilot} from './platform-rental-payment.js';
@@ -38,6 +40,9 @@ const resourceSchema = z.object({
   customerName:z.string().min(1), customerEmail:z.string().email(), customerPhone:z.string().optional().default(''),
   guests:z.number().int().min(1).optional().default(1), vehiclePlate:z.string().optional().default(''), comments:z.string().optional().default('')
 });
+
+// A quote is available before the renter has supplied personal details.
+const resourceQuoteSchema=resourceSchema.pick({assetId:true,startAt:true,endAt:true,guests:true,paymentMode:true});
 
 function validBookingDates(startAt:string,endAt:string):boolean {
   // Require an ISO date/time with explicit timezone, avoiding server-local timezone ambiguity.
@@ -200,14 +205,15 @@ export class BookingsService {
   }
 
   resourceQuote = (type:'parking'|'property'|'pool'|'boat') => async (req:Request,res:Response) => {
-    const p=resourceSchema.parse(req.body);
+    const p=resourceQuoteSchema.parse(req.body);
     if(!validBookingDates(p.startAt,p.endAt)) return res.status(400).json({error:'invalid_booking_dates'});
     const asset=await findAsset(this.firebase,p.assetId,type);
     if(!asset) return res.status(404).json({error:'asset_not_found'});
     if(!await this.bookingSite(req,res,asset,p.assetId))return;
     const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(409).json({error:publicationIssue});
     if(String(asset.assetType)!==type) return res.status(400).json({error:`asset_is_not_${type}`});
-    if(type==='property' && Number(p.guests)>Number(asset?.properties?.guests||999)) return res.status(400).json({error:'too_many_guests'});
+    const maxGuests=type==='property'?propertyGuestCapacity(asset):null;
+    if(maxGuests!==null&&p.guests>maxGuests)return res.status(400).json({error:'too_many_guests',maxGuests});
     if(blocked(asset,p.startAt,p.endAt)||await this.overlaps(p.assetId,p.startAt,p.endAt)) return res.status(409).json({error:'asset_unavailable'});
     if(p.paymentMode==='cash'&&asset.properties?.acceptCash!==true)return res.status(409).json({error:'cash_not_available'});
     const quote=this.resourcePrice(asset,p.startAt,p.endAt,type);return res.json({...quote,platformBookingFee:true,bookingDeposit:bookingFee(quote.rentalAmount)});
@@ -221,7 +227,8 @@ export class BookingsService {
     if(!await this.bookingSite(req,res,asset,p.assetId))return;
     const publicationIssue=await listingPublicationIssue(this.firebase,String(asset.assetType),String(p.assetId),asset);if(publicationIssue)return res.status(409).json({error:publicationIssue});
     if(String(asset.assetType)!==type) return res.status(400).json({error:`asset_is_not_${type}`});
-    if(type==='property' && Number(p.guests)>Number(asset?.properties?.guests||999)) return res.status(400).json({error:'too_many_guests'});
+    const maxGuests=type==='property'?propertyGuestCapacity(asset):null;
+    if(maxGuests!==null&&p.guests>maxGuests)return res.status(400).json({error:'too_many_guests',maxGuests});
     if(blocked(asset,p.startAt,p.endAt)||await this.overlaps(p.assetId,p.startAt,p.endAt)) return res.status(409).json({error:'asset_unavailable'});
     const identity=await this.creationIdentity(req,res,asset,p);if(!identity)return;
     if(p.paymentMode==='cash'&&asset.properties?.acceptCash!==true)return res.status(409).json({error:'cash_not_available'});
@@ -342,6 +349,11 @@ export class BookingsService {
     if(!await matchesSite(this.firebase,String(req.headers.host||''),type,assetId))return res.status(404).json({error:'booking_not_found'});
     const booking=(await this.firebase.db.ref(this.bookingPath(type,assetId,bookingId)).once('value')).val();
     if(!booking||String(booking.customerId)!==uid)return res.status(404).json({error:'booking_not_found'});
+    if(req.query.handoverCode==='1'){
+      res.setHeader('Cache-Control','private, no-store');
+      if(!offerHandoverCodeAvailable(booking,Date.now()))return res.status(409).json({error:'booking_handover_unavailable'});
+      return res.json({code:handoverCode(booking)});
+    }
     return res.json(await this.reviewableBooking(booking,'client'));
   };
   customerCancelRequest=async(req:Request,res:Response)=>{
@@ -425,8 +437,57 @@ export class BookingsService {
     }catch{return res.json({...view,renterReviewsUnavailable:true});}
     finally{clearTimeout(timer);}
   };
-  customerBookingPatch=async(req:Request,res:Response)=>this.editReservation(req,res,false);
-  adminBookingPatch=async(req:Request,res:Response)=>this.editReservation(req,res,true);
+  customerBookingPatch=async(req:Request,res:Response)=>req.body?.securityDepositChange
+    ?this.changeSecurityDeposit(req,res,false):this.editReservation(req,res,false);
+  adminBookingPatch=async(req:Request,res:Response)=>req.body?.securityDepositChange
+    ?this.changeSecurityDeposit(req,res,true):this.editReservation(req,res,true);
+
+  private async changeSecurityDeposit(req:Request,res:Response,ownerAction:boolean){
+    res.setHeader('Cache-Control','private, no-store');
+    const {type,assetId,bookingId}=req.params;
+    if(typeof type!=='string'||!['boat','car','parking','property','pool'].includes(type)||
+        typeof assetId!=='string'||typeof bookingId!=='string'||
+        !/^[-\w]+$/.test(assetId)||!/^[-\w]+$/.test(bookingId))return res.status(400).json({error:'invalid_booking_scope'});
+    const actor=await this.authenticatedCustomer(req,res);
+    if(!actor)return;
+    if(!await matchesSite(this.firebase,String(req.headers.host||''),type,assetId))return res.status(404).json({error:'booking_not_found'});
+    const input=ownerAction
+      ?z.object({action:z.literal('propose'),amountMinor:z.number().int().min(0).max(100000000)}).safeParse(req.body.securityDepositChange)
+      :z.object({action:z.enum(['accept','decline']),proposalId:z.string().uuid()}).safeParse(req.body.securityDepositChange);
+    if(!input.success)return res.status(400).json({error:'invalid_security_deposit_change'});
+    const path=this.bookingPath(type,assetId,bookingId),ref=this.firebase.db.ref(path);
+    const booking=(await ref.once('value')).val();
+    const actorField=ownerAction?'ownerId':'customerId';
+    if(booking?.[actorField]!==actor.uid)return res.status(404).json({error:'booking_not_found'});
+    const asset=await findAsset(this.firebase,assetId,type);
+    if(!asset||asset.deletedAt||asset.ownerId!==booking.ownerId)return res.status(409).json({error:'security_deposit_change_unavailable'});
+    const ledger=await bookingPayments(this.firebase,bookingId);
+    if(ledger.some(row=>['security_deposit','security_payment'].includes(row.kind)&&row.status!=='canceled'))
+      return res.status(409).json({error:'security_deposit_change_unavailable'});
+    const data=input.data,now=new Date(),at=now.toISOString(),proposalId=randomUUID();
+    const result=await updateExisting(ref,current=>{
+      if(current[actorField]!==actor.uid||current.ownerId!==asset.ownerId||current.acceptedOffer?.state!=='paid'||
+          current.workflow?.depositPaid!==true||current.workflow?.balancePaid!==true||
+          current.workflow?.warrantyProvided||current.workflow?.warrantyProvidedProof||current.warrantyConsent||
+          current.securityDepositCheckoutStartedAt||Object.values(current.checkoutOperations||{}).some(Boolean)||
+          Object.keys(current.warrantyCharges||{}).length||cancellationBlocksPayment(current)||
+          !['pending','confirmed'].includes(current.status)||Date.parse(current.startAt)<=now.getTime())return;
+      if(data.action==='propose'){
+        const currentMinor=Math.round(Number(current.securityDeposit)*100);
+        if(data.amountMinor===currentMinor)return;
+        return {...current,securityDepositProposal:{id:proposalId,amountMinor:data.amountMinor,previousMinor:currentMinor,status:'pending',proposedAt:at},updatedAt:at};
+      }
+      const proposal=current.securityDepositProposal;
+      if(proposal?.status!=='pending'||proposal.id!==data.proposalId||
+          proposal.previousMinor!==Math.round(Number(current.securityDeposit)*100))return;
+      const decision={...proposal,status:data.action==='accept'?'accepted':'declined',respondedAt:at};
+      if(data.action==='decline')return {...current,securityDepositProposal:decision,updatedAt:at};
+      const securityDeposit=proposal.amountMinor/100;
+      return advanceReservation({...current,securityDeposit,pricing:{...current.pricing,securityDeposit},securityDepositProposal:decision,updatedAt:at});
+    });
+    if(!result.committed)return res.status(409).json({error:'security_deposit_change_unavailable'});
+    return res.json(await this.reviewableBooking(result.snapshot.val(),ownerAction?'owner':'client'));
+  }
 
   private async editReservation(req:Request,res:Response,admin:boolean){
     let scoped:any;let uid='';
@@ -460,8 +521,8 @@ export class BookingsService {
     const carFields=['additionalDriver','childSeat','pickupLocation','returnLocation','driverAge','licenseCountry'];
     if(type!=='car'&&carFields.some(k=>p[k]!==undefined))return res.status(400).json({error:'car_only_fields'});
     if(p.guests!==undefined&&type==='car')return res.status(400).json({error:'invalid_resource_fields'});
-    const capacity=Number(scoped.asset?.properties?.guests||scoped.asset?.pool?.capacity||scoped.asset?.capacity||999);
-    if(p.guests!==undefined&&p.guests>capacity)return res.status(400).json({error:'too_many_guests'});
+    const capacity=type==='property'?propertyGuestCapacity(scoped.asset):Number(scoped.asset?.properties?.guests||scoped.asset?.pool?.capacity||scoped.asset?.capacity||999);
+    if(p.guests!==undefined&&capacity!==null&&p.guests>capacity)return res.status(400).json({error:'too_many_guests',maxGuests:capacity});
     const extras={...(old.extras||{}),additionalDriver:p.additionalDriver??old.extras?.additionalDriver??false,childSeat:p.childSeat??old.extras?.childSeat??false};
     const extrasChanged=type==='car'&&(extras.additionalDriver!==!!old.extras?.additionalDriver||extras.childSeat!==!!old.extras?.childSeat);
     const moneyChanged=['rentalAmount','bookingDeposit','securityDeposit'].some(k=>p[k]!==undefined&&Number(p[k])!==Number(old[k]));
@@ -497,7 +558,7 @@ export class BookingsService {
       if(cancellationLocked(current)){failure='cancellation_in_progress';return;}
       if(!current||String(current.updatedAt||current.createdAt||'')!==expected||(admin?current.ownerId!==scoped.asset.ownerId:current.customerId!==uid))return;
       if(!admin&&['cancelled','rejected','completed'].includes(current.status)){failure='booking_closed';return;}
-      if(priceChanged&&(current.cashSettlement||current.paymentCheckoutStartedAt)){failure='financial_changes_locked';return;}
+      if(priceChanged&&(current.acceptedOffer||current.cashSettlement||current.paymentCheckoutStartedAt)){failure='financial_changes_locked';return;}
       if(datesChanged&&Object.values(rows).some((b:any)=>b.id!==old.id&&!['cancelled','rejected'].includes(b.status)&&Date.parse(b.startAt)<Date.parse(endAt)&&Date.parse(b.endAt)>Date.parse(startAt))){failure='asset_unavailable';return;}
       let next:any={...current,...changes,updatedAt:new Date(Math.max(Date.now(),Date.parse(current.updatedAt||current.createdAt||'')+1||0)).toISOString()};
       if(!view.financialReviewRequired)next.workflow={...(current.workflow?.version===25?current.workflow:view.workflow)};
@@ -540,4 +601,12 @@ export class BookingsService {
     // Refuse access until a verified authorization layer is wired to this endpoint.
     return res.status(403).json({error:'owner_auth_required'});
   };
+}
+
+function propertyGuestCapacity(asset:any):number|null{
+  for(const value of [asset?.properties?.guests,asset?.properties?.capacity,asset?.capacity]){
+    const count=Number(value);
+    if(Number.isSafeInteger(count)&&count>0)return count;
+  }
+  return null;
 }

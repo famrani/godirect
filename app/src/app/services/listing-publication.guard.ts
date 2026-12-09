@@ -21,12 +21,20 @@ export class ListingPublicationGuard implements CanActivateChild{
    }catch{}
    return this.router.createUrlTree(['/__asset_unavailable'],{queryParams:{reason:'management'}});
   }
-  if(differentAsset)return this.router.parseUrl('/__asset_unavailable');
   // The public landing page needs no Firebase login, including on a fresh dedicated hostname.
   const landing=!section||section==='home';
   const visibility='/api/listings/'+encodeURIComponent(type)+'/'+encodeURIComponent(id)+'/visibility';
   let publicLookupFailed=false;
-  if(landing){try{const v=await firstValueFrom(this.http.get<any>(visibility));if(v?.public===true)return true;}catch{publicLookupFailed=true;}}
+  if(landing||differentAsset){
+   try{
+    const v=await firstValueFrom(this.http.get<any>(visibility));
+    if(differentAsset&&v?.siteMatches!==true)return this.router.parseUrl('/__asset_unavailable');
+    if(landing&&v?.public===true)return true;
+   }catch{
+    publicLookupFailed=true;
+    if(differentAsset)return this.router.createUrlTree(['/__asset_unavailable'],{queryParams:{reason:'lookup'}});
+   }
+  }
   let headers;try{headers=await this.auth.headers();}catch{}
   await this.access.refresh(type,id);
   const manager=this.access.canManageFor(type,id);

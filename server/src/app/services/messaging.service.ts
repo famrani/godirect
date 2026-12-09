@@ -1,3 +1,6 @@
+import {offerDraft,makeOffer,acceptOffer,offerHandoverReady,offerHandoverCodeAvailable,handoverCode,handoverMismatch} from './booking-offer.js';
+import {updateExisting} from './existing-transaction.js';
+import {cancellationBlocksPayment} from './cancellation.service.js';
 import {ownerSitePrefix} from './asset-prefix.js';
 import {platformManagement} from './asset-delegation.js';
 import {assertRegistrationPhone} from './registration-phone.js';
@@ -40,8 +43,17 @@ export class MessagingService{
  async access(user:any,id:string){const [root,snap]=await Promise.all([this.root(),this.store.db.ref(`messageThreads/${id}`).once('value')]);const t=snap.val();if(!t||!canMessage(root,user,t))throw fail('message_access_denied');return t;}
  private async mutate(user:any,id:string,change:(root:any)=>void):Promise<any>{await this.store.db.ref().once('value');const result=await this.store.db.ref().transaction((root:any)=>{if(root===null)return null;if(!canMessage(root,user,root.messageThreads?.[id]))return;change(root);return root;},undefined,false);if(!result.committed)throw fail('message_access_denied');return result.snapshot.val();}
  routes(app:Express){const wrap=(fn:(req:Request,res:Response)=>Promise<any>)=>(req:Request,res:Response,next:any)=>{res.setHeader('Cache-Control','no-store');void fn(req,res).catch(next);};
- app.delete('/api/messaging/threads/:threadId',wrap(async(req,res)=>{const user=await this.user(req),id=this.id(req);await this.mutate(user,id,root=>clearConversation(root,id,user));return res.json({ok:true,scope:'self'});}));
- app.delete('/api/messaging/threads/:threadId/messages/:messageId',wrap(async(req,res)=>{const user=await this.user(req),id=this.id(req),messageId=String(req.params.messageId||'');if(!/^[-\w]{20}$/.test(messageId))throw fail('invalid_message',400);const result=await this.mutate(user,id,root=>deleteOwnMessage(root,id,messageId,user));return res.json({ok:true,scope:result.messageMessages?.[id]?.[messageId]?.senderId===user.uid?'everyone':'self'});}));
+ app.delete('/api/messaging/threads/:threadId',wrap(async(req,res)=>{const user=await this.user(req),id=this.id(req);await this.mutate(user,id,root=>{
+ const t=root.messageThreads[id];
+ const active=Object.values<any>(root.messageMessages?.[id]||{}).some(m=>{
+  if(!m.bookingOffer?.bookingId)return false;
+  const booking=root.bookings?.[t.type]?.[t.assetId]?.[m.bookingOffer.bookingId];
+  return booking?.acceptedOffer&&booking.acceptedOffer.state!=='transferred'&&!['cancelled','rejected'].includes(booking.status);
+ });
+ if(active)throw fail('booking_offer_handover_pending',409);
+ clearConversation(root,id,user);
+ });return res.json({ok:true,scope:'self'});}));
+ app.delete('/api/messaging/threads/:threadId/messages/:messageId',wrap(async(req,res)=>{const user=await this.user(req),id=this.id(req),messageId=String(req.params.messageId||'');if(!/^[-\w]{20}$/.test(messageId))throw fail('invalid_message',400);const result=await this.mutate(user,id,root=>{if(root.messageMessages?.[id]?.[messageId]?.bookingOffer?.bookingId)throw fail('booking_offer_handover_pending',409);deleteOwnMessage(root,id,messageId,user);});return res.json({ok:true,scope:result.messageMessages?.[id]?.[messageId]?.senderId===user.uid?'everyone':'self'});}));
  app.post('/api/messaging/threads/:threadId/open',wrap(async(req,res)=>{const user=await this.user(req),id=this.id(req),root=await this.mutate(user,id,r=>reopenConversation(r,id,user.uid));return res.json({...personalThread(root,id,root.messageThreads[id],user.uid),...listingOwnerDetails(root,user,root.messageThreads[id]),bookingContext:bookingMessageContext(root,root.messageThreads[id])});}));
  app.get('/api/messaging/contact',wrap(async(req,res)=>{const user=await this.user(req),type=String(req.query.type||''),assetId=String(req.query.assetId||'');const c=await this.contactContext(user,type,assetId);return res.json({assetName:String(c.asset.name||assetId),contacts:c.contacts,defaultRecipientId:c.defaultRecipientId,pricing:{basePrice:Number(c.asset.pricing?.basePrice||0),currency:String(c.asset.pricing?.currency||'EUR'),pricingUnit:String(c.asset.pricing?.pricingUnit||'day')}});}));
  app.post('/api/messaging/contact',wrap(async(req,res)=>{
@@ -107,8 +119,56 @@ export class MessagingService{
   if(original&&!original.deletedAt)row.replyTo={senderName:String(original.senderName||''),text:Array.from(String(original.text||'')).slice(0,180).join('')};
   return row;
  }));await this.access(user,id);return res.json({messages,hasMore:rows.length>50});}));
- app.post('/api/messaging/threads/:threadId/messages',wrap(async(req,res)=>{const user=await this.user(req),id=this.id(req);const text=String(req.body?.text||'').trim(),nonce=String(req.body?.nonce||''),replyToId=req.body?.replyToId;if(replyToId!==undefined&&(typeof replyToId!=='string'||!/^[-\w]{20}$/.test(replyToId)))throw fail('invalid_reply',400);if(!text||text.length>4000||!/^[a-f0-9-]{36}$/i.test(nonce))throw fail('invalid_message',400);const now=Date.now();let rate=this.rates.get(user.uid);if(!rate||now-rate.at>60000){rate={at:now,count:0};this.rates.set(user.uid,rate);}if(++rate.count>30)throw fail('message_rate_limited',429);if(this.rates.size>10000)for(const [k,v]of this.rates)if(now-v.at>60000)this.rates.delete(k);
- await this.access(user,id);const key=String(this.store.db.ref(`messageMessages/${id}`).push().key),op=createHash('sha256').update(user.uid+'|'+nonce).digest('hex');let resultKey=key;await this.store.db.ref().once('value');const result=await this.store.db.ref().transaction((r:any)=>{if(r===null)return null;const t=r.messageThreads?.[id];if(!canMessage(r,user,t))return;const existing=r.messageOperations?.[id]?.[op];if(existing){resultKey=existing;return r;}if(replyToId){const state=r.messageOperations?.[id]?._cleared?.[user.uid];const original=r.messageMessages?.[id]?.[replyToId];if(!original||original.deletedAt||replyToId<=messageCursor(state?.through)||state?.messages?.[replyToId])throw fail('invalid_reply',409);}const p=r.backendusers?.[user.uid]||{};const message={senderId:user.uid,senderName:String(p.displayName||[p.firstname||p.firstName,p.lastname||p.lastName].filter(Boolean).join(' ')||'GoDirect'),text,createdAt:now,...(replyToId?{replyToId}:{})};r.messageMessages??={};r.messageMessages[id]??={};r.messageMessages[id][key]=message;r.messageOperations??={};r.messageOperations[id]??={};r.messageOperations[id][op]=key;if(t.kind==='asset'&&t.customerId===user.uid)queueMobileAlert(r,{kind:'inquiry',type:t.type,assetId:t.assetId,ownerId:t.ownerId,reference:id});t.updatedAt=now;t.lastMessageId=key;t.lastSenderId=user.uid;t.preview=text.slice(0,120);t.previewDeleted=false;r.messageSignals??={};for(const uid of messageParticipants(r,t))r.messageSignals[uid]={at:now,nonce:randomUUID()};resultKey=key;return r;},undefined,false);if(!result.committed)throw fail('message_access_denied');if(resultKey===key){const root=result.snapshot.val(),t=root.messageThreads[id];void notifyDevices(root,[...messageParticipants(root,t)].filter(uid=>uid!==user.uid),t.type,t.assetId,id).catch(()=>console.warn('[Push] message unavailable'));}return res.status(201).json({id:resultKey});
+ app.post('/api/messaging/threads/:threadId/messages',wrap(async(req,res)=>{const user=await this.user(req),id=this.id(req);const text=String(req.body?.text||'').trim(),nonce=String(req.body?.nonce||''),replyToId=req.body?.replyToId;if(replyToId!==undefined&&(typeof replyToId!=='string'||!/^[-\w]{20}$/.test(replyToId)))throw fail('invalid_reply',400);if(!text||text.length>4000||!/^[a-f0-9-]{36}$/i.test(nonce))throw fail('invalid_message',400);const draft=req.body?.bookingOffer===undefined?null:offerDraft.parse(req.body.bookingOffer);const now=Date.now();let rate=this.rates.get(user.uid);if(!rate||now-rate.at>60000){rate={at:now,count:0};this.rates.set(user.uid,rate);}if(++rate.count>30)throw fail('message_rate_limited',429);if(this.rates.size>10000)for(const [k,v]of this.rates)if(now-v.at>60000)this.rates.delete(k);
+ await this.access(user,id);const key=String(this.store.db.ref(`messageMessages/${id}`).push().key),op=createHash('sha256').update(user.uid+'|'+nonce).digest('hex');let resultKey=key;await this.store.db.ref().once('value');const result=await this.store.db.ref().transaction((r:any)=>{if(r===null)return null;const t=r.messageThreads?.[id];if(!canMessage(r,user,t))return;const existing=r.messageOperations?.[id]?.[op];if(existing){resultKey=existing;return r;}if(replyToId){const state=r.messageOperations?.[id]?._cleared?.[user.uid];const original=r.messageMessages?.[id]?.[replyToId];if(!original||original.deletedAt||replyToId<=messageCursor(state?.through)||state?.messages?.[replyToId])throw fail('invalid_reply',409);}const p=r.backendusers?.[user.uid]||{};const message={senderId:user.uid,senderName:String(p.displayName||[p.firstname||p.firstName,p.lastname||p.lastName].filter(Boolean).join(' ')||'GoDirect'),text,createdAt:now,...(draft?{bookingOffer:makeOffer(r,t,user.uid,draft,now)}:{}),...(replyToId?{replyToId}:{})};r.messageMessages??={};r.messageMessages[id]??={};r.messageMessages[id][key]=message;r.messageOperations??={};r.messageOperations[id]??={};r.messageOperations[id][op]=key;if(t.kind==='asset'&&t.customerId===user.uid)queueMobileAlert(r,{kind:'inquiry',type:t.type,assetId:t.assetId,ownerId:t.ownerId,reference:id});t.updatedAt=now;t.lastMessageId=key;t.lastSenderId=user.uid;t.preview=text.slice(0,120);t.previewDeleted=false;r.messageSignals??={};for(const uid of messageParticipants(r,t))r.messageSignals[uid]={at:now,nonce:randomUUID()};resultKey=key;return r;},undefined,false);if(!result.committed)throw fail('message_access_denied');if(resultKey===key){const root=result.snapshot.val(),t=root.messageThreads[id];void notifyDevices(root,[...messageParticipants(root,t)].filter(uid=>uid!==user.uid),t.type,t.assetId,id).catch(()=>console.warn('[Push] message unavailable'));}const savedMessage=result.snapshot.val().messageMessages?.[id]?.[resultKey];return res.status(201).json({id:resultKey,...(savedMessage?.bookingOffer?{bookingOffer:savedMessage.bookingOffer}:{})});
+ }));
+ app.post('/api/messaging/threads/:threadId/offers/:messageId/accept',wrap(async(req,res)=>{
+  const user=await this.user(req),id=this.id(req),messageId=String(req.params.messageId||'');
+  if(!/^[-\w]{20}$/.test(messageId))throw fail('invalid_message',400);
+  const proposed=String(this.store.db.ref('bookings').push().key);
+  let bookingId='';
+  const now=Date.now();
+  const root=await this.mutate(user,id,r=>{
+    bookingId=acceptOffer(r,r.messageThreads[id],r.messageMessages?.[id]?.[messageId],user.uid,String(user.email||''),proposed,now);
+    r.messageSignals??={};
+    r.messageSignals[r.messageThreads[id].ownerId]={at:now,nonce:proposed};
+  });
+  const t=root.messageThreads[id];
+  return res.json({bookingId,type:t.type,assetId:t.assetId});
+ }));
+ app.post('/api/messaging/threads/:threadId/offers/:messageId/handover',wrap(async(req,res)=>{
+  const user=await this.user(req),id=this.id(req),messageId=String(req.params.messageId||'');
+  if(!/^[-\w]{20}$/.test(messageId))throw fail('invalid_message',400);
+  const t=await this.access(user,id);
+  const message=(await this.store.db.ref(`messageMessages/${id}/${messageId}`).once('value')).val();
+  const bookingId=message?.bookingOffer?.bookingId;
+  if(!bookingId)throw fail('booking_offer_unavailable',404);
+  const ref=this.store.db.ref(`bookings/${t.type}/${t.assetId}/${bookingId}`);
+  const action=req.body?.action,now=Date.now();
+  if(action==='code'){
+    const b=(await ref.once('value')).val();
+    if(b?.customerId!==user.uid||!offerHandoverCodeAvailable(b,now))throw fail('booking_handover_unavailable',409);
+    return res.json({code:handoverCode(b)});
+  }
+  let outcome='booking_handover_unavailable';
+  const result=await updateExisting(ref,b=>{
+    const f=b.acceptedOffer;
+    if(f?.state!=='paid'||b.status!=='confirmed'||cancellationBlocksPayment(b)||now<Date.parse(b.startAt))return;
+    if(action==='incident'&&b.customerId===user.uid&&!f.incident){
+      outcome='ok';return {...b,acceptedOffer:{...f,incident:{at:now,by:user.uid,note:String(req.body?.note||'').trim().slice(0,2000)}}};
+    }
+    if(action!=='confirm'||b.ownerId!==user.uid||!offerHandoverReady(b,now)||f.handoverAt)return;
+    const attempts=f.handoverAttempts||{since:now,count:0};
+    const window=now-attempts.since>=15*60000?{since:now,count:0}:attempts;
+    if(window.count>=5){outcome='booking_handover_rate_limited';return;}
+    if(handoverMismatch(b,String(req.body?.code||''))){
+      outcome='booking_handover_code_invalid';
+      return {...b,acceptedOffer:{...f,handoverAttempts:{...window,count:window.count+1}}};
+    }
+    outcome='ok';return {...b,acceptedOffer:{...f,handoverAt:now}};
+  });
+  if(!result.committed||outcome!=='ok')throw fail(outcome,409);
+  return res.json({ok:true});
  }));
  app.post('/api/messaging/threads/:threadId/read',wrap(async(req,res)=>{const user=await this.user(req),id=this.id(req);await this.access(user,id);const last=String(req.body?.lastMessageId||'');if(!/^[-\w]{20}$/.test(last)||!(await this.store.db.ref(`messageMessages/${id}/${last}`).once('value')).exists())throw fail('invalid_message_cursor',400);await this.store.db.ref(`messageReads/${id}/${user.uid}`).transaction((v:any)=>String(v||'')>last?v:last,undefined,false);return res.json({ok:true});}));
  }

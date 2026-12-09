@@ -72,3 +72,19 @@
   .listing-summary h2 { font-size: 1rem; line-height: 1.25; }
   .listings-shell .listing-reservations { padding: 8px 10px; margin: 6px 0; }
 }
+
+.owner-listing-card { position: relative; }
+.listing-reservations-link { color: inherit; text-decoration: none; }
+.listing-reservations-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 12px;
+}
+.listing-reservations-link:focus-visible::after { outline: 2px solid #24827c; outline-offset: 3px; }
+.owner-listing-card .listing-checks a,
+.owner-listing-card .listing-rating-links a,
+.owner-listing-card > p > a,
+.owner-listing-card .actions > *,
+.owner-listing-card > details { position: relative; z-index: 2; }

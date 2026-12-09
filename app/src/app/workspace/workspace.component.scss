@@ -23,12 +23,37 @@
   align-items: flex-start;
   gap: clamp(10px, 2vw, 22px);
 }
-.workspace-asset-card > img {
-  flex: none;
-  width: clamp(72px, 22vw, 184px);
+.workspace-asset-photo { position: relative; flex: none; width: clamp(9rem, 27vw, 14rem); }
+.workspace-asset-photo img {
+  display: block;
+  width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: cover;
   border-radius: 9px;
+}
+.workspace a.workspace-offer-link {
+  display: block;
+  margin-top: .5rem;
+  padding: .5rem .65rem;
+  background: #173b36;
+  color: #fff;
+  text-align: center;
+  font-size: .85rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.workspace-asset-photo img:not([hidden]) + .workspace-offer-link {
+  position: absolute;
+  inset: auto .35rem .35rem;
+}
+.linked-card { position: relative; }
+.linked-card .card-destination::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: 12px; }
+.linked-card .card-destination:focus-visible::after { outline: 2px solid #24827c; outline-offset: 3px; }
+.linked-card .card-action { position: relative; z-index: 2; }
+.workspace a.reservation-open { display: inline-block; border: 1px solid #bccfc9; text-decoration: none; }
+@media (max-width: 420px) {
+  .workspace-asset-card { flex-wrap: wrap; }
+  .workspace-asset-photo { width: min(100%, 14rem); }
 }
 .workspace-asset-details { min-width: 0; overflow-wrap: anywhere; }
 .workspace-asset-details > a { display: inline-block; }
@@ -58,3 +83,12 @@
 .booking-summary h2 { margin: 0; overflow-wrap: anywhere; }
 .booking-summary .booking-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; margin: .35rem 0 0; }
 .booking-price span { font-size: .85em; }
+
+.reservation-card-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: .75rem 1rem;
+  margin: 1rem 0;
+}
+.reservation-card-details dt { font-size: .85rem; }
+.reservation-card-details dd { margin: .25rem 0 0; font-weight: 600; }

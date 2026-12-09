@@ -29,6 +29,17 @@ export class GenericAssetBookingComponent implements OnInit {
   if (!Number.isFinite(parsed.getTime()) || parsed.getFullYear()!==Number(date.slice(0,4)) || parsed.getMonth()+1!==Number(date.slice(5,7)) || parsed.getDate()!==Number(date.slice(8,10)) || parsed.getHours()!==Number(time.slice(0,2)) || parsed.getMinutes()!==Number(time.slice(3,5))) throw new Error('invalid_booking_dates');
   return parsed.toISOString();
  }
+ get maxGuests():number|null {
+  if(this.kind!=='property')return null;
+  for(const value of [this.asset?.properties?.guests,this.asset?.properties?.capacity,this.asset?.capacity]){
+   const count=Number(value);
+   if(Number.isSafeInteger(count)&&count>0)return count;
+  }
+  return null;
+ }
+ get guestCapacityExceeded():boolean {
+  return this.maxGuests!==null&&Number(this.form.guests)>this.maxGuests;
+ }
  get invalidBookingEnd():boolean {
   const {startDate,startTime,endDate,endTime}=this.form;
   return !!(startDate&&startTime&&endDate&&endTime)&&!bookingEndFollowsStart(startDate,startTime,endDate,endTime);
@@ -37,6 +48,7 @@ export class GenericAssetBookingComponent implements OnInit {
   const startAt=this.dateTime(this.form.startDate,this.form.startTime);
   const endAt=this.dateTime(this.form.endDate,this.form.endTime);
   if(this.invalidBookingEnd) throw new Error('end_before_start');
+  if(this.guestCapacityExceeded) throw new Error('too_many_guests');
   if(requireCustomer && (!String(this.form.customerName||'').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(this.form.customerEmail||'')))) throw new Error('missing_customer_details');
   return {paymentMode:this.paymentMode,...(!this.admin?prebookingRelation(this.route.snapshot.queryParamMap,startAt,endAt):{}),assetId:this.ctx.resourceId,customerId:this.form.customerId||'guest',customerName:this.form.customerName,customerEmail:this.form.customerEmail,customerPhone:this.form.customerPhone,startAt,endAt,guests:Number(this.form.guests||1),vehiclePlate:this.form.vehiclePlate,comments:this.form.comments};
  }
@@ -53,7 +65,7 @@ export class GenericAssetBookingComponent implements OnInit {
   if(code==='end_before_start') return this.uiText.text('La sortie doit être postérieure à l’entrée.');
   if(code==='missing_customer_details') return this.uiText.text('Renseignez votre nom et une adresse e-mail valide.');
   if(code==='asset_unavailable') return this.uiText.text('Indisponible pour cette période.');
-  if(code==='too_many_guests') return this.uiText.text('Le nombre de voyageurs dépasse la capacité.');
+  if(code==='too_many_guests') return this.uiText.text('Capacité maximale du logement')+' : '+(e?.error?.maxGuests??this.maxGuests??'—');
   return this.uiText.text('Erreur')+' '+(e?.status||'')+' : '+this.uiText.text(code||'Service indisponible');
  }
  private quotedRental = '';
@@ -73,7 +85,9 @@ export class GenericAssetBookingComponent implements OnInit {
    const payload=this.validatedPayload();
    const headers=this.admin?await this.auth.headers():undefined;
    if(request!==this.quoteRequest)return;
-   const quote=await firstValueFrom(this.http.post<any>(`/api/${this.kind}-bookings/quote${this.admin?'?admin=1':''}`,payload,{headers}));
+   const {assetId,startAt,endAt,guests,paymentMode}=payload;
+   const quote=await firstValueFrom(this.http.post<any>(`/api/${this.kind}-bookings/quote${this.admin?'?admin=1':''}`,
+    {assetId,startAt,endAt,guests,paymentMode},{headers}));
    if(request===this.quoteRequest){this.quote=quote;this.quotedRental=this.quoteKey(payload);}
   }catch(e){if(request===this.quoteRequest)this.error=this.explain(e);}
   finally{if(request===this.quoteRequest)this.calculating=false;}
