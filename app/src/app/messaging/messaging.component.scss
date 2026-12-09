@@ -79,3 +79,8 @@
 }
 
 .compose-recipient{margin:0 0 8px;overflow-wrap:anywhere;font-size:14px}
+
+.booking-offer{padding:12px 0}
+.booking-offer form{display:grid;gap:8px}
+.booking-offer label{display:grid;gap:4px}
+.booking-offer button+button{margin-inline-start:.5rem}

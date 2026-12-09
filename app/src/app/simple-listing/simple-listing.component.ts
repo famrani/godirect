@@ -1,3 +1,4 @@
+import {AvailabilityRequestButtonComponent} from '../messaging/availability-request-button.component';
 import {AssetCalendarLinkComponent} from '../calendar/asset-calendar-link.component';
 import {ListingDescriptionComponent} from '../shared/listing-description.component';
 import {Component,Input,OnChanges,OnDestroy} from '@angular/core';
@@ -11,7 +12,7 @@ import {ReservationAuthService} from '../services/reservation-auth.service';
 import {LanguageService} from '../services/language.service';
 import {ASSET_PAGE_I18N} from '../services/asset-page-i18n';
 import {SiteContentService} from '../home/site-content-service/site-content.service';
-@Component({selector:'app-simple-listing',standalone:true,imports:[AssetCalendarLinkComponent,ListingDescriptionComponent,CommonModule,RouterModule],templateUrl:'./simple-listing.component.html',styleUrls:['./simple-listing.component.scss']})
+@Component({selector:'app-simple-listing',standalone:true,imports:[AvailabilityRequestButtonComponent,AssetCalendarLinkComponent,ListingDescriptionComponent,CommonModule,RouterModule],templateUrl:'./simple-listing.component.html',styleUrls:['./simple-listing.component.scss']})
 export class SimpleListingComponent implements OnChanges,OnDestroy{
  showAllPhotos=false;
  @Input() assetType='';@Input() assetId='';asset:any=null;loading=false;error=false;ui:any=null;private sequence=0;

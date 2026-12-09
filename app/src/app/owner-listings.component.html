@@ -97,6 +97,12 @@
             <label>{{wx('rentalPrice')}} *<input name="basePrice" type="number" min="0.01" max="1000000" step="0.01" [(ngModel)]="form.pricing.basePrice" required></label>
             <label>{{'ui.labels.t0b6c4a3b107b' | siteText:'Unité de location'}}<select name="unit" [(ngModel)]="form.pricing.pricingUnit"><option value="hour">{{'ui.labels.t5073129fadb8' | siteText:'Heure'}}</option><option value="day">{{'ui.labels.t240ce85d68f5' | siteText:'Jour'}}</option><option value="night">{{'ui.labels.t3359902f0d42' | siteText:'Nuit'}}</option></select></label>
           </div>
+          <div class="fields" *ngIf="form.assetType!=='pool'">
+            <label *ngFor="let fee of [{key:'cleaning',label:'Nettoyage'},{key:'extras',label:'Extras'}]">{{fee.label | siteText}} (EUR / réservation)<input type="number" min="0" max="1000000" step="0.01" [name]="fee.key" [ngModel]="form.pricing.fees[fee.key]" (ngModelChange)="form.pricing.fees[fee.key]=$event ?? 0"></label>
+            <ng-container *ngIf="form.assetType==='boat'">
+              <label *ngFor="let fee of [{key:'skipper',label:'Skipper'},{key:'hostess',label:'Hôtesse'},{key:'fuel',label:'Gazole'}]">{{fee.label | siteText}} (EUR / réservation)<input type="number" min="0" max="1000000" step="0.01" [name]="fee.key" [ngModel]="form.pricing.fees[fee.key]" (ngModelChange)="form.pricing.fees[fee.key]=$event ?? 0"></label>
+            </ng-container>
+          </div>
           <h3>{{wx('deposit')}}</h3><p class="muted">{{wx('depositHint')}}</p>
           <div class="fields"><label>{{lx('depositType')}}<select name="depositType" [(ngModel)]="form.depositType"><option value="percentage">{{lx('percent')}}</option><option value="fixed">{{lx('fixed')}}</option></select></label><label>{{form.depositType==='percentage'?wx('depositPercent'):wx('depositFixed')}}<input name="deposit" type="number" min="0" [max]="form.depositType==='percentage'?100:1000000" step="0.01" [(ngModel)]="form.depositPercent"></label></div>
           <label><input type="checkbox" name="acceptCash" [(ngModel)]="form.properties.acceptCash"> {{'Autoriser les paiements en espèces à la remise du bien' | siteText}}</label>

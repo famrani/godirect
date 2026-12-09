@@ -1,3 +1,4 @@
+import {AvailabilityRequestButtonComponent} from '../../messaging/availability-request-button.component';
 import {ListingDescriptionComponent} from '../../shared/listing-description.component';
 import {SiteTextPipe} from '../../home/site-text.pipe';
 import { NgModule } from '@angular/core';
@@ -11,6 +12,6 @@ import { PropertyDetailsComponent } from './pages/details/property-details.compo
 
 @NgModule({
  declarations:[PropertyHomeComponent,PropertyDetailsComponent],
- imports: [ListingDescriptionComponent,SiteTextPipe,CommonModule,LayoutModule,SharedModule,ResourceRoutePipe,PropertyRoutingModule]
+ imports: [AvailabilityRequestButtonComponent,ListingDescriptionComponent,SiteTextPipe,CommonModule,LayoutModule,SharedModule,ResourceRoutePipe,PropertyRoutingModule]
 })
 export class PropertyModule {}

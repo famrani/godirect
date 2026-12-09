@@ -1,3 +1,4 @@
+import {AvailabilityRequestButtonComponent} from '../../messaging/availability-request-button.component';
 import {ListingDescriptionComponent} from '../../shared/listing-description.component';
 import {SiteTextPipe} from '../../home/site-text.pipe';
 import { NgModule } from '@angular/core';
@@ -13,6 +14,6 @@ import { ResourceRoutePipe } from '../../services/resource-route.pipe';
 
 @NgModule({
   declarations: [CarHomeComponent, CarDetailComponent],
-  imports: [CarBookingComponent,ListingDescriptionComponent,SiteTextPipe,CommonModule, FormsModule, IonicModule, LayoutModule, ResourceRoutePipe, CarRoutingModule]
+  imports: [AvailabilityRequestButtonComponent,CarBookingComponent,ListingDescriptionComponent,SiteTextPipe,CommonModule, FormsModule, IonicModule, LayoutModule, ResourceRoutePipe, CarRoutingModule]
 })
 export class CarModule {}

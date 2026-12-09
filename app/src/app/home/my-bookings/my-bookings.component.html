@@ -38,6 +38,11 @@
     <p *ngIf="admin && selected.status==='pending' && selected.renterReviewsUnavailable" class="notice">{{reviewLabel('Avis indisponibles pour le moment. Rouvre la réservation pour réessayer.','Reviews are temporarily unavailable. Reopen the booking to try again.')}}</p>
     <p>{{selected.startAt | date:'medium'}} — {{selected.endAt | date:'medium'}}</p>
     <p><span class="status" [class.confirmed]="selected.status==='confirmed'">{{ reservationStatus(selected) | siteText }}</span></p>
+    <dl *ngIf="selected.pricing?.breakdown as breakdown">
+      <ng-container *ngFor="let line of [['rental',selected.assetType==='boat'?'Location bateau':selected.assetType==='property'?'Location appartement':selected.assetType==='car'?'Location voiture':'Location parking'],['skipper','Skipper'],['hostess','Hôtesse'],['fuel','Gazole'],['cleaning','Nettoyage'],['extras','Extras']]">
+        <ng-container *ngIf="breakdown[line[0]] !== undefined"><dt>{{line[1] | siteText}}</dt><dd>{{breakdown[line[0]] | number:'1.2-2'}} {{selected.currency}}</dd></ng-container>
+      </ng-container>
+    </dl>
     <div class="amounts">
       <div><span><span class="gd-full">{{ "ui.pages.taf42c6b10bf9" | siteText }}</span><span class="gd-short">{{compactLabel('Location','Rental',('ui.pages.taf42c6b10bf9' | siteText))}}</span></span><strong>{{selected.rentalAmount | number:'1.2-2'}} {{selected.currency}}</strong></div>
       <div *ngIf="!selected.platformRental || selected.platformRental.handoverV1"><span>{{ selected.platformBookingFee ? 'Frais de réservation GoDirect' : ('ui.pages.t79f9f1012a3f' | siteText) }}</span><strong>{{selected.bookingDeposit | number:'1.2-2'}} {{selected.currency}}</strong><small>{{depositDone(selected)?('ui.messages.t3893f70d45c4' | siteText):('ui.messages.t4999346b25bc' | siteText)}}</small></div>

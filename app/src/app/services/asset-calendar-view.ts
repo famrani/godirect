@@ -11,3 +11,15 @@ export function monthCells(year:number,month:number):Array<{key:string;day:numbe
  const first=new Date(Date.UTC(year,month,1)),offset=(first.getUTCDay()+6)%7;
  return Array.from({length:42},(_,i)=>{const date=new Date(Date.UTC(year,month,1-offset+i));return {key:date.toISOString().slice(0,10),day:date.getUTCDate(),inMonth:date.getUTCMonth()===month};});
 }
+
+export function bookingEndFollowsStart(startDate:string,startTime:string,endDate:string,endTime:string):boolean {
+ const validDate=(date:string,time:string)=>{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{2}:\d{2}$/.test(time))return NaN;
+  const local=date+'T'+time;
+  const parsed=new Date(local);
+  if(!Number.isFinite(parsed.getTime()))return NaN;
+  const wallTime=new Date(parsed.getTime()-parsed.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  return wallTime===local?parsed.getTime():NaN;
+ };
+ return validDate(endDate,endTime)>validDate(startDate,startTime);
+}

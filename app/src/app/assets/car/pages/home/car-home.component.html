@@ -46,7 +46,7 @@
       
 
       <div class="car-landing__actions">
-        <a class="btn-primary" [routerLink]="'/reserver' | resourceRoute" queryParamsHandling="preserve">{{t('book')}}</a>
+        <a class="btn-primary" [routerLink]="'/reserver' | resourceRoute" queryParamsHandling="preserve">{{t('book')}}</a><app-availability-request-button assetType="car" [assetId]="ctx.resourceId"></app-availability-request-button>
         <a class="btn-secondary" [routerLink]="'/vehicle' | resourceRoute">{{t('details')}}</a>
       </div>
 

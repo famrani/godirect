@@ -19,7 +19,7 @@ import {ReservationAuthService} from '../services/reservation-auth.service';
      <div class="grid">
        <span *ngFor="let day of weekdays" class="weekday">{{day}}</span>
        <ng-container *ngFor="let cell of cells">
-         <button *ngIf="cell.inMonth;else blank" type="button" [class.unavailable]="unavailable.has(cell.key)" [attr.aria-pressed]="cell.key===value" [attr.aria-label]="format(cell.key)+(unavailable.has(cell.key)?(fr?' : indisponible':' : unavailable'):'')" [disabled]="loading||failed||unavailable.has(cell.key)||cell.key<today||afterStart&&cell.key<after" (click)="select(cell.key,trigger)">{{cell.day}}</button>
+         <button *ngIf="cell.inMonth;else blank" type="button" [class.unavailable]="unavailable.has(cell.key)" [attr.aria-pressed]="cell.key===value" [attr.aria-label]="format(cell.key)+(unavailable.has(cell.key)?(fr?' : indisponible':' : unavailable'):'')" [disabled]="loading||failed||unavailable.has(cell.key)||cell.key<today||afterStart&&cell.key<after" (click)="select(cell.key,trigger)"><s *ngIf="unavailable.has(cell.key); else availableNumber">{{cell.day}}</s><ng-template #availableNumber>{{cell.day}}</ng-template></button>
          <ng-template #blank><span aria-hidden="true"></span></ng-template>
        </ng-container>
      </div>

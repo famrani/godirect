@@ -105,6 +105,7 @@ export class BookingsService {
       const liveAsset=root.assets[booking.assetType][booking.assetId];if(blocked(liveAsset,booking.startAt,booking.endAt))return;
       const check=booking.assetType==='car'?this.carPrice(liveAsset,booking.startAt,booking.endAt,booking.extras?.additionalDriver,booking.extras?.childSeat):this.resourcePrice(liveAsset,booking.startAt,booking.endAt,booking.assetType);
       if(booking.paymentMode==='cash'&&liveAsset.properties?.acceptCash!==true)return;
+      if(booking.pricing?.breakdown&&Object.entries(check.breakdown).some(([key,value])=>booking.pricing.breakdown[key]!==value))return;
       if(check.rentalAmount!==booking.rentalAmount||(booking.platformBookingFee?bookingFee(check.rentalAmount):booking.paymentMode==='cash'||booking.platformRental?0:check.bookingDeposit)!==booking.bookingDeposit||check.securityDeposit!==booking.securityDeposit)return;
       if(Object.values(rows).some((b:any)=>!['cancelled','rejected'].includes(b.status)&&Date.parse(b.startAt)<Date.parse(booking.endAt)&&Date.parse(b.endAt)>Date.parse(booking.startAt)))return;
       const assetName = typeof liveAsset.name === 'string' ? liveAsset.name.trim() : '';
@@ -118,6 +119,18 @@ export class BookingsService {
     if(![pricing.rentalAmount,pricing.bookingDeposit,pricing.securityDeposit].every(v=>Number.isFinite(v)&&v>=0)||pricing.rentalAmount<=0||pricing.bookingDeposit>pricing.rentalAmount)throw Object.assign(new Error('invalid_asset_payment_policy'),{status:409});
     return pricing;
   }
+  private priceLines(asset:any,type:string,base:number,options=0) {
+    const fees=asset.pricing?.fees;
+    const money=(value:number)=>Math.round(value*100)/100;
+    const fee=(key:string)=>money(Number(fees?.[key]??0));
+    const breakdown={rental:money(base),cleaning: type==='pool'?0:fee('cleaning'),
+      extras:money(options+(type==='pool'?0:fee('extras'))),
+      ...(type==='boat'?{skipper:fee('skipper'),hostess:fee('hostess'),fuel:fee('fuel')}:{})};
+    const values=Object.values(breakdown);
+    if(values.some(value=>!Number.isFinite(value)||value<0))
+      throw Object.assign(new Error('invalid_asset_payment_policy'),{status:409});
+    return {breakdown,rentalAmount:money(values.reduce((sum,value)=>sum+value,0))};
+  }
   private carPrice(asset:any, startAt:string, endAt:string, additionalDriver=false, childSeat=false) {
     const start = new Date(startAt), end = new Date(endAt);
     const ms = end.getTime() - start.getTime();
@@ -129,10 +142,10 @@ export class BookingsService {
     const childSeatAmount = childSeat ? Number(cfg?.extras?.childSeat?.pricePerBooking || 0) : 0;
     const extras = additionalDriverAmount + childSeatAmount;
     const baseAmount = periodTotal(asset,startAt,quantity,false);
-    const rentalAmount = Math.round((baseAmount + extras) * 100) / 100;
+    const {breakdown,rentalAmount} = this.priceLines(asset,'car',baseAmount,extras);
     const dep = asset?.paymentPolicy?.bookingDeposit || {type:'fixed',value:0};
     const bookingDeposit = dep.type === 'percentage' ? Math.round(rentalAmount * Number(dep.value||0))/100 : Number(dep.value||0);
-    return { quantity, pricingUnit: asset?.pricing?.pricingUnit || 'day', basePrice, baseAmount, additionalDriverAmount, childSeatAmount, extrasAmount:extras, rentalAmount, bookingDeposit, securityDeposit:Number(asset?.paymentPolicy?.securityDeposit?.value||0), currency:String(asset?.pricing?.currency||'EUR').toUpperCase() };
+    return { quantity, pricingUnit: asset?.pricing?.pricingUnit || 'day', basePrice, baseAmount, additionalDriverAmount, childSeatAmount, extrasAmount:breakdown.extras, breakdown, rentalAmount, bookingDeposit, securityDeposit:Number(asset?.paymentPolicy?.securityDeposit?.value||0), currency:String(asset?.pricing?.currency||'EUR').toUpperCase() };
   }
 
   carQuote = async (req:Request,res:Response) => {
@@ -179,10 +192,11 @@ export class BookingsService {
     if(!Number.isFinite(ms)||ms<=0) throw new Error('invalid_booking_dates');
     const unit=String(asset?.pricing?.pricingUnit||'day');
     const quantity=Math.max(1,Math.ceil(ms/(unit==='hour'?3600000:86400000)));
-    const basePrice=Number(asset?.pricing?.basePrice||0), rentalAmount=periodTotal(asset,startAt,quantity,unit==='hour');
+    const basePrice=Number(asset?.pricing?.basePrice||0), baseAmount=periodTotal(asset,startAt,quantity,unit==='hour');
+    const {breakdown,rentalAmount}=this.priceLines(asset,type,baseAmount);
     const dep=asset?.paymentPolicy?.bookingDeposit||{type:'fixed',value:0};
     const bookingDeposit=dep.type==='percentage'?Math.round(rentalAmount*Number(dep.value||0))/100:Number(dep.value||0);
-    return {quantity,pricingUnit:asset?.pricing?.pricingUnit||(type==='property'?'night':'day'),basePrice,extrasAmount:0,rentalAmount,bookingDeposit,securityDeposit:Number(asset?.paymentPolicy?.securityDeposit?.value||0),currency:String(asset?.pricing?.currency||'EUR').toUpperCase()};
+    return {quantity,pricingUnit:asset?.pricing?.pricingUnit||(type==='property'?'night':'day'),basePrice,baseAmount,extrasAmount:breakdown.extras,breakdown,rentalAmount,bookingDeposit,securityDeposit:Number(asset?.paymentPolicy?.securityDeposit?.value||0),currency:String(asset?.pricing?.currency||'EUR').toUpperCase()};
   }
 
   resourceQuote = (type:'parking'|'property'|'pool'|'boat') => async (req:Request,res:Response) => {

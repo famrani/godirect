@@ -19,6 +19,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  deleting='';
  openingMessaging=true;
  openingThreads=0;
+ availabilityRequest=false;availabilityMessage='';availabilitySending=false;availabilitySent=false;
  contactMode=false;bookingContact=false;contactLoading=false;contactInfo:any=null;recipientId='';private contactKey='';private contactRequest=0;private lastContextRoute='';
  threads:any[]=[];contexts:any[]=[];messages:any[]=[];selected:any=null;contextIndex='';search='';draft='';error='';loading=false;sending=false;hasMore=false;live='connecting';uid='';
  private readTimer:any;private readCursors=new Map<string,string>();private reading='';private subscriptions=new Subscription();private destroyed=false;private debounce:any;private selection=0;private loadSequence=0;private pendingNonce='';private pendingText='';
@@ -125,13 +126,29 @@ export class MessagingComponent implements OnInit,OnDestroy{
    }
   }else if(q.get('open')==='moderation')this.error=this.t(16);
  }
- private async contactRoute(q:ParamMap){const type=q.get('contactType'),assetId=q.get('contactAsset'),recipient=q.get('contactRecipient'),key=type&&assetId?JSON.stringify([type,assetId,q.get('prebooking'),recipient]):'';if(key===this.contactKey)return;this.contactKey=key;this.contactMode=!!key;this.bookingContact=!!key&&!!recipient;this.contactInfo=null;const request=++this.contactRequest;if(!key){this.contactLoading=false;return;}this.contactLoading=true;this.error='';this.selected=null;this.replyTarget=null;this.messages=[];this.selection++;
- try{const info=await firstValueFrom(this.http.get<any>('/api/messaging/contact',{...await this.options(),params:{type:type!,assetId:assetId!}}));if(this.destroyed||request!==this.contactRequest)return;await this.options();this.contactInfo={...info,type,assetId};this.recipientId=info.defaultRecipientId;this.prebookingForm={startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',guests:1};const p=inquiryFromQuery(q);if(p){const a=localDateTime(p.startAt),b=localDateTime(p.endAt);this.prebookingForm={...this.prebookingForm,...p,startDate:a.slice(0,10),startTime:a.slice(11,16),endDate:b.slice(0,10),endTime:b.slice(11,16)};}
+ private async contactRoute(q:ParamMap){const type=q.get('contactType'),assetId=q.get('contactAsset'),recipient=q.get('contactRecipient'),key=type&&assetId?JSON.stringify([type,assetId,q.get('prebooking'),recipient,q.get('availability')]):'';if(key===this.contactKey)return;this.contactKey=key;this.contactMode=!!key;this.availabilityRequest=!!key&&q.get('availability')==='1';this.availabilityMessage='';this.availabilitySent=false;this.bookingContact=!!key&&!!recipient;this.contactInfo=null;const request=++this.contactRequest;if(!key){this.contactLoading=false;return;}this.contactLoading=true;this.error='';this.selected=null;this.replyTarget=null;this.messages=[];this.selection++;
+ try{const info=await firstValueFrom(this.http.get<any>('/api/messaging/contact',{...await this.options(),params:{type:type!,assetId:assetId!}}));if(this.destroyed||request!==this.contactRequest)return;await this.options();this.contactInfo={...info,type,assetId};this.recipientId=this.availabilityRequest?(info.contacts.find((c:any)=>c.role==='owner')?.id||''):info.defaultRecipientId;this.prebookingForm={startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',guests:1};const p=inquiryFromQuery(q);if(p){const a=localDateTime(p.startAt),b=localDateTime(p.endAt);this.prebookingForm={...this.prebookingForm,...p,startDate:a.slice(0,10),startTime:a.slice(11,16),endDate:b.slice(0,10),endTime:b.slice(11,16)};}
  const selected = recipient && info.contacts.some((contact:any)=>contact.id===recipient);
- if (selected) this.recipientId = recipient;
+ if (selected && !this.availabilityRequest) this.recipientId = recipient;
  if (recipient && !selected) { this.error=this.t(16); return; }
- if (p || selected) await this.changeContact();
+ if (!this.availabilityRequest&&(p || selected)) await this.changeContact();
  }catch(e:any){if(request===this.contactRequest)this.error=this.t(e.status===503?27:16);}finally{if(request===this.contactRequest)this.contactLoading=false;}}
+ async sendAvailability(){
+  const message=this.availabilityMessage.trim();
+  if(this.availabilitySending||!message||!this.recipientId||!this.inquiryValid)return;
+  this.availabilitySending=true;this.availabilitySent=false;
+  const fr=this.language.currentLanguage==='fr';
+  const period=inquiryFromForm(this.contactInfo.type,this.prebookingForm);
+  const format=new Intl.DateTimeFormat(fr?'fr-FR':'en-GB',{dateStyle:'medium',timeStyle:'short'});
+  const dates=format.format(new Date(period.startAt))+' → '+format.format(new Date(period.endAt));
+  try{
+   if(!this.selected?.id)await this.changeContact();
+   if(!this.selected?.id||!this.availabilityRequest)return;
+   this.draft=(fr?'Demande de disponibilité et d’offre':'Availability and quote request')+' · '+dates+'\n\n'+message;
+   await this.send();
+   if(!this.draft&&!this.error){this.availabilityMessage='';this.availabilitySent=true;}
+  }finally{this.availabilitySending=false;}
+ }
  async changeContact(){if(!this.contactInfo||this.sending||this.deleting)return;const request=++this.contactRequest;this.contactLoading=true;this.error='';try{const thread=await firstValueFrom(this.http.post<any>('/api/messaging/contact',{type:this.contactInfo.type,assetId:this.contactInfo.assetId,recipientId:this.recipientId,...(this.bookingContact?{}:{prebooking:inquiryFromForm(this.contactInfo.type,this.prebookingForm)})},await this.options()));if(this.destroyed||request!==this.contactRequest)return;await this.options();await this.reload();if(request===this.contactRequest)await this.open(this.threads.find(t=>t.id===thread.id)||thread);}catch(e:any){if(request===this.contactRequest){this.error=e.message==='invalid_prebooking_dates'||e.error?.error?.startsWith('invalid_prebooking')?this.bt(6):this.t(e.status===503?27:16);this.selected=null;this.replyTarget=null;this.messages=[];}}finally{if(request===this.contactRequest)this.contactLoading=false;}}
  async reload(){this.loading=true;this.error='';try{const opts=await this.options();const q=this.route.snapshot.queryParamMap;
  const type=q.get('type'),assetId=q.get('assetId');
@@ -172,6 +189,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
  async deleteMessage(message:any){const thread=this.selected;if(!thread||message.deletedAt||this.deleting||this.sending||!window.confirm(this.dt(message.senderId===this.uid?8:3)))return;this.deleting=message.id;this.error='';this.loadSequence++;
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}/messages/${message.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.replyTarget?.id===message.id)this.replyTarget=null;this.messages=this.messages.filter(m=>m.id!==message.id);await this.reload();if(this.selected?.id===thread.id)await this.history();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
  async open(thread:any){if(this.sending||this.deleting)return;if(!this.contactMode&&!this.matchesInterlocutor(thread))this.interlocutorFilter=this.group(thread);this.selected=thread;this.replyTarget=null;this.messages=[];this.draft='';this.pendingNonce='';this.pendingText='';this.error='';this.hasMore=false;this.selection++;
+ this.offerForm=null;this.offerSent=false;
+ if(this.route.snapshot.queryParamMap.get('composeOffer')==='1'&&this.selected?.bookingId===this.route.snapshot.queryParamMap.get('bookingId'))this.startOffer();
   this.openingThreads++;
   try{await this.history();}finally{this.openingThreads--;}
  }
@@ -192,7 +211,56 @@ export class MessagingComponent implements OnInit,OnDestroy{
   event.preventDefault();
   if(!event.repeat)void this.send();
  }
- async send(){if(this.deleting||this.contactLoading||this.sending||!this.selected||!this.draft.trim()||this.draft.trim().length>4000)return;const t=this.selected,seq=this.selection,text=this.draft.trim(),replyToId=this.replyTarget?.id,signature=JSON.stringify([text,replyToId]);this.sending=true;this.error='';if(this.pendingText!==signature||!this.pendingNonce){this.pendingText=signature;this.pendingNonce=crypto.randomUUID();}try{await firstValueFrom(this.http.post(`/api/messaging/threads/${t.id}/messages`,{text,nonce:this.pendingNonce,...(replyToId?{replyToId}:{})},await this.options()));if(this.destroyed||seq!==this.selection)return;this.draft='';this.replyTarget=null;this.pendingNonce='';this.pendingText='';await this.history();await this.reload();void this.notifications.refresh();}catch(e:any){this.error=e.error?.error==='invalid_reply'?this.replyLabel(2):this.t(e.status===429?25:18);}finally{this.sending=false;}}
+ offerForm:{start:string;end:string;amount:number|null;note:string}|null=null;
+ offerSent=false;
+ get canOffer():boolean {
+  const thread=this.selected;
+  return !!thread&&thread.ownerId===this.uid&&!!thread.customerId&&thread.customerId!==this.uid&&
+    thread.audience==='rental'&&['asset','reservation'].includes(thread.kind)&&
+    (!thread.recipientId||thread.recipientId===this.uid);
+ }
+ startOffer(){
+  if(!this.canOffer||this.sending)return;
+  const details=this.selected.bookingContext||this.selected.prebooking||{};
+  const amount=Number(details.rentalAmount??details.amount);
+  this.offerForm={start:localDateTime(details.startAt||''),end:localDateTime(details.endAt||''),
+   amount:Number.isFinite(amount)&&amount>0?amount:null,note:''};
+  this.offerSent=false;
+  this.error='';
+ }
+ async sendOffer(){
+  if(!this.canOffer||!this.offerForm||this.sending)return;
+  const form=this.offerForm;
+  const start=new Date(form.start),end=new Date(form.end),amount=Number(form.amount);
+  if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start||!Number.isFinite(amount)||amount<=0||amount>1000000||form.note.length>2000){
+   this.error=this.frOffer('Renseignez une période valide et un montant positif.','Enter valid dates and a positive amount.');return;
+  }
+  const fr=this.language.currentLanguage==='fr';
+  const date=new Intl.DateTimeFormat(fr?'fr-FR':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZoneName:undefined});
+  const price=new Intl.NumberFormat(fr?'fr-FR':'en-GB',{style:'currency',currency:'EUR'}).format(amount);
+  const text=[this.frOffer('Offre de réservation','Booking offer'),
+   this.frOffer('Du ','From ')+date.format(start)+this.frOffer(' au ',' to ')+date.format(end),
+   this.frOffer('Prix de la location : ','Rental price: ')+price,form.note.trim()].filter(Boolean).join('\n');
+  if(await this.sendMessage(text,undefined)){this.offerForm=null;this.offerSent=true;}
+ }
+ frOffer(fr:string,en:string){return this.language.currentLanguage==='fr'?fr:en;}
+ async send(){await this.sendMessage(this.draft.trim(),this.replyTarget?.id,true);}
+ private async sendMessage(text:string,replyToId?:string,clearDraft=false):Promise<boolean>{
+  if(this.deleting||this.contactLoading||this.sending||!this.selected||!text||text.length>4000)return false;
+  const thread=this.selected,seq=this.selection,signature=JSON.stringify([text,replyToId]);
+  this.sending=true;this.error='';
+  if(this.pendingText!==signature||!this.pendingNonce){this.pendingText=signature;this.pendingNonce=crypto.randomUUID();}
+  try{
+   await firstValueFrom(this.http.post(`/api/messaging/threads/${thread.id}/messages`,
+    {text,nonce:this.pendingNonce,...(replyToId?{replyToId}:{})},await this.options()));
+   if(this.destroyed||seq!==this.selection)return false;
+   if(clearDraft){this.draft='';this.replyTarget=null;}
+   this.pendingNonce='';this.pendingText='';
+   await this.history();await this.reload();void this.notifications.refresh();
+   return !this.destroyed&&seq===this.selection;
+  }catch(e:any){this.error=e.error?.error==='invalid_reply'?this.replyLabel(2):this.t(e.status===429?25:18);return false;}
+  finally{this.sending=false;}
+ }
  private async sync(){if(this.deleting)return;await this.reload();if(this.selected)await this.history();}
 
 }

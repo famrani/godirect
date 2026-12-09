@@ -1,3 +1,4 @@
+import {bookingEndFollowsStart} from '../../services/asset-calendar-view';
 import {showBookingConfirmation} from '../../services/booking-confirmation';
 import {applyInquiryForm,prebookingRelation} from '../../messaging/booking-inquiry';
 import {BookingManagerService} from '../../services/booking-manager.service';
@@ -18,7 +19,7 @@ export class GenericAssetBookingComponent implements OnInit {
  @Input() kind:'parking'|'property'|'pool'|'boat'='parking'; @Input() admin=false; asset:any=null; quote:any=null; error=''; message=''; saving=false;bookingSubmitted=false;
  form:any={startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',customerId:'guest',customerName:'',customerEmail:'',customerPhone:'',guests:1,vehiclePlate:'',comments:''};
  constructor(private http:HttpClient,public ctx:ResourceContextService,private auth:ReservationAuthService,private route:ActivatedRoute){}
- ngOnInit(){this.http.get<any>(`/api/assets/${encodeURIComponent(this.ctx.resourceId)}`).subscribe(a=>{this.asset=a;void this.detectManager();if(this.kind==='parking'){this.form.startTime=a.availability?.defaultStart||'00:00';this.form.endTime=a.availability?.defaultEnd||'23:59';}else{this.form.startTime=a.properties?.checkIn||'16:00';this.form.endTime=a.properties?.checkOut||'10:00';}const q=this.route?.snapshot.queryParamMap;const start=localDateTime(q?.get('startAt')||''),end=localDateTime(q?.get('endAt')||'');if(start&&end&&Date.parse(q?.get('endAt')||'')>Date.parse(q?.get('startAt')||'')){this.form.startDate=start.slice(0,10);this.form.startTime=start.slice(11,16);this.form.endDate=end.slice(0,10);this.form.endTime=end.slice(11,16);}applyInquiryForm(this.form,this.route.snapshot.queryParamMap);});}
+ ngOnInit(){this.http.get<any>(`/api/assets/${encodeURIComponent(this.ctx.resourceId)}`).subscribe(a=>{this.asset=a;if(this.kind==='parking'){this.form.startTime=a.availability?.defaultStart||'00:00';this.form.endTime=a.availability?.defaultEnd||'23:59';}else{this.form.startTime=a.properties?.checkIn||'16:00';this.form.endTime=a.properties?.checkOut||'10:00';}const q=this.route?.snapshot.queryParamMap;const start=localDateTime(q?.get('startAt')||''),end=localDateTime(q?.get('endAt')||'');if(start&&end&&Date.parse(q?.get('endAt')||'')>Date.parse(q?.get('startAt')||'')){this.form.startDate=start.slice(0,10);this.form.startTime=start.slice(11,16);this.form.endDate=end.slice(0,10);this.form.endTime=end.slice(11,16);}applyInquiryForm(this.form,this.route.snapshot.queryParamMap);void this.detectManager().then(()=>this.onPricingChanged());});}
  async detectManager(){this.canManage=await this.manager.allowed(this.kind,this.ctx.resourceId);this.admin=this.canManage;this.managementReady=true;}
  get isParking(){return this.kind==='parking';}
  private dateTime(date:string,time:string):string {
@@ -28,17 +29,21 @@ export class GenericAssetBookingComponent implements OnInit {
   if (!Number.isFinite(parsed.getTime()) || parsed.getFullYear()!==Number(date.slice(0,4)) || parsed.getMonth()+1!==Number(date.slice(5,7)) || parsed.getDate()!==Number(date.slice(8,10)) || parsed.getHours()!==Number(time.slice(0,2)) || parsed.getMinutes()!==Number(time.slice(3,5))) throw new Error('invalid_booking_dates');
   return parsed.toISOString();
  }
+ get invalidBookingEnd():boolean {
+  const {startDate,startTime,endDate,endTime}=this.form;
+  return !!(startDate&&startTime&&endDate&&endTime)&&!bookingEndFollowsStart(startDate,startTime,endDate,endTime);
+ }
  private validatedPayload(requireCustomer=false):any {
   const startAt=this.dateTime(this.form.startDate,this.form.startTime);
   const endAt=this.dateTime(this.form.endDate,this.form.endTime);
-  if(this.form.endDate<this.form.startDate||new Date(endAt).getTime()<=new Date(startAt).getTime()) throw new Error('end_before_start');
+  if(this.invalidBookingEnd) throw new Error('end_before_start');
   if(requireCustomer && (!String(this.form.customerName||'').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(this.form.customerEmail||'')))) throw new Error('missing_customer_details');
   return {paymentMode:this.paymentMode,...(!this.admin?prebookingRelation(this.route.snapshot.queryParamMap,startAt,endAt):{}),assetId:this.ctx.resourceId,customerId:this.form.customerId||'guest',customerName:this.form.customerName,customerEmail:this.form.customerEmail,customerPhone:this.form.customerPhone,startAt,endAt,guests:Number(this.form.guests||1),vehiclePlate:this.form.vehiclePlate,comments:this.form.comments};
  }
  setBookingDay(which:'start'|'end',day:string){
   if(which==='start'){this.form.startDate=day;if(this.form.endDate<day)this.form.endDate='';}
   else if(day>=this.form.startDate)this.form.endDate=day;
-  this.quote=null;
+  this.onPricingChanged();
  }
  paymentMode:'online'|'cash'='online';
  private explain(e:any):string {
@@ -52,13 +57,26 @@ export class GenericAssetBookingComponent implements OnInit {
   return this.uiText.text('Erreur')+' '+(e?.status||'')+' : '+this.uiText.text(code||'Service indisponible');
  }
  private quotedRental = '';
+ private quoteRequest=0;
+ calculating=false;
+ onPricingChanged(){
+  this.quote=null;this.quotedRental='';this.error='';this.calculating=false;
+  const request=++this.quoteRequest;
+  try{this.validatedPayload();}catch{return;}
+  this.calculating=true;
+  setTimeout(()=>{if(request===this.quoteRequest&&!this.bookingSubmitted)void this.calculate();},200);
+ }
  private quoteKey(p:any){return JSON.stringify([this.kind,p.assetId,p.startAt,p.endAt,p.paymentMode,p.guests]);}
  async calculate(){
-  this.error='';this.message='';this.quote=null;this.quotedRental='';
-  let payload:any;
-  try { payload=this.validatedPayload(); } catch(e){this.error=this.explain(e);return;}
-  let headers;try{if(this.admin)headers=await this.auth.headers();}catch(e){this.error=this.explain(e);return;}
-  this.http.post<any>(`/api/${this.kind}-bookings/quote${this.admin?'?admin=1':''}`,payload,{headers}).subscribe({next:q=>{this.quote=q;this.quotedRental=this.quoteKey(payload);},error:e=>this.error=this.explain(e)});
+  const request=this.quoteRequest;
+  try{
+   const payload=this.validatedPayload();
+   const headers=this.admin?await this.auth.headers():undefined;
+   if(request!==this.quoteRequest)return;
+   const quote=await firstValueFrom(this.http.post<any>(`/api/${this.kind}-bookings/quote${this.admin?'?admin=1':''}`,payload,{headers}));
+   if(request===this.quoteRequest){this.quote=quote;this.quotedRental=this.quoteKey(payload);}
+  }catch(e){if(request===this.quoteRequest)this.error=this.explain(e);}
+  finally{if(request===this.quoteRequest)this.calculating=false;}
  }
  async book(){
   if(this.saving||this.bookingSubmitted)return;

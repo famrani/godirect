@@ -11,7 +11,7 @@
 <button class="apply" type="button" (click)="save()" [disabled]="saving||!from||!to||from>to||(action==='rate'&&!validRate(rate))">{{saving?'Enregistrement…':'Appliquer à la période'}}</button>
  </section><p role="status">{{notice}}</p><div class="weekdays"><span *ngFor="let day of weekdays">{{day}}</span></div><div class="month-grid" [class.editable-range]="data.isOwner">
  <div class="day" *ngFor="let cell of cells; trackBy: trackDay" (pointerdown)="startRange($event,cell.key)" (pointerenter)="extendRange($event,cell.key)" (click)="clickCell($event,cell.key)" [class.in-range]="data.isOwner && from && to && cell.key>=from && cell.key<=to" [class.range-edge]="data.isOwner && (cell.key===from || cell.key===to)" [class.outside]="!cell.inMonth" [class.occupied]="occupied(cell.key)" [class.today]="today(cell.key)" [class.selected]="selectedDay===cell.key">
- <button class="day-number" type="button" [attr.aria-label]="cell.key+' — '+t(occupied(cell.key)?'busy':'available')">{{cell.day}}</button>
+ <button class="day-number" type="button" [attr.aria-label]="cell.key+' — '+t(occupied(cell.key)?'busy':'available')"><s *ngIf="occupied(cell.key); else availableNumber">{{cell.day}}</s><ng-template #availableNumber>{{cell.day}}</ng-template></button>
  <small class="day-rate">{{dayPrice(cell.key)}}</small>
  <small class="blocked-label" *ngIf="data.days?.[cell.key]?.blocked">Indisponible</small>
  <ng-container *ngIf="data.canViewDetails;else publicDay">
