@@ -1,4 +1,4 @@
-import {isLiveBookingOfferTest} from './booking-offer.js';
+import {isLiveBookingOfferTest,offerFastTrackEnabled,offerSettlementAmounts} from './booking-offer.js';
 import {randomUUID} from 'node:crypto';
 import type {Request, Response} from 'express';
 import type Stripe from 'stripe';
@@ -251,7 +251,7 @@ export class PlatformRentalPayment {
       const offer=current.acceptedOffer;
       const live=isLiveBookingOfferTest(current.assetId);
       return (current.stripeMode==='test'?ownerStripeTestMode():current.stripeMode==='live'&&live)&&current.status==='confirmed'&&!closed(current)&&
-        !offer?.incident&&Number.isFinite(offer?.handoverAt)&&Date.now()>=offer.handoverAt+24*hour&&
+        !offer?.incident&&Number.isFinite(offer?.handoverAt)&&(offerFastTrackEnabled(current)||Date.now()>=offer.handoverAt+24*hour)&&
         Number(current.rentalAmount)>0&&offer?.paidIntentId===current.workflow?.depositPaidProof?.intentId&&
         ['paid','transferring'].includes(offer?.state);
     };
@@ -272,11 +272,9 @@ export class PlatformRentalPayment {
     const group=`gd-offer-${intent.id}`;
     const transfers=await this.stripe.transfers.list({transfer_group:group,limit:2});
     const existing=transfers.data[0];
-    const balance=charge.balance_transaction;
-    if(!balance||typeof balance==='string')return;
-    if(balance.currency!==intent.currency||balance.amount!==intent.amount_received||
-        !Number.isSafeInteger(balance.fee)||balance.fee<0)return;
-    const calculatedMinor=Math.max(0,Math.round(intent.amount_received*95/100)-balance.fee);
+    const amounts=offerSettlementAmounts(intent);
+    if(!amounts)return;
+    const calculatedMinor=amounts.ownerTransferMinor;
     // Finish recording legacy transfers if Stripe accepted them before this rule was deployed.
     const expectedMinor=flow.ownerTransferMinor??(existing&&flow.state==='transferring'&&existing.amount===minor(b)?existing.amount:calculatedMinor);
     if(transfers.data.length>1||(existing&&(existing.destination!==flow.payoutAccount||existing.amount!==expectedMinor||
@@ -286,7 +284,7 @@ export class PlatformRentalPayment {
       const offer=current.acceptedOffer;
       if(!eligible(current)||offer.paidIntentId!==intent.id||offer.payoutAccount!==flow.payoutAccount||
           (offer.ownerTransferMinor!==undefined&&offer.ownerTransferMinor!==expectedMinor))return;
-      return {...current,acceptedOffer:{...offer,state:'transferring',ownerTransferMinor:expectedMinor,stripeFeeMinor:balance.fee},
+      return {...current,acceptedOffer:{...offer,state:'transferring',ownerTransferMinor:expectedMinor,stripeFeeMinor:amounts.stripeFeeMinor},
         checkoutOperations:{...current.checkoutOperations,offerTransfer:true}};
     });
     if(!claimed.committed)return;

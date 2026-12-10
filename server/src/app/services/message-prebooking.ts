@@ -1,3 +1,4 @@
+import {advanceReservation} from './reservation-workflow.js';
 import {messageContext,messageParticipants,threadKey} from './messaging-policy.js';
 const fail=(code:string,status=400)=>Object.assign(Error(code),{status});
 export interface PrebookingDetails {startAt:string;endAt:string;guests?:number;pickupLocation?:string;returnLocation?:string;additionalDriver?:boolean;childSeat?:boolean;driverAge?:number;licenseCountry?:string;vehiclePlate?:string;}
@@ -22,7 +23,8 @@ export function linkPrebooking(root:any,booking:any,threadId?:string):void {
 export function bookingMessageContext(root:any,t:any):any {
  const id=t.kind==='reservation'?t.bookingId:t.linkedBookingId,b=root.bookings?.[t.type]?.[t.assetId]?.[id];
  if(!id||!b||b.ownerId!==t.ownerId||(t.audience==='rental'&&b.customerId!==t.customerId))return null;
- return {id,startAt:b.startAt,endAt:b.endAt,status:b.status,guests:b.rental?.guests,pickupLocation:b.rental?.pickupLocation,returnLocation:b.rental?.returnLocation,additionalDriver:b.extras?.additionalDriver,childSeat:b.extras?.childSeat,rentalAmount:b.pricing?.rentalAmount,currency:b.pricing?.currency};
+ const state=advanceReservation(b);
+ return {id,startAt:b.startAt,endAt:b.endAt,status:state.status,paymentStatus:state.paymentStatus,waitingFor:state.workflow?.waitingFor,guests:b.rental?.guests,pickupLocation:b.rental?.pickupLocation,returnLocation:b.rental?.returnLocation,additionalDriver:b.extras?.additionalDriver,childSeat:b.extras?.childSeat,rentalAmount:b.pricing?.rentalAmount,currency:b.pricing?.currency};
 }
 
 /** Write the acceptance in the customer conversation as part of the booking transaction. */

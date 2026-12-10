@@ -1,4 +1,4 @@
-import {offerDraft,makeOffer,acceptOffer,offerHandoverReady,offerHandoverCodeAvailable,handoverCode,handoverMismatch} from './booking-offer.js';
+import {offerDraft,makeOffer,acceptOffer,confirmOfferHandover,offerHandoverCodeAvailable,handoverCode} from './booking-offer.js';
 import {updateExisting} from './existing-transaction.js';
 import {cancellationBlocksPayment} from './cancellation.service.js';
 import {ownerSitePrefix} from './asset-prefix.js';
@@ -153,19 +153,14 @@ export class MessagingService{
   let outcome='booking_handover_unavailable';
   const result=await updateExisting(ref,b=>{
     const f=b.acceptedOffer;
-    if(f?.state!=='paid'||b.status!=='confirmed'||cancellationBlocksPayment(b)||now<Date.parse(b.startAt))return;
-    if(action==='incident'&&b.customerId===user.uid&&!f.incident){
+    if(f?.state!=='paid'||b.status!=='confirmed'||cancellationBlocksPayment(b))return;
+    if(action==='incident'&&b.customerId===user.uid&&!f.incident&&now>=Date.parse(b.startAt)){
       outcome='ok';return {...b,acceptedOffer:{...f,incident:{at:now,by:user.uid,note:String(req.body?.note||'').trim().slice(0,2000)}}};
     }
-    if(action!=='confirm'||b.ownerId!==user.uid||!offerHandoverReady(b,now)||f.handoverAt)return;
-    const attempts=f.handoverAttempts||{since:now,count:0};
-    const window=now-attempts.since>=15*60000?{since:now,count:0}:attempts;
-    if(window.count>=5){outcome='booking_handover_rate_limited';return;}
-    if(handoverMismatch(b,String(req.body?.code||''))){
-      outcome='booking_handover_code_invalid';
-      return {...b,acceptedOffer:{...f,handoverAttempts:{...window,count:window.count+1}}};
-    }
-    outcome='ok';return {...b,acceptedOffer:{...f,handoverAt:now}};
+    if(action!=='confirm')return;
+    const confirmation=confirmOfferHandover(b,user.uid,String(req.body?.code||''),now);
+    outcome=confirmation.outcome;
+    return confirmation.booking;
   });
   if(!result.committed||outcome!=='ok')throw fail(outcome,409);
   return res.json({ok:true});

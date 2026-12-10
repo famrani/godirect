@@ -1,3 +1,4 @@
+import type Stripe from 'stripe';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
 import {bookingFee,bookingFeeStripeMode} from './booking-fee-policy.js';
@@ -94,7 +95,36 @@ export function offerHandoverCodeAvailable(b:any,now:number):boolean{
     ['pending','confirmed'].includes(b.status)&&!cancellationBlocksPayment(b)&&now<Date.parse(b.endAt)+86400000;
 }
 
+export function offerFastTrackEnabled(b:any):boolean{
+  if(process.env.STRIPE_BOOKING_OFFER_FAST_TRACK!=='true'||process.env.STRIPE_BOOKING_OFFER_PILOT!=='true'||!b?.acceptedOffer)return false;
+  const totalMinor=Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100);
+  if(!offerEnabled(b.assetId,totalMinor))return false;
+  return b.stripeMode==='test'&&process.env.STRIPE_OWNER_MODE==='test'&&String(process.env.STRIPE_SECRET_KEY||'').startsWith('sk_test_')||
+    b.stripeMode==='live'&&isLiveBookingOfferTest(b.assetId);
+}
+
 export function offerHandoverReady(b:any,now:number):boolean{
   return b?.status==='confirmed'&&b.acceptedOffer?.state==='paid'&&!b.acceptedOffer.incident&&
-    !cancellationBlocksPayment(b)&&now>=Date.parse(b.startAt)&&now<Date.parse(b.endAt)+86400000;
+    !cancellationBlocksPayment(b)&&(offerFastTrackEnabled(b)||now>=Date.parse(b.startAt))&&now<Date.parse(b.endAt)+86400000;
+}
+
+export function confirmOfferHandover(b:any,ownerId:string,code:string,now:number):{outcome:string; booking?:any}{
+  const offer=b?.acceptedOffer;
+  if(b?.ownerId!==ownerId||!offerHandoverReady(b,now)||!offer.paidIntentId||offer.handoverAt)
+    return {outcome:'booking_handover_unavailable'};
+  const previous=offer.handoverAttempts||{since:now,count:0};
+  const attempts=now-previous.since>=15*60000?{since:now,count:0}:previous;
+  if(attempts.count>=5)return {outcome:'booking_handover_rate_limited'};
+  if(handoverMismatch(b,code))return {outcome:'booking_handover_code_invalid',
+    booking:{...b,acceptedOffer:{...offer,handoverAttempts:{...attempts,count:attempts.count+1}}}};
+  return {outcome:'ok',booking:{...b,acceptedOffer:{...offer,handoverAt:now}}};
+}
+
+export function offerSettlementAmounts(intent: Stripe.PaymentIntent){
+  const charge=intent.latest_charge;
+  if(!charge||typeof charge==='string')return null;
+  const balance=charge.balance_transaction;
+  if(!balance||typeof balance==='string'||balance.currency!==intent.currency||
+    balance.amount!==intent.amount_received||!Number.isSafeInteger(balance.fee)||balance.fee<0)return null;
+  return {stripeFeeMinor:balance.fee,ownerTransferMinor:Math.max(0,Math.round(intent.amount_received*95/100)-balance.fee)};
 }

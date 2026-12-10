@@ -71,87 +71,58 @@
 <ng-template #owners><div class="portal-page owner-landing" *ngIf="!concierge;else conciergeLanding">
 <main>
 <section class="owner-hero" aria-labelledby="owner-title">
-<div><p class="eyebrow">{{fr?'Pour les propriétaires':'For rental owners'}}</p>
-<h1 id="owner-title">{{fr?'Votre site de location.':'Your rental website.'}}<br><span>{{fr?'Vos clients en direct.':'A direct line to your customers.'}}</span></h1>
-<p class="owner-lead">{{fr?'Partagez votre site et installez votre appli GoDirect sur votre téléphone. Gérez vos annonces, vos messages et vos réservations au même endroit.':'Share your website and install the GoDirect app on your phone. Manage your listings, messages and bookings in one place.'}}</p>
-<p>{{fr?'Bateaux, voitures, places de parking, appartements et piscines.':'Boats, cars, parking spaces, apartments and pools.'}} <small>{{fr?'Motos : pas encore disponibles sur GoDirect.':'Motorcycles are not yet available on GoDirect.'}}</small></p>
-<div class="owner-points">
-<div><strong>5 %</strong><span>{{fr?'de frais de réservation à la charge du client':'booking fee paid by the customer'}}</span></div>
-<div><strong>{{fr?'Sans frais fixes':'No fixed fees'}}</strong><span>{{fr?'pour votre site et votre appli':'for your website and app'}}</span></div>
-</div>
-<div class="actions"><a class="button" routerLink="/account/signup" [queryParams]="{returnUrl:'/owner/listings'}">{{fr?'Créer mon site de location':'Create my rental website'}} <span aria-hidden="true">↗</span></a><a class="button secondary" href="#guide-proprietaire">{{fr?'Comment ça marche ?':'How does it work?'}}</a><a class="button secondary" routerLink="/owner/listings">{{fr?'Accéder à mon espace':'Open my workspace'}}</a></div>
-<p class="note">{{fr?'Les frais de traitement Stripe restent distincts.':'Stripe processing fees are separate.'}}</p>
-</div>
-<div class="owner-photos"><img class="villa" src="/assets/img/owner-landing/villa.webp" alt="" width="1200" height="800" fetchpriority="high"><img src="/assets/img/owner-landing/boat.webp" alt="" width="600" height="400"><img src="/assets/img/owner-landing/car.webp" alt="" width="600" height="400"></div>
+  <div>
+    <p class="eyebrow">{{fr?'Pour les propriétaires':'For rental owners'}}</p>
+    <h1 id="owner-title">{{fr?'Un site à votre nom pour louer en direct.':'A booking site under your own name.'}}</h1>
+    <p class="owner-lead">{{fr?'Faites découvrir vos logements et bateaux, répondez aux demandes et envoyez vos offres depuis un seul endroit.':'Showcase your accommodation and boats, answer enquiries and send booking offers from one place.'}}</p>
+    <div class="actions">
+      <a class="button" routerLink="/account/signup" [queryParams]="{returnUrl:'/owner/listings'}">{{fr?'Créer mon site':'Create my site'}}</a>
+      <a class="button secondary" href="#guide-proprietaire">{{fr?'Voir comment ça marche':'See how it works'}}</a>
+    </div>
+    <p class="owner-terms">{{fr?'Sans abonnement · 5 % de frais de réservation ajoutés au prix présenté au locataire.':'No subscription · a 5% booking fee is added to the price shown to the renter.'}}</p>
+  </div>
+  <div class="showcase">
+    <img src="/assets/img/owner-landing/villa.webp" [alt]="fr?'Villa avec piscine':'Villa with a pool'" width="1200" height="800" fetchpriority="high">
+    <div><span>{{fr?'Votre adresse de réservation':'Your booking address'}}</span><strong>chezvous.godirect.fr</strong></div>
+  </div>
 </section>
-<section class="owner-benefits" aria-labelledby="owner-benefits-title">
-<header class="owner-section-heading"><p class="eyebrow">{{fr?'Ce qui change avec GoDirect':'What GoDirect gives you'}}</p><h2 id="owner-benefits-title">{{fr?'De la première question au paiement':'From the first question to payment'}}</h2></header>
-<div class="owner-tools">
-<article><p class="eyebrow">{{fr?'Site web dédié':'Dedicated website'}}</p><h2>{{fr?'Votre site. Votre adresse.':'Your site. Your address.'}}</h2><p>{{fr?'Un seul lien pour découvrir vos biens, vous écrire, réserver et payer.':'One link to view your rentals, message you, book and pay.'}}</p><strong class="example-address">monbateau.godirect.fr</strong></article>
-<article><p class="eyebrow">{{fr?'Application web installable':'Installable web app'}}</p><h2>{{fr?'Vos locations dans votre poche.':'Your rentals in your pocket.'}}</h2><p>{{fr?'Installez GoDirect sur votre téléphone et gérez vos calendriers, tarifs et réservations où que vous soyez.':'Install GoDirect on your phone and manage calendars, rates and bookings wherever you are.'}}</p><a href="/assets/pwa/install.html">{{fr?'Installer l’application sur mon téléphone':'Install the app on my phone'}} →</a></article>
-<article><p class="eyebrow">{{fr?'Messagerie intégrée':'Built-in messaging'}}</p><h2>{{fr?'Ne manquez plus un échange.':'Keep track of every conversation.'}}</h2><p>{{fr?'Retrouvez les questions, les réponses et les messages liés à chaque réservation au même endroit. Activez les notifications pour être prévenu des nouveaux messages.':'Keep questions, replies and booking messages in one place. Enable notifications to hear about new messages.'}}</p></article>
-<article><p class="eyebrow">{{fr?'Paiement':'Payments'}}</p><h2>{{fr?'Le client vous règle directement':'Customers pay you directly'}}</h2><p>{{fr?'Le client paie le prix de la location au propriétaire par carte via Stripe, ou en espèces si le propriétaire le propose. GoDirect encaisse les frais de réservation séparément.':'The customer pays the rental price to the owner by card via Stripe, or in cash if the owner offers it. GoDirect collects the booking fee separately.'}}</p></article>
-
-</div>
+<section class="owner-benefits" aria-labelledby="reach-title">
+  <header class="owner-section-heading">
+    <h2 id="reach-title">{{fr?'Comment vos clients trouvent votre site':'How customers find your site'}}</h2>
+    <p>{{fr?'Votre site donne une adresse de réservation aux clients que vous touchez déjà. Continuez à utiliser vos autres canaux pour vous faire connaître.':'Your site gives the customers you already reach a place to book. Keep using your other channels to help new customers discover you.'}}</p>
+  </header>
+  <div class="outreach-grid">
+    <article><h3>{{fr?'Les clients qui reviennent':'Returning customers'}}</h3><p>{{fr?'Envoyez votre lien lorsqu’un client vous recontacte. Il peut consulter vos biens et vous demander une offre.':'Send your link when a past customer gets in touch. They can browse your rentals and ask for an offer.'}}</p></article>
+    <article><h3>{{fr?'Les recommandations':'Referrals'}}</h3><p>{{fr?'Donnez à vos clients et partenaires une adresse qu’ils peuvent transmettre facilement.':'Give customers and local partners one address they can easily pass on.'}}</p></article>
+    <article><h3>{{fr?'Vos propres canaux':'Your own channels'}}</h3><p>{{fr?'Ajoutez votre lien à votre signature, à vos réseaux sociaux ou à votre site existant.':'Add your link to your email signature, social profiles or existing website.'}}</p></article>
+  </div>
 </section>
 <section class="owner-guide" id="guide-proprietaire" aria-labelledby="owner-guide-title">
-  <header class="owner-section-heading">
-    <h2 id="owner-guide-title">{{fr?'De votre première annonce à votre première réservation':'From your first listing to your first booking'}}</h2>
-    <p>{{fr?'Remettez votre adresse à un client qui souhaite revenir, ajoutez-la à votre signature ou partagez-la sur vos réseaux. Depuis votre site, vos clients peuvent consulter vos biens, vous écrire et réserver.':'Share your link with returning customers, add it to your email signature or post it on social media. Customers can browse your rentals, message you and book from your website.'}}</p>
-  </header>
+  <header class="owner-section-heading"><h2 id="owner-guide-title">{{fr?'De la mise en ligne à la réservation':'From publishing to booking'}}</h2></header>
   <ol class="guide-steps">
-    <li>
-      <h3>{{fr?'Créez votre compte propriétaire':'Create your owner account'}}</h3>
-      <p>{{fr?'Choisissez « Propriétaire » à l’inscription. Cliquez sur le lien reçu par e-mail, puis saisissez le code reçu par SMS. Suivez ensuite les indications dans votre espace pour confirmer votre identité.':'Choose “Owner” when you sign up. Click the link in your email, then enter the code sent by text. Follow the steps in your account to verify your identity.'}}</p>
-    </li>
-    <li>
-      <h3>{{fr?'Acceptez les paiements par carte bancaire':'Accept card payments'}}</h3>
-      <p>{{fr?'Stripe est le service qui permet à vos clients de vous payer par carte bancaire. Dans « Paiements », suivez les étapes pour créer ou connecter votre compte Stripe et indiquer le compte bancaire sur lequel vous souhaitez recevoir vos paiements.':'Stripe lets customers pay you by card. In “Payments”, follow the steps to create or connect your Stripe account and add the bank account where you want to receive payments.'}}</p>
-    </li>
-    <li>
-      <h3>{{fr?'Choisissez l’adresse de votre site web':'Choose your website address'}}</h3>
-      <p>{{fr?'Choisissez un nom disponible, par exemple monbateau. Votre adresse sera monbateau.godirect.fr. C’est le lien que vous enverrez à vos clients pour qu’ils puissent voir vos biens, vous écrire ou réserver.':'Pick an available name such as monbateau. Your address will be monbateau.godirect.fr. Share that link so customers can view your rentals, contact you or make a booking.'}}</p>
-    </li>
-    <li>
-      <h3>{{fr?'Ajoutez les biens à louer sur votre site':'Add rentals to your website'}}</h3>
-      <p>{{fr?'Dans « Mes biens », cliquez sur « Enregistrer un bien ». Ajoutez des photos, décrivez le bien, fixez votre prix et joignez les documents demandés. Demandez ensuite la publication. Vous pouvez ajouter plusieurs biens au même site.':'In “My listings”, choose “Add a rental”. Upload photos, describe the rental, set your price and attach the requested documents. Then request publication. You can add several rentals to one site.'}}</p>
-    </li>
-    <li>
-      <h3>{{fr?'Installez l’appli GoDirect sur votre téléphone':'Install GoDirect on your phone'}}</h3>
-      <p>{{fr?'Depuis le navigateur de votre téléphone, ajoutez GoDirect à votre écran d’accueil. Ouvrez l’appli, connectez-vous et autorisez les notifications pour être averti des nouvelles demandes de réservation et des messages.':'From your phone’s browser, add GoDirect to your home screen. Open the app, sign in and allow notifications to be alerted about new booking requests and messages.'}}</p>
-      <a href="/assets/pwa/install.html">{{fr?'Comment installer l’appli ?':'How do I install the app?'}}</a>
-    </li>
-    <li>
-      <h3>{{fr?'Gérez vos locations et répondez à vos clients':'Manage bookings and reply to customers'}}</h3>
-      <p>{{fr?'Consultez votre calendrier, traitez les demandes de réservation et suivez les paiements. Répondez à vos clients dans la messagerie et retrouvez les avis laissés après les locations.':'Check your calendar, handle booking requests and track payments. Reply to customers in the inbox and read their reviews after each rental.'}}</p>
-    </li>
+    <li><h3>{{fr?'Préparez votre site':'Set up your site'}}</h3><p>{{fr?'Créez un compte propriétaire, vérifiez votre identité, choisissez votre adresse GoDirect et connectez Stripe.':'Create an owner account, verify your identity, choose your GoDirect address and connect Stripe.'}}</p></li>
+    <li><h3>{{fr?'Publiez vos biens':'Publish your rentals'}}</h3><p>{{fr?'Ajoutez les photos, les tarifs et les disponibilités de chaque bien. Envoyez les justificatifs demandés pour faire valider l’annonce.':'Add photos, prices and availability for each rental. Submit the required documents for listing approval.'}}</p></li>
+    <li><h3>{{fr?'Échangez et envoyez une offre':'Talk to customers and send an offer'}}</h3><p>{{fr?'Répondez aux demandes et envoyez une offre avec les dates, le prix et la caution éventuelle. Retrouvez les échanges et la réservation dans votre espace.':'Reply to enquiries and send an offer with dates, pricing and any security deposit. Find the conversation and booking in your workspace.'}}</p></li>
   </ol>
 </section>
-<section class="owner-comparison" aria-labelledby="owner-comparison-title">
-  <header class="owner-section-heading">
-    <h2 id="owner-comparison-title">{{fr?'Un site de réservation directe en complément des places de marché':'A direct booking site alongside marketplaces'}}</h2>
-    <p>{{fr?'Airbnb et Click&Boat peuvent vous aider à être découvert par de nouveaux clients. GoDirect vous donne une adresse à partager avec les personnes qui vous trouvent par vos propres canaux, comme votre réseau, vos recommandations ou vos réseaux sociaux.':'Airbnb and Click&Boat can help new customers discover you. GoDirect gives you a link to share with people who find you through your own network, referrals or social media.'}}</p>
-  </header>
-  <div class="guide-table-scroll" tabindex="0" role="region" [attr.aria-label]="fr?'Comparatif des plateformes':'Platform comparison'">
-    <table class="guide-table">
-      <thead><tr><th scope="col">{{fr?'Critère':'Feature'}}</th><th scope="col">GoDirect</th><th scope="col">Airbnb</th><th scope="col">Click&amp;Boat</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">{{fr?'Usage principal':'Main use'}}</th><td>{{fr?'Votre propre site pour recevoir des réservations directes':'Your own website to accept direct bookings'}}</td><td>{{fr?'Faire découvrir votre logement aux voyageurs sur Airbnb':'Reach travellers looking for accommodation on Airbnb'}}</td><td>{{fr?'Faire découvrir votre bateau aux plaisanciers sur Click&Boat':'Reach people searching for boats on Click&Boat'}}</td></tr>
-        <tr><th scope="row">{{fr?'Votre adresse en ligne':'Your online address'}}</th><td><strong>monbateau.godirect.fr</strong><br>{{fr?'Un site à votre nom, avec un ou plusieurs biens':'A site under your name with one or more rentals'}}</td><td>{{fr?'Une annonce hébergée sur Airbnb':'A listing hosted on Airbnb'}}</td><td>{{fr?'Une annonce hébergée sur Click&Boat':'A listing hosted on Click&Boat'}}</td></tr>
-        <tr><th scope="row">{{fr?'Frais de réservation':'Booking fees'}}</th><td><strong>{{fr?'5 % payés par le client':'5% paid by the customer'}}</strong><br>{{fr?'En plus de votre prix. Les frais de traitement Stripe sont distincts.':'On top of your price. Stripe processing fees are separate.'}}</td><td>{{fr?'Frais de service selon la structure applicable au compte hôte.':'Service fees depend on the host’s fee structure.'}} <a href="https://www.airbnb.fr/help/article/1857" target="_blank" rel="noopener">{{fr?'Frais Airbnb':'Airbnb fees'}}</a></td><td>{{fr?'Commission propriétaire pouvant atteindre 26 % selon le barème publié, sauf accord spécifique.':'Owner commission of up to 26% under the published schedule, subject to specific agreements.'}} <a href="https://help.clickandboat.com/hc/fr/articles/4416266551570" target="_blank" rel="noopener">{{fr?'Commission Click&Boat':'Click&Boat commission'}}</a></td></tr>
-      </tbody>
-    </table>
+<section class="owner-payment" aria-labelledby="owner-payment-title">
+  <div>
+    <h2 id="owner-payment-title">{{fr?'Le prix est clair avant de réserver':'See the full price before booking'}}</h2>
+    <p>{{fr?'Pour une offre payée en ligne, GoDirect (All Digital Network) encaisse le paiement sur son compte Stripe. Le propriétaire reçoit sa part après la remise du bien, confirmée par le code du locataire. Le versement peut être déclenché à partir de 24 h après cette confirmation, sous réserve des conditions de la réservation.':'For an offer paid online, GoDirect (All Digital Network) collects the payment on its Stripe account. The owner receives their share after handover is confirmed using the renter’s code. The transfer can begin 24 hours after confirmation, subject to the booking conditions.'}}</p>
+    <a routerLink="/faq">{{fr?'Comprendre les frais et les versements':'Understand fees and transfers'}} →</a>
   </div>
-  <div class="guide-example">
-    <p>{{fr?'Sur GoDirect, pour une location affichée à 200 €, le client vous règle 200 € et paie 10 € à GoDirect, soit 210 € au total, hors garantie éventuelle.':'On GoDirect, for a €200 rental the customer pays €200 to you and €10 to GoDirect, for a total of €210 excluding any security deposit.'}}</p>
-    <a class="button" routerLink="/account/signup" [queryParams]="{returnUrl:'/owner/listings'}">{{fr?'Créer mon site de location':'Create my rental website'}}</a>
-  </div>
+  <dl [attr.aria-label]="fr?'Exemple de prix':'Pricing example'">
+    <div><dt>{{fr?'Prix de la location':'Rental price'}}</dt><dd>200 €</dd></div>
+    <div><dt>{{fr?'Frais de réservation GoDirect':'GoDirect booking fee'}}</dt><dd>10 €</dd></div>
+    <div><dt>{{fr?'Total payé par le locataire':'Total paid by renter'}}</dt><dd>210 €</dd></div>
+    <div><dt>{{fr?'Versement net au propriétaire':'Net owner transfer'}}</dt><dd>{{fr?'95 % du total, moins les frais Stripe réels':'95% of the total, less actual Stripe fees'}}</dd></div>
+  </dl>
 </section>
-<section class="owner-faq" id="faq-godirect" aria-labelledby="owner-faq-title">
-<header class="owner-section-heading"><p class="eyebrow">FAQ</p><h2 id="owner-faq-title">{{fr?'Questions fréquentes':'Frequently asked questions'}}</h2></header>
-<details open><summary>{{fr?'Comment sont calculés les frais de réservation ?':'How is the booking fee calculated?'}}</summary><p>{{fr?'Pour une location à 200 €, le client paie 200 € au propriétaire et 10 € à GoDirect, soit 210 € au total, hors garantie éventuelle.':'For a €200 rental, the customer pays €200 to the owner and €10 to GoDirect, for a total of €210, excluding any security deposit.'}}</p></details>
-
-<details><summary>{{fr?'Mes clients doivent-ils installer l’application ?':'Do my customers need to install the app?'}}</summary><p>{{fr?'Non. Ils peuvent consulter votre site, vous écrire et réserver depuis leur navigateur. L’application GoDirect s’installe en option sur le téléphone.':'No. They can browse your site, message you and book from their browser. Installing GoDirect on their phone is optional.'}}</p></details>
+<section class="owner-faq" aria-labelledby="owner-faq-title">
+  <h2 id="owner-faq-title">{{fr?'Questions fréquentes':'Frequently asked questions'}}</h2>
+  <details><summary>{{fr?'Mes clients doivent-ils installer l’application ?':'Do customers need to install an app?'}}</summary><p>{{fr?'Ils peuvent consulter votre site, vous écrire et réserver depuis leur navigateur. Vous pouvez installer GoDirect sur votre téléphone pour gérer vos biens et recevoir les notifications.':'Customers can browse, message you and book in their browser. You can install GoDirect on your phone to manage rentals and receive notifications.'}}</p></details>
+  <details><summary>{{fr?'Puis-je présenter plusieurs biens sur le même site ?':'Can I showcase several rentals on one site?'}}</summary><p>{{fr?'Oui. Les annonces publiées de votre compte apparaissent sur la même vitrine. Vous gérez les prix et les disponibilités de chaque bien.':'Yes. Published listings from your account appear on one storefront. You manage each rental’s rates and availability.'}}</p></details>
+  <p><a routerLink="/faq">{{fr?'Voir toutes les questions':'Read the full FAQ'}} →</a> · <a routerLink="/account/about">{{fr?'À propos de GoDirect':'About GoDirect'}}</a></p>
 </section>
 <section class="owner-delegate" id="role-concierge"><h2>{{fr?'Besoin d’un coup de main ?':'Need a hand?'}}</h2><p>{{fr?'Autorisez un concierge à gérer les biens de votre choix.':'Let a concierge manage the rentals you choose.'}}</p><a routerLink="/concierge-role">{{fr?'Découvrir le rôle du concierge':'Learn what a concierge can do'}} →</a></section>
 </main>

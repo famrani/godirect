@@ -1,5 +1,6 @@
+import type Stripe from 'stripe';
 import {randomUUID} from 'node:crypto';
-import {handoverCode,offerHandoverCodeAvailable} from './booking-offer.js';
+import {handoverCode,offerHandoverCodeAvailable,confirmOfferHandover,offerFastTrackEnabled,offerSettlementAmounts} from './booking-offer.js';
 import {bookingFee,bookingFeeStripeMode} from './booking-fee-policy.js';
 import {stripeTestNamespace} from './owner-stripe-mode.js';
 import {platformRentalPilot} from './platform-rental-payment.js';
@@ -53,7 +54,7 @@ function validBookingDates(startAt:string,endAt:string):boolean {
 }
 
 export class BookingsService {
-  constructor(private readonly firebase: FirebaseService, private readonly utils = new UtilsService(), private readonly cancellations?:CancellationService) {}
+  constructor(private readonly firebase: FirebaseService, private readonly utils = new UtilsService(), private readonly cancellations?:CancellationService, private readonly stripe?:Stripe) {}
 
   private async creationIdentity(req:Request,res:Response,asset:any,p:any):Promise<any> {
     const user=await this.authenticatedCustomer(req,res);if(!user)return null;
@@ -251,8 +252,26 @@ export class BookingsService {
     return this.createResource(asset.assetType)(req,res);
   };
   customerBookings=async(req:Request,res:Response)=>{return this.customerMyBookings(req,res);};
+  private async reservationOfferPayout(b:any){
+    const offer=b.acceptedOffer;
+    if(!offer)return {};
+    if(Number.isSafeInteger(offer.stripeFeeMinor)&&Number.isSafeInteger(offer.ownerTransferMinor))
+      return {offerPayout:{stripeFeeMinor:offer.stripeFeeMinor,ownerTransferMinor:offer.ownerTransferMinor}};
+    if(!this.stripe||!offer.paidIntentId||offer.paidIntentId!==b.workflow?.depositPaidProof?.intentId)return {};
+    try{
+      const intent=await this.stripe.paymentIntents.retrieve(offer.paidIntentId,{expand:['latest_charge.balance_transaction']});
+      if(intent.status!=='succeeded'||intent.metadata?.combinedBookingOffer!=='1'||intent.metadata.bookingId!==b.id||
+        intent.metadata.assetId!==b.assetId||intent.metadata.ownerId!==b.ownerId||intent.livemode!==(b.stripeMode==='live')||
+        intent.amount_received!==Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100)||
+        intent.currency!==String(b.currency).toLowerCase())return {};
+      const amounts=offerSettlementAmounts(intent);
+      if(!amounts)return {};
+      return {offerPayout:offer.state==='transferred'?{stripeFeeMinor:amounts.stripeFeeMinor}:amounts};
+    }catch{return {};}
+  }
   private async reviewableBooking(b:any,role:'owner'|'client'){
     const view = await reservationView(this.firebase, b);
+    if(b.acceptedOffer)view.offerFastTrack=offerFastTrackEnabled(b);
     const savedName = typeof b.assetName === 'string' ? b.assetName.trim() : '';
     const asset = await findAsset(this.firebase, b.assetId, b.assetType);
     if (savedName) view.assetName = savedName;
@@ -354,7 +373,7 @@ export class BookingsService {
       if(!offerHandoverCodeAvailable(booking,Date.now()))return res.status(409).json({error:'booking_handover_unavailable'});
       return res.json({code:handoverCode(booking)});
     }
-    return res.json(await this.reviewableBooking(booking,'client'));
+    return res.json({...await this.reviewableBooking(booking,'client'),...await this.reservationOfferPayout(booking)});
   };
   customerCancelRequest=async(req:Request,res:Response)=>{
     const customer=await this.authenticatedCustomer(req,res);if(!customer)return; const uid=customer.uid;
@@ -424,7 +443,7 @@ export class BookingsService {
   adminBookingGet=async(req:Request,res:Response)=>{
     const scoped=await this.ownedBooking(req,res);if(!scoped)return;
     if((scoped as any).actorId!==scoped.booking.ownerId)return res.json(conciergeBookingView({...await reservationView(this.firebase,scoped.booking),reviewEligible:false}));
-    const view=await this.reviewableBooking(scoped.booking,'owner');
+    const view={...await this.reviewableBooking(scoped.booking,'owner'),...await this.reservationOfferPayout(scoped.booking),ownerHandoverAccess:true};
     if(view.status!=='pending'||!view.customerId||['guest','external'].includes(view.customerId))return res.json(view);
     let timer:ReturnType<typeof setTimeout>|undefined;
     try{
@@ -439,8 +458,28 @@ export class BookingsService {
   };
   customerBookingPatch=async(req:Request,res:Response)=>req.body?.securityDepositChange
     ?this.changeSecurityDeposit(req,res,false):this.editReservation(req,res,false);
-  adminBookingPatch=async(req:Request,res:Response)=>req.body?.securityDepositChange
-    ?this.changeSecurityDeposit(req,res,true):this.editReservation(req,res,true);
+  adminBookingPatch=async(req:Request,res:Response)=>{
+    if(req.body?.confirmOfferHandover!==undefined)return this.confirmReservationHandover(req,res);
+    return req.body?.securityDepositChange?this.changeSecurityDeposit(req,res,true):this.editReservation(req,res,true);
+  };
+
+  private async confirmReservationHandover(req:Request,res:Response){
+    const scoped=await this.ownedBooking(req,res);
+    if(!scoped)return;
+    const ownerId=(scoped as any).actorId;
+    if(ownerId!==scoped.booking.ownerId)return res.status(403).json({error:'not_asset_owner'});
+    const code=req.body.confirmOfferHandover;
+    if(typeof code!=='string'||!/^\d{6}$/.test(code))return res.status(400).json({error:'booking_handover_code_invalid'});
+    const now=Date.now();
+    let outcome='booking_handover_unavailable';
+    const result=await updateExisting(this.firebase.db.ref(scoped.path),b=>{
+      const confirmation=confirmOfferHandover(b,ownerId,code,now);
+      outcome=confirmation.outcome;
+      return confirmation.booking;
+    });
+    if(!result.committed||outcome!=='ok')return res.status(409).json({error:outcome});
+    return res.json({...await this.reviewableBooking(result.snapshot.val(),'owner'),ownerHandoverAccess:true});
+  }
 
   private async changeSecurityDeposit(req:Request,res:Response,ownerAction:boolean){
     res.setHeader('Cache-Control','private, no-store');
@@ -486,7 +525,8 @@ export class BookingsService {
       return advanceReservation({...current,securityDeposit,pricing:{...current.pricing,securityDeposit},securityDepositProposal:decision,updatedAt:at});
     });
     if(!result.committed)return res.status(409).json({error:'security_deposit_change_unavailable'});
-    return res.json(await this.reviewableBooking(result.snapshot.val(),ownerAction?'owner':'client'));
+    const view=await this.reviewableBooking(result.snapshot.val(),ownerAction?'owner':'client');
+    return res.json(ownerAction?{...view,ownerHandoverAccess:true}:view);
   }
 
   private async editReservation(req:Request,res:Response,admin:boolean){

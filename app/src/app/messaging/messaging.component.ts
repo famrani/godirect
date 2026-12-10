@@ -244,7 +244,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  get offerFeeMinor(){return Math.round(this.offerRentalMinor*5/100);}
  get canOffer():boolean {
   const thread=this.selected;
-  return !!thread&&thread.ownerId===this.uid&&!!thread.customerId&&thread.customerId!==this.uid&&
+  return !!thread&&thread.bookingContext?.paymentStatus!=='paid'&&thread.ownerId===this.uid&&!!thread.customerId&&thread.customerId!==this.uid&&
     thread.audience==='rental'&&['asset','reservation'].includes(thread.kind)&&
     (!thread.recipientId||thread.recipientId===this.uid);
  }

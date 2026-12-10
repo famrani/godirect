@@ -10,12 +10,25 @@ const COPY:Record<string,string[]>={
  ru:['Бронирование','Переписка с владельцем','Переписка с клиентом','Переписка с консьержем','Вы общаетесь с владельцем и уполномоченными консьержами по этому бронированию.','Вы общаетесь с клиентом. Владелец и уполномоченные консьержи имеют доступ к переписке.','Вы общаетесь с владельцем.','Вы общаетесь с консьержем. Владелец также имеет доступ к переписке.','Клиент, владелец и выбранный консьерж.','Поиск объекта или переписки','Выберите переписку']};
 export function presentationText(language:string,index:number){return (COPY[language]||COPY.en)[index];}
 export function clientInConversation(thread:any,uid:string):boolean{return !!uid&&thread?.audience==='rental'&&thread.customerId===uid;}
+export function bookingStatusLabel(status:unknown,language:string):string{
+ const labels:Record<string,[string,string]>={confirmed:['Réservation confirmée','Confirmed booking'],pending:['Réservation en attente','Pending booking'],cancelled:['Réservation annulée','Cancelled booking'],rejected:['Réservation refusée','Declined booking'],completed:['Réservation terminée','Completed booking']};
+ const label=typeof status==='string'?labels[status]:undefined;
+ return label?.[language==='fr'?0:1]||presentationText(language,0);
+}
+export function bookingPaymentLabel(status:unknown,language:string):string{
+ const labels:Record<string,[string,string]>={paid:['Payée intégralement','Paid in full'],deposit_paid:['Acompte ou frais payés','Deposit or fees paid'],partially_paid:['Partiellement payée','Partially paid'],authorized:['Paiement autorisé','Payment authorized'],unpaid:['Non payée','Unpaid']};
+ const label=typeof status==='string'?labels[status]:undefined;
+ return label?.[language==='fr'?0:1]||'';
+}
 export function conversationLabel(thread:any,uid:string,language:string):string {
  const client=clientInConversation(thread,uid),text=(i:number)=>presentationText(language,i);let prefix='';
  if(thread.kind==='subscription')prefix=goDirectMessagingLabel(language);
  else if(thread.kind==='asset')prefix=(thread.prebooking?prebookingText(language,thread.linkedBookingId?16:1)+' · ':'')+(client?text(thread.recipientRole==='concierge'?3:1):text(2));
  else if(thread.audience==='rental')prefix=text(0)+' · '+text(client?1:2);
- else prefix=messagingText(language,6);
+ if(thread.bookingContext&&thread.audience==='rental'){
+  prefix=[bookingStatusLabel(thread.bookingContext.status,language),bookingPaymentLabel(thread.bookingContext.paymentStatus,language),client?text(thread.recipientRole==='concierge'?3:1):text(2)].filter(Boolean).join(' · ');
+ }
+ else if(!prefix)prefix=messagingText(language,6);
  const parts=[prefix,String(thread.assetName||'')];
  // The booking's title is the customer's name: never repeat it to that customer.
  if(!client&&thread.title)parts.push(String(thread.title));

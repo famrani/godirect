@@ -77,6 +77,43 @@
       </form>
     </section>
     <p *ngIf="selected.acceptedOffer"><strong>{{reviewLabel('Total de la réservation', 'Booking total')}} · {{(selected.rentalAmount + selected.bookingDeposit) | number:'1.2-2'}} {{selected.currency}}</strong></p>
+    <section *ngIf="!admin && selected.acceptedOffer" class="notice" aria-labelledby="handover-payment-title">
+      <h3 id="handover-payment-title">{{reviewLabel('Le propriétaire est payé après la remise du bien','The owner is paid after handover')}}</h3>
+      <p>{{reviewLabel('Votre paiement est encaissé sur le compte Stripe de GoDirect (All Digital Network). Donnez votre code uniquement lorsque vous prenez possession du bien. Le versement au propriétaire peut être déclenché à partir de 24 h après la remise confirmée, sous réserve des conditions de la réservation.','Your payment is collected on the Stripe account of GoDirect (All Digital Network). Give the owner your code only when you take possession. The owner transfer can begin 24 hours after confirmed handover, subject to the booking conditions.')}}</p>
+      <p>{{reviewLabel('Un problème à la remise ? Gardez votre code et contactez GoDirect.','Problem at handover? Keep your code and contact GoDirect.')}} <a routerLink="/contact">{{reviewLabel('Contacter GoDirect','Contact GoDirect')}}</a></p>
+    </section>
+
+    <dl *ngIf="selected.acceptedOffer" class="notice">
+      <dt>{{reviewLabel('Frais de traitement Stripe','Stripe processing fee')}}</dt>
+      <dd>{{(selected.acceptedOffer.stripeFeeMinor ?? selected.offerPayout?.stripeFeeMinor) != null
+        ? (((selected.acceptedOffer.stripeFeeMinor ?? selected.offerPayout?.stripeFeeMinor) / 100 | number:'1.2-2') + ' ' + selected.currency)
+        : reviewLabel('En attente des frais Stripe','Awaiting Stripe fee')}}</dd>
+      <dt>{{selected.acceptedOffer.state==='transferred' ? reviewLabel('Montant versé au propriétaire','Amount transferred to owner') : reviewLabel('Versement net prévu au propriétaire','Expected net owner payout')}}</dt>
+      <dd>{{(selected.acceptedOffer.ownerTransferMinor ?? selected.offerPayout?.ownerTransferMinor) != null
+        ? (((selected.acceptedOffer.ownerTransferMinor ?? selected.offerPayout?.ownerTransferMinor) / 100 | number:'1.2-2') + ' ' + selected.currency)
+        : '—'}}</dd>
+      <dd *ngIf="selected.acceptedOffer.state!=='transferred'">{{reviewLabel('95 % du total encaissé, moins les frais Stripe.','95% of the amount collected, less the Stripe processing fee.')}}</dd>
+    </dl>
+    <section *ngIf="admin && selected.ownerHandoverAccess && selected.acceptedOffer" class="notice">
+      <h3>{{reviewLabel('Confirmer la remise du bien','Confirm handover')}}</h3>
+      <ng-container *ngIf="selected.acceptedOffer.handoverAt; else confirmHandover">
+        <p>{{reviewLabel('Remise confirmée le','Handover confirmed on')}} {{selected.acceptedOffer.handoverAt | date:'dd/MM/yyyy HH:mm'}}</p>
+        <p *ngIf="selected.acceptedOffer.state==='transferred'">{{reviewLabel('Versement traité.','Transfer processed.')}}</p>
+        <p *ngIf="selected.acceptedOffer.state!=='transferred' && !selected.acceptedOffer.incident">{{selected.offerFastTrack ? reviewLabel('Mode test · versement éligible dès la validation de la remise.','Test mode · transfer eligible once handover is confirmed.') : reviewLabel('Versement prévu au plus tôt 24 h après la remise, sauf incident.','Transfer is eligible 24 hours after handover if no issue is reported.')}}</p>
+      </ng-container>
+      <ng-template #confirmHandover>
+        <p *ngIf="selected.offerFastTrack">{{reviewLabel('Mode test · remise possible avant le début de la location.','Test mode · handover can be confirmed before the rental starts.')}}</p>
+        <p *ngIf="!ownerHandoverAvailable(selected) && !selected.offerFastTrack">{{reviewLabel('Validation disponible à partir du début de la location, une fois la réservation confirmée.','You can validate the code from the start of the rental once the booking is confirmed.')}}</p>
+        <form (ngSubmit)="confirmOwnerHandover(selected)">
+          <label>{{reviewLabel('Code à 6 chiffres donné par le locataire','Six-digit code from the renter')}}
+            <input name="ownerHandoverCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required
+              [(ngModel)]="ownerHandoverCode" [disabled]="!!busy || !ownerHandoverAvailable(selected)">
+          </label>
+          <button type="submit" class="primary" [disabled]="!!busy || ownerHandoverCode.trim().length!==6 || !ownerHandoverAvailable(selected)">{{reviewLabel('Valider le code','Validate code')}}</button>
+          <p *ngIf="ownerHandoverError" class="error" role="alert">{{ownerHandoverError}}</p>
+        </form>
+      </ng-template>
+    </section>
     <section *ngIf="canShowHandoverCode(selected)" class="notice">
       <button *ngIf="!handoverCode" type="button" (click)="revealHandoverCode(selected)" [disabled]="!!busy">{{reviewLabel('Afficher mon code de remise','Show my handover code')}}</button>
       <p *ngIf="handoverCode" role="status"><strong>{{handoverCode}}</strong> · {{reviewLabel('Donnez ce code au propriétaire lors de la prise de possession.', 'Give this code to the owner at pickup.')}}</p>

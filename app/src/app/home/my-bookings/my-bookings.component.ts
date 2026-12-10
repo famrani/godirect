@@ -81,7 +81,14 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
       const rows=await firstValueFrom(this.http.get<any[]>(url,{headers:await this.auth.headers()}));
       this.bookings=rows.filter(b=>b.assetType===this.ctx.resourceType&&b.assetId===this.ctx.resourceId);
       this.updatePaymentMessage();
-      if(this.selected&&!this.editing){const latest=this.bookings.find(b=>b.id===this.selected.id);if(latest){const {renterReviews,renterRating,renterReviewsUnavailable}=this.selected;this.selected={...latest,renterReviews,renterRating,renterReviewsUnavailable};}}
+      if(this.selected&&!this.editing){const latest=this.bookings.find(b=>b.id===this.selected.id);if(latest){const {renterReviews,renterRating,renterReviewsUnavailable,ownerHandoverAccess,offerPayout}=this.selected;this.selected={...latest,renterReviews,renterRating,renterReviewsUnavailable,ownerHandoverAccess,offerPayout:latest.acceptedOffer?.state==='transferred'&&this.selected.acceptedOffer?.state!=='transferred'?undefined:offerPayout};}}
+      const selected=this.selected;
+      if(selected?.acceptedOffer?.paidIntentId&&!this.editing&&!selected.offerPayout&&!Number.isSafeInteger(selected.acceptedOffer.stripeFeeMinor)){
+        try{
+          const detail=await firstValueFrom(this.http.get<any>(this.url(selected),{headers:await this.auth.headers()}));
+          if(this.selected===selected&&detail.offerPayout)this.selected={...selected,offerPayout:detail.offerPayout};
+        }catch{/* The booking remains available when the fee cannot be loaded. */}
+      }
     }catch(e:any){this.error=this.explain(e);}finally{this.loading=false;}
   }
   private paymentText(key:string){return PAYMENT_CONFIRMATION_TEXT[this.language?.currentLanguage||'fr']?.[key]||PAYMENT_CONFIRMATION_TEXT.en[key];}
@@ -234,6 +241,25 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     }catch(e:any){this.error=this.explain(e);}
     finally{this.busy='';}
   }
+  ownerHandoverCode='';
+  ownerHandoverError='';
+  ownerHandoverAvailable(b:any):boolean{
+    const now=Date.now();
+    return b?.ownerHandoverAccess===true&&b.acceptedOffer?.state==='paid'&&b.status==='confirmed'&&
+      !b.acceptedOffer.handoverAt&&!b.acceptedOffer.incident&&!this.paymentBlocked(b)&&
+      (b.offerFastTrack===true||now>=Date.parse(b.startAt))&&now<Date.parse(b.endAt)+86400000;
+  }
+  async confirmOwnerHandover(b:any){
+    const code=this.ownerHandoverCode.trim();
+    if(this.busy||!this.ownerHandoverAvailable(b)||!/^\d{6}$/.test(code))return;
+    this.busy='owner-handover';this.ownerHandoverError='';
+    try{
+      const latest=await firstValueFrom(this.http.patch<any>(this.url(b),{confirmOfferHandover:code},{headers:await this.auth.headers()}));
+      if(this.selected?.id===b.id){this.selected=latest;this.ownerHandoverCode='';}
+    }catch(e:any){
+      if(this.selected?.id===b.id)this.ownerHandoverError=this.explain(e);
+    }finally{this.busy='';}
+  }
   handoverCode='';
   canShowHandoverCode(b:any):boolean{
     return !this.admin&&b?.acceptedOffer?.state==='paid'&&!b.acceptedOffer.handoverAt&&!b.acceptedOffer.incident&&
@@ -251,6 +277,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     finally{this.busy='';}
   }
   async open(b:any){
+    this.ownerHandoverCode='';this.ownerHandoverError='';
     this.editingSecurityDeposit=false;this.securityDepositDraft=null;
     this.handoverCode='';
     if(this.checkout?.bookingId!==b.id)this.closePayment();
@@ -382,6 +409,8 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     const code=e?.error?.error||e?.message||'';
     if(code==='security_deposit_change_unavailable')return this.reviewLabel('La caution ne peut plus être modifiée à cette étape. Actualisez la réservation.', 'The security deposit can no longer be changed at this stage. Refresh the booking.');
     if(code==='security_deposit_proposal_pending')return this.reviewLabel('Répondez à la proposition de caution avant d’enregistrer votre carte.', 'Respond to the proposed deposit before adding your card.');
+    if(code==='booking_handover_code_invalid')return this.reviewLabel('Code de remise incorrect.','Incorrect handover code.');
+    if(code==='booking_handover_rate_limited')return this.reviewLabel('Trop de tentatives. Réessayez dans 15 minutes.','Too many attempts. Try again in 15 minutes.');
     if(code==='booking_handover_unavailable')return this.reviewLabel('Le code de remise est indisponible pour cette réservation.','The handover code is unavailable for this booking.');
     if(code==='payment_confirmation_pending')return this.paymentText('pending');
     const translated=this.uiText.text(code);if(translated!==code)return translated;

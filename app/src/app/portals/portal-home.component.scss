@@ -83,3 +83,19 @@
 .listing-price strong { font-size: 1.2rem; }
 .listing-price small { display: block; }
 .listing-no-reviews { margin: .5rem 0; }
+
+.owner-hero h1{max-width:13ch;line-height:1.04}
+.owner-terms{font-size:.92rem;line-height:1.5}
+.showcase{position:relative;margin:0;background:#e7efe2;border-radius:22px;overflow:hidden}
+.showcase img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover}
+.showcase div{position:absolute;inset:auto 12px 12px;background:#fff;color:#173b36;padding:13px 18px;border-radius:12px}
+.showcase span,.showcase strong{display:block;overflow-wrap:anywhere}
+.showcase span{font-size:.82rem;margin-bottom:4px}
+.outreach-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.outreach-grid article{border-top:2px solid #416641;padding:.75rem 0}
+.outreach-grid p,.owner-payment p{line-height:1.65}
+.owner-payment{display:grid;grid-template-columns:1fr 1fr;gap:clamp(16px,5vw,56px);background:#e7efe2;border-radius:20px;padding:clamp(18px,4vw,48px)}
+.owner-payment h2,.owner-payment dl{margin-top:0}
+.owner-payment dl div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.45rem 1rem;padding:10px 0;border-bottom:1px solid #b9ccbc}
+.owner-payment dd{margin:0;font-weight:650}
+@media(max-width:760px){.outreach-grid,.owner-payment{grid-template-columns:1fr}.showcase img{aspect-ratio:3/2}}
