@@ -33,7 +33,7 @@ async function resolveSite(store:any,slug:string){
   const anchor=alias&&assets?.[alias.assetType]?.[alias.assetId];
   const owners=new Set(all.filter(x=>x.id===slug||x.a.prefix===slug).map(x=>x.a.ownerId).filter(Boolean));
   const uid=alias?(alias.ownerId&&(!anchor||anchor.ownerId===alias.ownerId)?alias.ownerId:anchor?.ownerId===alias.ownerId?anchor?.ownerId:null):owners.size===1?[...owners][0]:null;
-  return {read,all,uid};
+  return {read,all,uid,alias};
 }
 export async function ownerContactRecipient(store:any,slug:string):Promise<string|null>{
  const {read,uid}=await resolveSite(store,slug);
@@ -49,7 +49,7 @@ export function installOwnerStorefront(app:any,store:any){
   if(path==='/')return next();
   if(path!=='/api/site-home'&&path!=='/api/site-contact'&&!path.startsWith('/bien/'))return next();
   res.set('Cache-Control','no-store');
-  const {read,all,uid}=await resolveSite(store,slug);
+  const {read,all,uid,alias}=await resolveSite(store,slug);
   if(path==='/api/site-contact'){
    const contact=uid?await read('owners/'+uid+'/publicContact'):null;
    const field=(key:string)=>typeof contact?.[key]==='string'?contact[key].trim():'';
@@ -60,7 +60,7 @@ export function installOwnerStorefront(app:any,store:any){
   const rows=all.filter(x=>x.a.ownerId===uid&&!x.a.deletedAt);
   const photo=(a:any)=>{const raw=a.media?.cover||a.media?.gallery?.[0],v=typeof raw==='string'?raw:raw?.path||'';return typeof v==='string'&&/^assets\/[\w/ .-]+$/.test(v)&&!v.includes('..')?'<img loading="lazy" alt="" style="width:100%;max-height:20rem;object-fit:cover;border-radius:8px" src="/api/media/object?path='+esc(encodeURIComponent(v))+'">':'';};
   const detail=(x:any)=>'/bien/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id);
-  if(path==='/api/site-home'){const home=await read('owners/'+uid+'/siteHome')||{};const cards=await Promise.all(rows.map(async x=>{if(!await listingPublic(store,x.type,x.id,x.a))return null;const [feedback,external,sources]=await Promise.all([read('backendfeedbacks/'+x.type+'/'+x.id).catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/clickandboat').catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/sources/'+uid).catch(()=>null)]);const reviews=listingReviewCards(feedback,uid);const image=photo(x.a).match(/src="([^"]+)"/)?.[1];return {name:x.a.name,city:x.a.location?.city||'',headline:x.a.headline||'',image:image||'',base:'/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id),type:x.type,id:x.id,price:storefrontPrice(x.a,x.type),externalRatings:storefrontRatings(sources,uid,!!clickAndBoatReviewDisplay(external)),reviews,rating:ratingSummary(reviews),clickAndBoat:clickAndBoatReviewDisplay(external)};}));return res.json({title:home.title||slug,intro:home.intro||'',cards:cards.filter(Boolean)});}
+  if(path==='/api/site-home'){const home=await read('owners/'+uid+'/siteHome')||{};const cards=await Promise.all(rows.map(async x=>{if(!await listingPublic(store,x.type,x.id,x.a))return null;const [feedback,external,sources]=await Promise.all([read('backendfeedbacks/'+x.type+'/'+x.id).catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/clickandboat').catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/sources/'+uid).catch(()=>null)]);const reviews=listingReviewCards(feedback,uid);const image=photo(x.a).match(/src="([^"]+)"/)?.[1];return {name:x.a.name,city:x.a.location?.city||'',headline:x.a.headline||'',image:image||'',base:'/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id),type:x.type,id:x.id,price:storefrontPrice(x.a,x.type),externalRatings:storefrontRatings(sources,uid,!!clickAndBoatReviewDisplay(external)),reviews,rating:ratingSummary(reviews),clickAndBoat:clickAndBoatReviewDisplay(external)};}));const published=cards.filter(Boolean);const featuredCard=published.find(card=>card?.type===alias?.assetType&&card?.id===alias?.assetId&&card?.image)||published.find(card=>card?.image)||null;return res.json({title:home.title||slug,intro:home.intro||'',cards:published,featuredCard});}
   const x=rows.find(r=>detail(r)===path);if(!x||!await listingPublic(store,x.type,x.id,x.a))return res.sendStatus(404);
   return page(x.a.name,`<article>${photo(x.a)}<p>${esc(x.a.description)}</p><a href="/${encodeURIComponent(x.type)}/${encodeURIComponent(x.id)}/home">Disponibilités et réservation sur GoDirect</a></article>`);
  }catch(e){next(e);}});

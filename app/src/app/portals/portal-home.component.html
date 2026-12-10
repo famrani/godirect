@@ -5,10 +5,29 @@
 <ng-container *ngIf="!restoringSession">
 <ng-container *ngIf="site;else waiting">
   <section class="store-hero" aria-labelledby="store-title">
-    <p class="store-kicker">{{fr?'Location en direct':'Rent directly'}}</p>
-    <h1 id="store-title">{{site.title}}</h1>
-    <p *ngIf="site.intro" class="intro">{{site.intro}}</p>
-    <a *ngIf="!access.isAuthenticated" class="store-sign-in" routerLink="/account/login" [queryParams]="{returnUrl:'/'}">{{fr?'Se connecter':'Sign in'}}</a>
+    <ng-container *ngIf="site.featuredCard || site.cards[0] as featuredPhoto">
+      <img *ngIf="featuredPhoto.image" class="store-hero-photo" [src]="featuredPhoto.image" alt=""
+        fetchpriority="high" decoding="async" (error)="$any($event.target).hidden=true">
+    </ng-container>
+    <div class="store-hero-copy">
+      <h1 id="store-title">{{site.title}}</h1>
+      <p *ngIf="site.intro" class="intro">{{site.intro}}</p>
+      <div class="store-hero-actions" *ngIf="site.cards.length">
+        <ng-container *ngIf="site.cards.length===1 && site.cards[0] as featured; else browseRentals">
+          <a class="store-main-action" [routerLink]="featured.base+'/home'"
+            [queryParams]="access.sitePreview ? {view:'client',preview:'renter'} : {view:'client'}">
+            {{fr?'Voir le bien et ses disponibilités':'View rental and availability'}}
+          </a>
+          <a class="store-secondary-action" routerLink="/messages" [queryParams]="{contactType:featured.type,contactAsset:featured.id}">{{fr?'Contacter l’hôte':'Contact the host'}}</a>
+          <a *ngIf="featured.rating || featured.clickAndBoat || featured.externalRatings?.length"
+            class="store-secondary-action" href="#storefront-reviews">
+            {{fr?'Voir les notes et les avis':'See ratings and reviews'}}
+          </a>
+        </ng-container>
+        <ng-template #browseRentals><a class="store-main-action" href="#store-listings-title">{{fr?'Découvrir les biens':'Explore the rentals'}}</a></ng-template>
+      </div>
+      <a *ngIf="!access.isAuthenticated" class="store-sign-in" routerLink="/account/login" [queryParams]="{returnUrl:'/'}">{{fr?'Se connecter':'Sign in'}}</a>
+    </div>
   </section>
   <section class="store-listings" aria-labelledby="store-listings-title">
     <div class="store-listings-heading">
@@ -22,7 +41,7 @@
     </div>
     <div class="catalog" [class.single-listing]="visibleCards.length===1">
       <article *ngFor="let a of visibleCards">
-        <a *ngIf="a.image" class="listing-photo" [href]="a.base+'/home?view=client'+(access.sitePreview?'&amp;preview=renter':'')" [attr.aria-label]="a.name"><img [src]="a.image" alt="" decoding="async" (error)="$any($event.target).parentElement.hidden=true"></a>
+        <a *ngIf="a.image" class="listing-photo" [href]="a.base+'/home?view=client'+(access.sitePreview?'&preview=renter':'')" [attr.aria-label]="a.name"><img [src]="a.image" alt="" decoding="async" (error)="$any($event.target).parentElement.hidden=true"></a>
         <div class="listing-copy">
           <p class="listing-category">{{categoryLabel(a.type || 'other')}}</p>
           <h3>{{a.name}}</h3>
@@ -33,6 +52,7 @@
             <small *ngIf="price.variesByDate">{{fr?'Le tarif varie selon les dates.':'Rates vary by date.'}}</small>
           </div>
           <p *ngIf="!a.price" class="listing-price">{{fr?'Tarif sur demande':'Rate on request'}}</p>
+          <div [attr.id]="site.cards.length===1 ? 'storefront-reviews' : null" class="storefront-review-area">
           <details class="listing-reviews" *ngIf="a.rating">
             <summary><span aria-hidden="true">★</span> {{a.rating.average | number:'1.1-1'}} / 5 · GoDirect · {{fr?'Voir les avis':'Read reviews'}} ({{a.rating.count}})</summary>
             <article *ngFor="let review of a.reviews">
@@ -55,10 +75,11 @@
             ★ {{external.score | number:'1.0-2'}} / {{external.maximum}} · {{reviewProvider(external.provider)}} · {{fr?'Voir les avis':'Read reviews'}} ({{external.count}})
           </a>
           <p class="listing-no-reviews" *ngIf="!a.rating && !a.clickAndBoat && !a.externalRatings?.length">{{fr?'Aucun avis pour le moment':'No reviews yet'}}</p>
+          </div>
           <p *ngIf="a.city" class="listing-location">{{a.city}}</p>
           <p *ngIf="a.headline" class="listing-headline">{{a.headline}}</p>
           <nav [attr.aria-label]="a.name">
-            <a class="listing-action primary" [href]="a.base+'/home?view=client'+(access.sitePreview?'&amp;preview=renter':'')">{{fr?'Voir le bien et réserver':'View and book'}} <span aria-hidden="true">→</span></a>
+            <a class="listing-action primary" [href]="a.base+'/home?view=client'+(access.sitePreview?'&preview=renter':'')">{{fr?'Voir le bien et réserver':'View and book'}} <span aria-hidden="true">→</span></a>
             <a class="listing-action" routerLink="/messages" [queryParams]="{contactType:a.type,contactAsset:a.id}">{{fr?'Contacter l’hôte':'Contact the host'}}</a>
           </nav>
         </div>
