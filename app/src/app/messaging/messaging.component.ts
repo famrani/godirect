@@ -1,3 +1,4 @@
+import {parisDay} from '../services/asset-calendar-view';
 import Swal from 'sweetalert2';
 import {portalFor} from '../services/portal-policy';
 import {AssetAccessService} from '../services/asset-access.service';
@@ -28,6 +29,11 @@ export class MessagingComponent implements OnInit,OnDestroy{
  replyLabel(i:number){const labels:Record<string,string[]>={fr:['Répondre','Annuler la réponse','Message d’origine indisponible'],en:['Reply','Cancel reply','Original message unavailable'],es:['Responder','Cancelar respuesta','Mensaje original no disponible'],it:['Rispondi','Annulla risposta','Messaggio originale non disponibile'],de:['Antworten','Antwort abbrechen','Originalnachricht nicht verfügbar'],nl:['Beantwoorden','Antwoord annuleren','Oorspronkelijk bericht niet beschikbaar'],ru:['Ответить','Отменить ответ','Исходное сообщение недоступно']};return (labels[this.language.currentLanguage]||labels['en'])[i];}
  replyTo(message:any){if(!this.selected||message.deletedAt||this.sending||this.deleting)return;this.replyTarget={id:message.id,senderName:message.senderName,text:Array.from(String(message.text||'')).slice(0,180).join('')};this.draftInput?.nativeElement.focus();}
  bt(i:number){return prebookingText(this.language.currentLanguage,i);}
+ get minimumBookingDay(){return parisDay(Date.now());}
+ setInquiryStart(day:string){
+  this.prebookingForm.startDate=day>=this.minimumBookingDay?day:'';
+  this.inquiryChanged();
+ }
  inquiryChanged(){this.contactRequest++;this.contactLoading=false;this.selected=null;this.replyTarget=null;this.messages=[];this.selection++;}
  get inquiryValid(){try{inquiryFromForm(this.contactInfo?.type,this.prebookingForm);return true;}catch{return false;}}
  ct(i:number){return assetContactText(this.language.currentLanguage,i);}
@@ -261,6 +267,9 @@ export class MessagingComponent implements OnInit,OnDestroy{
   if(!this.canOffer||!this.offerForm||this.sending)return;
   const form=this.offerForm;
   const start=new Date(form.start),end=new Date(form.end),amount=Number(form.amount);
+  if(Number.isFinite(+start)&&+start<=Date.now()){
+   this.error=this.frOffer("La date et l’heure de début doivent être dans le futur.","The booking must start in the future.");return;
+  }
   if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start||!Number.isFinite(amount)||amount<1||amount>1000000||this.offerDiscountMinor<0||this.offerRentalMinor<100||form.note.length>2000){
    this.error=this.frOffer('Renseignez une période valide et un montant positif.','Enter valid dates and a positive amount.');return;
   }

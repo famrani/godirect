@@ -356,6 +356,8 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
       if(!this.financialLocked(s)){
         const start=new Date(f.startLocal),end=new Date(f.endLocal);
         if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)throw new Error('Dates invalides : la fin doit être postérieure au début.');
+        const datesChanged=start.getTime()!==Date.parse(s.startAt)||end.getTime()!==Date.parse(s.endAt);
+        if(datesChanged&&start.getTime()<=Date.now())throw new Error('La date et l’heure de début doivent être dans le futur.');
         if(start.getTime()!==Date.parse(s.startAt))patch.startAt=start.toISOString();
         if(end.getTime()!==Date.parse(s.endAt))patch.endAt=end.toISOString();
         if(this.admin)for(const key of ['rentalAmount','bookingDeposit','securityDeposit'])if(Number(f[key])!==Number(s[key]))patch[key]=Number(f[key]);

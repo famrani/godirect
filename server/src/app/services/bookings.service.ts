@@ -50,7 +50,7 @@ function validBookingDates(startAt:string,endAt:string):boolean {
   const iso=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
   if(!iso.test(startAt)||!iso.test(endAt)) return false;
   const start=Date.parse(startAt),end=Date.parse(endAt);
-  return Number.isFinite(start)&&Number.isFinite(end)&&end>start;
+  return Number.isFinite(start)&&Number.isFinite(end)&&start>Date.now()&&end>start;
 }
 
 export class BookingsService {

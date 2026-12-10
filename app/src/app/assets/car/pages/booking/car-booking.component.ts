@@ -32,7 +32,7 @@ export class CarBookingComponent implements OnInit {
   login():void { const returnUrl=this.router.url; this.router.navigate(['/car',this.assetId,'login'],{queryParams:{returnUrl}}); }
   signup():void { const returnUrl=this.router.url; this.router.navigate(['/car',this.assetId,'signup'],{queryParams:{returnUrl}}); }
   private async bookingHeaders():Promise<HttpHeaders> { const u=this.authUser; if(!u?.getIdToken)throw new Error('Veuillez vous connecter pour réserver.'); return new HttpHeaders({Authorization:'Bearer '+await u.getIdToken()}); }
-  ngOnInit(){const q=this.route.snapshot.queryParamMap;const start=localDateTime(q.get('startAt')||''),end=localDateTime(q.get('endAt')||'');if(start&&end&&Date.parse(q.get('endAt')||'')>Date.parse(q.get('startAt')||'')){this.form.startDate=start.slice(0,10);this.form.startTime=start.slice(11,16);this.form.endDate=end.slice(0,10);this.form.endTime=end.slice(11,16);} this.adminMode=this.route.snapshot.queryParamMap.get('admin')==='1'; this.authRequired=!this.authUser; this.assetId=String(this.ctx.resourceId||this.route.parent?.snapshot.paramMap.get('assetId')||''); this.http.get<any>(`/api/assets/${encodeURIComponent(this.assetId)}`).subscribe({next:a=>{this.asset=a;this.form.pickupLocation=a?.location?.city||'';this.form.returnLocation=this.form.pickupLocation;applyInquiryForm(this.form,this.route.snapshot.queryParamMap);void this.detectManager().then(()=>this.onBookingChanged());},error:()=>this.error='Voiture introuvable.'}); }
+  ngOnInit(){const q=this.route.snapshot.queryParamMap;const start=localDateTime(q.get('startAt')||''),end=localDateTime(q.get('endAt')||'');if(start&&end&&Date.parse(q.get('startAt')||'')>Date.now()&&Date.parse(q.get('endAt')||'')>Date.parse(q.get('startAt')||'')){this.form.startDate=start.slice(0,10);this.form.startTime=start.slice(11,16);this.form.endDate=end.slice(0,10);this.form.endTime=end.slice(11,16);} this.adminMode=this.route.snapshot.queryParamMap.get('admin')==='1'; this.authRequired=!this.authUser; this.assetId=String(this.ctx.resourceId||this.route.parent?.snapshot.paramMap.get('assetId')||''); this.http.get<any>(`/api/assets/${encodeURIComponent(this.assetId)}`).subscribe({next:a=>{this.asset=a;this.form.pickupLocation=a?.location?.city||'';this.form.returnLocation=this.form.pickupLocation;applyInquiryForm(this.form,this.route.snapshot.queryParamMap);void this.detectManager().then(()=>this.onBookingChanged());},error:()=>this.error='Voiture introuvable.'}); }
   async detectManager(){this.canManage=await this.manager.allowed('car',this.assetId);this.adminMode=this.canManage;this.managementReady=true;if(this.adminMode){this.form.customerId='guest';if(this.form.customerEmail===this.authUser?.email){this.form.customerEmail='';this.form.customerName='';}}else this.syncCustomer();this.authRequired=!this.authUser;}
   bookingModeChanged(){this.form.customerId='guest';this.form.customerName='';this.form.customerEmail='';this.form.customerPhone='';if(!this.adminMode)this.syncCustomer();}
   get quoteIsCurrent():boolean { return !!this.quote && this.quotedPayload === this.pricingSignature(); }
@@ -53,13 +53,17 @@ export class CarBookingComponent implements OnInit {
  }
  paymentMode:'online'|'cash'='online';
   private payload(){const startAt=new Date(`${this.form.startDate}T${this.form.startTime}:00`).toISOString(),endAt=new Date(`${this.form.endDate}T${this.form.endTime}:00`).toISOString();return {paymentMode:this.paymentMode,...(!this.adminMode?prebookingRelation(this.route.snapshot.queryParamMap,startAt,endAt):{}),assetId:this.assetId,customerId:this.adminMode ? (this.form.customerId||'external') : (this.authUser?.uid||''),customerName:this.form.customerName,customerEmail:this.form.customerEmail,customerPhone:this.form.customerPhone,startAt:new Date(`${this.form.startDate}T${this.form.startTime}:00`).toISOString(),endAt:new Date(`${this.form.endDate}T${this.form.endTime}:00`).toISOString(),pickupLocation:this.form.pickupLocation,returnLocation:this.form.returnLocation,driverAge:Number(this.form.driverAge),licenseCountry:this.form.licenseCountry,additionalDriver:!!this.form.additionalDriver,childSeat:!!this.form.childSeat,comments:this.form.comments};}
+ get invalidBookingStart():boolean {
+  const {startDate,startTime}=this.form;
+  return !!(startDate&&startTime)&&new Date(startDate+'T'+startTime).getTime()<=Date.now();
+ }
  get invalidBookingEnd():boolean {
   const {startDate,startTime,endDate,endTime}=this.form;
   return !!(startDate&&startTime&&endDate&&endTime)&&!bookingEndFollowsStart(startDate,startTime,endDate,endTime);
  }
   private datesValid():boolean {
     const {startDate,startTime,endDate,endTime}=this.form;
-    return bookingEndFollowsStart(startDate,startTime,endDate,endTime);
+    return !this.invalidBookingStart && bookingEndFollowsStart(startDate,startTime,endDate,endTime);
   }
   async calculate(){
     this.error='';this.quote=null;this.quotedPayload='';

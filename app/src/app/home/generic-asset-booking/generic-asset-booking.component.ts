@@ -40,6 +40,10 @@ export class GenericAssetBookingComponent implements OnInit {
  get guestCapacityExceeded():boolean {
   return this.maxGuests!==null&&Number(this.form.guests)>this.maxGuests;
  }
+ get invalidBookingStart():boolean {
+  const {startDate,startTime}=this.form;
+  return !!(startDate&&startTime)&&new Date(startDate+'T'+startTime).getTime()<=Date.now();
+ }
  get invalidBookingEnd():boolean {
   const {startDate,startTime,endDate,endTime}=this.form;
   return !!(startDate&&startTime&&endDate&&endTime)&&!bookingEndFollowsStart(startDate,startTime,endDate,endTime);
@@ -47,6 +51,7 @@ export class GenericAssetBookingComponent implements OnInit {
  private validatedPayload(requireCustomer=false):any {
   const startAt=this.dateTime(this.form.startDate,this.form.startTime);
   const endAt=this.dateTime(this.form.endDate,this.form.endTime);
+  if(Date.parse(startAt)<=Date.now()) throw new Error('La date et l’heure de début doivent être dans le futur.');
   if(this.invalidBookingEnd) throw new Error('end_before_start');
   if(this.guestCapacityExceeded) throw new Error('too_many_guests');
   if(requireCustomer && (!String(this.form.customerName||'').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(this.form.customerEmail||'')))) throw new Error('missing_customer_details');

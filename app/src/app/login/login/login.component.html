@@ -9,6 +9,11 @@
   <form class="form-box" [formGroup]="loginForm" (ngSubmit)="loginWithEmail()">
     <h4 class="text-center mb-4">{{ 'login.formTitle' | siteText:'Connexion à Alegria' }}</h4>
 
+    <button *ngIf="signedIn" class="btn btn-primary w-100 mb-3" type="button"
+      (click)="continueWithCurrentAccount()" [disabled]="sending">
+      {{ 'login.continueCurrentAccount' | siteText:'Continuer avec le compte connecté' }}
+    </button>
+
     <div class="f-group">
       <label class="form-label"><strong>{{ 'login.email' | siteText:'Email' }}</strong></label>
       <input

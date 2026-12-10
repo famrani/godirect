@@ -1,6 +1,6 @@
 import {LegalService} from './services/legal.service';
 /* eslint-disable @typescript-eslint/naming-convention */
-import { Component, OnInit, Inject } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnInit, Inject, ViewChild } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { Platform } from '@ionic/angular';
 import { SplashScreen } from '@awesome-cordova-plugins/splash-screen/ngx';
@@ -27,7 +27,23 @@ declare let what3words: any;
   templateUrl: 'app.component.html',
   styleUrls: ['./app.component.css'],
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, AfterViewInit {
+  @ViewChild('unknownPrefixDialog') private unknownPrefixDialog?: ElementRef<HTMLDialogElement>;
+  unknownPrefix = '';
+  prefixAvailable = false;
+
+  get prefixNoticeFrench(): boolean {
+    return !this.localUtilsSvc.language?.startsWith('en');
+  }
+
+  ngAfterViewInit(): void {
+    this.unknownPrefixDialog?.nativeElement.showModal();
+  }
+
+  dismissPrefixNotice(): void {
+    this.unknownPrefixDialog?.nativeElement.close();
+  }
+
   private loggedUserSub?: Subscription;
   private lastLoginIdentity = '';
   constructor(
@@ -50,6 +66,19 @@ export class AppComponent implements OnInit {
   }
 
   ngOnInit() {
+    const browser = this.document.defaultView;
+    if (browser && ['godirect.fr', 'test-platform.godirect.fr'].includes(browser.location.hostname)
+      && browser.location.pathname === '/') {
+      const url = new URL(browser.location.href);
+      const prefix = url.searchParams.get('unknownPrefix') || '';
+      if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(prefix)) {
+        this.unknownPrefix = prefix;
+        this.prefixAvailable = url.searchParams.get('prefixAvailable') === '1';
+        url.searchParams.delete('unknownPrefix');
+        url.searchParams.delete('prefixAvailable');
+        browser.history.replaceState(browser.history.state, '', url.href);
+      }
+    }
     AOS.init();
     this.localUtilsSvc.language = this.utilSvc.getLanguage() ?? 'en';
     this.mainSvc.setLanguage(this.localUtilsSvc.language);

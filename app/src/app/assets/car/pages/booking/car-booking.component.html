@@ -5,6 +5,7 @@
 <label *ngIf="asset?.properties?.acceptCash===true">Mode de paiement<select [(ngModel)]="paymentMode" (ngModelChange)="onBookingChanged()"><option value="online">En ligne</option><option value="cash">{{quote?.platformBookingFee ? 'Au propriétaire en espèces' : 'À la remise : espèces ou espèces + carte'}}</option></select></label>
 <p *ngIf="quote && !quote.platformBookingFee && paymentMode==='cash'">Pas d’acompte. Location réglée à la remise du bien et caution en espèces.</p>
 
+<p *ngIf="invalidBookingStart" role="alert">{{'La date et l’heure de début doivent être dans le futur.' | siteText}}</p>
 <p *ngIf="invalidBookingEnd" role="alert">{{'La date et l’heure de fin doivent être postérieures au début.' | siteText}}</p>
 <div class="actions"><p *ngIf="calculating" role="status">{{'Calcul du prix…' | siteText}}</p><button type="button" class="primary" (click)="book()" [disabled]="bookingSubmitted || saving || calculating || !quoteIsCurrent">{{saving?('ui.messages.t987c4d94bbbe' | siteText):('ui.messages.t3fa843c945b9' | siteText)}}</button><p *ngIf="saving" role="status"><span aria-hidden="true">⏳</span> {{ 'ui.booking.sendingRequest' | siteText:'Envoi de la demande de réservation… Gardez cette page ouverte.' }}</p></div>
 <div class="quote" *ngIf="quote">

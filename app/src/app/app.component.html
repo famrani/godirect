@@ -4,3 +4,16 @@
 <app-release-footer class="site-footer"></app-release-footer>
 
 <app-message-notifications *ngIf="!router.url.startsWith('/owner/client-view')"></app-message-notifications>
+
+<dialog *ngIf="unknownPrefix" #unknownPrefixDialog class="prefix-notice" aria-labelledby="prefix-notice-title">
+  <h2 id="prefix-notice-title">{{ prefixNoticeFrench ? 'Adresse introuvable' : 'Address not found' }}</h2>
+  <p><strong>{{ unknownPrefix }}.godirect.fr</strong> {{ prefixNoticeFrench ? 'n’existe pas.' : 'does not exist.' }}</p>
+  <p *ngIf="prefixAvailable">{{ prefixNoticeFrench
+    ? 'Ce préfixe est disponible. Si vous êtes propriétaire, vous pouvez le choisir en publiant votre bien sur GoDirect.'
+    : 'This prefix is available. If you own a rental, you can choose it when publishing your listing on GoDirect.' }}</p>
+  <div class="prefix-notice-actions">
+    <a *ngIf="prefixAvailable" routerLink="/account/signup" [queryParams]="{returnUrl:'/owner/listings'}"
+      (click)="dismissPrefixNotice()">{{ prefixNoticeFrench ? 'Publier mon bien' : 'List my rental' }}</a>
+    <button type="button" (click)="dismissPrefixNotice()">{{ prefixNoticeFrench ? 'Fermer' : 'Close' }}</button>
+  </div>
+</dialog>

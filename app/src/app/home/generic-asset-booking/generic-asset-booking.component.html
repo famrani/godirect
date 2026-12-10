@@ -3,6 +3,7 @@
 <p *ngIf="quote && !quote.platformBookingFee && paymentMode==='cash'">Pas d’acompte. Location réglée à la remise du bien et caution en espèces.</p>
 
 <p *ngIf="guestCapacityExceeded" role="alert">{{'Capacité maximale du logement' | siteText}} : {{maxGuests}}</p>
+<p *ngIf="invalidBookingStart" role="alert">{{'La date et l’heure de début doivent être dans le futur.' | siteText}}</p>
 <p *ngIf="invalidBookingEnd" role="alert">{{'La date et l’heure de fin doivent être postérieures au début.' | siteText}}</p>
 <div class="actions"><p *ngIf="calculating" role="status">{{'Calcul du prix…' | siteText}}</p><button class="primary" (click)="book()" [disabled]="bookingSubmitted || saving || calculating || !quote">{{saving?('ui.messages.te7d5f232d832' | siteText):('ui.pages.t254b0ae17097' | siteText)}}</button><p *ngIf="saving" role="status"><span aria-hidden="true">⏳</span> {{ 'ui.booking.sendingRequest' | siteText:'Envoi de la demande de réservation… Gardez cette page ouverte.' }}</p></div><div class="quote" *ngIf="quote"><div class="price-row" *ngFor="let line of [['rental',kind==='boat'?'Location bateau':kind==='property'?'Location appartement':'Location parking'],['skipper','Skipper'],['hostess','Hôtesse'],['fuel','Gazole'],['cleaning','Nettoyage'],['extras','Extras']]">
     <ng-container *ngIf="quote.breakdown?.[line[0]] !== undefined"><span>{{line[1] | siteText}}</span> <strong>{{quote.breakdown[line[0]] | number:'1.2-2'}} {{quote.currency}}</strong></ng-container>

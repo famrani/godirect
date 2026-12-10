@@ -2,7 +2,7 @@ import {localDateTime} from '../services/discovery-search';
 const FIELDS=['guests','pickupLocation','returnLocation','additionalDriver','childSeat','driverAge','licenseCountry','vehiclePlate'];
 export function inquiryFromForm(type:string,form:any):any {
  const date=(day:string,time:string)=>{const s=`${day}T${time}`;const d=new Date(s+':00');if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)||!Number.isFinite(d.getTime())||localDateTime(d.toISOString())!==s)throw Error('invalid_prebooking_dates');return d.toISOString();};
- const startAt=date(form.startDate,form.startTime),endAt=date(form.endDate,form.endTime);if(Date.parse(endAt)<=Date.parse(startAt))throw Error('invalid_prebooking_dates');const p:any={startAt,endAt};
+ const startAt=date(form.startDate,form.startTime),endAt=date(form.endDate,form.endTime);if(Date.parse(startAt)<=Date.now()||Date.parse(endAt)<=Date.parse(startAt))throw Error('invalid_prebooking_dates');const p:any={startAt,endAt};
  const fields=type==='car'?['pickupLocation','returnLocation','additionalDriver','childSeat','driverAge','licenseCountry']:type==='parking'?['vehiclePlate']:['guests'];for(const key of fields)if(form[key]!==undefined)p[key]=form[key];return p;
 }
 export function inquiryQuery(type:string,assetId:string,p:any):any {return {contactType:type,contactAsset:assetId,prebooking:JSON.stringify(p)};}

@@ -5,7 +5,7 @@ export interface PrebookingDetails {startAt:string;endAt:string;guests?:number;p
 export function prebookingDetails(input:any,type:string):PrebookingDetails|null {
  if(input===undefined||input===null)return null;
  const date=(v:any)=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)||!Number.isFinite(Date.parse(v)))throw fail('invalid_prebooking_dates');const [y,m,d]=v.slice(0,10).split('-').map(Number),check=new Date(Date.UTC(y,m-1,d));if(check.getUTCFullYear()!==y||check.getUTCMonth()+1!==m||check.getUTCDate()!==d)throw fail('invalid_prebooking_dates');return new Date(v).toISOString();};
- const startAt=date(input.startAt),endAt=date(input.endAt);if(Date.parse(endAt)<=Date.parse(startAt)||Date.parse(endAt)-Date.parse(startAt)>366*2*86400000)throw fail('invalid_prebooking_dates');
+ const startAt=date(input.startAt),endAt=date(input.endAt);if(Date.parse(startAt)<=Date.now()||Date.parse(endAt)<=Date.parse(startAt)||Date.parse(endAt)-Date.parse(startAt)>366*2*86400000)throw fail('invalid_prebooking_dates');
  const p:PrebookingDetails={startAt,endAt};
  if(['boat','property','pool'].includes(type)&&input.guests!==undefined){const n=Number(input.guests);if(!Number.isInteger(n)||n<1||n>1000)throw fail('invalid_prebooking_guests');p.guests=n;}
  const text=(key:'pickupLocation'|'returnLocation'|'licenseCountry'|'vehiclePlate',max:number)=>{if(input[key]!==undefined){if(typeof input[key]!=='string'||input[key].length>max)throw fail('invalid_prebooking_details');p[key]=input[key].trim();}};

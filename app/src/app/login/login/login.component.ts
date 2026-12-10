@@ -98,6 +98,31 @@ export class LoginComponent {
     }finally{this.sending=false;}
   }
 
+  get signedIn(): boolean {
+    return this.access.isAuthenticated;
+  }
+
+  async continueWithCurrentAccount(): Promise<void> {
+    if (this.sending) return;
+    this.sending = true;
+    this.closeError();
+    try {
+      await this.session.user();
+      await this.postLoginRedirect();
+    } catch (error: any) {
+      this.openError(this.normalizeAuthError(error), 'Impossible de reprendre votre parcours');
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  private async openLoginDestination(target: string): Promise<void> {
+    const navigated = await this.router.navigateByUrl(target, {replaceUrl: true});
+    if (!navigated && /\/account\/login\/?$/.test(location.pathname)) {
+      throw new Error('Connexion réussie. Impossible d’ouvrir votre espace. Réessayez avec le bouton Continuer.');
+    }
+  }
+
   get f() { return this.loginForm.controls; }
 
   togglePasswordVisibility() {
@@ -145,17 +170,21 @@ export class LoginComponent {
       localStorage.removeItem('redirectAfterLogin');
       sessionStorage.removeItem('redirectAfterLogin');
     } catch {}
-    const status=await firstValueFrom(this.http.get<{required:boolean}>('/api/me/phone-verification',{headers:await this.session.headers()}));
-    if(status.required&&!/^\/account\/verify-phone(?:[/?#]|$)/.test(target)){
-      if(portal==='asset'){
-        location.replace('/api/customer-entry/start?'+new URLSearchParams({returnUrl:target}));
-      }else{
-        await this.router.navigate(['/account/verify-phone'],{queryParams:{returnUrl:target},replaceUrl:true});
-      }
+    if (/^\/account\/verify-phone\?/.test(target) && new URL(target, location.origin).searchParams.has('customerEntry')) {
+      // The verification page resolves the existing handoff and checks whether a phone is required.
+      await this.openLoginDestination(target);
       return;
     }
-    if(/^\/account\/verify-phone\?/.test(target)&&new URL(target,location.origin).searchParams.has('customerEntry')){
-      await this.router.navigateByUrl(target,{replaceUrl:true});
+    if (portal === 'asset' && ['/','/contact','/site-client'].includes(target.split(/[?#]/)[0])) {
+      await this.openLoginDestination(target);
+      return;
+    }
+    const status=await firstValueFrom(this.http.get<{required:boolean}>('/api/me/phone-verification',{headers:await this.session.headers()}));
+    if(status.required&&!/^\/account\/verify-phone(?:[/?#]|$)/.test(target)){
+      const verificationUrl = this.router.serializeUrl(this.router.createUrlTree(['/account/verify-phone'], {
+        queryParams: {returnUrl: target}
+      }));
+      await this.openLoginDestination(verificationUrl);
       return;
     }
     if(portal!=='asset'&&await this.access.checkPlatformAdmin()){
@@ -164,8 +193,7 @@ export class LoginComponent {
       await this.access.refresh();
       target=this.access.isOwner?'/owner/listings':'/locations';
     }
-    const navigated=await this.router.navigateByUrl(target,{replaceUrl:true});
-    if(!navigated&&location.pathname==='/account/login')throw new Error('Connexion réussie, mais impossible d’ouvrir votre espace. Réessayez.');
+    await this.openLoginDestination(target);
 
   }
 

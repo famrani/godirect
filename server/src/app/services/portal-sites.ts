@@ -1,3 +1,4 @@
+import {prefixTaken,validPrefix} from './asset-prefix.js';
 import {hostnameRoutingInverted} from './deployment-config.js';
 import {domainAssetId} from './asset-domain.js';
 import {portalFor,workspacePortal,portalOrigin,isTestSite} from './portal-policy.js';
@@ -81,6 +82,20 @@ export function installPortalPages(app:any,store:any){
   if(req.method!=='GET'||req.path.startsWith('/api/')||req.path.startsWith('/__/')||/\.[a-z0-9]{1,6}$/i.test(req.path))return next();
   const host=String(req.headers.host||''),portal=portalFor(host);if(portal==='local')return next();
   const root=isTestSite(host)?'https://test-platform.godirect.fr':'https://godirect.fr', path=req.path, query=req.originalUrl.slice(path.length);
+  const slug=portal==='asset'?domainAssetId(host):null;
+  if(slug&&!prefixTaken(null,slug)&&(path==='/'||req.accepts('html')&&req.get('accept')?.includes('text/html'))){
+   const read=async(key:string)=>(await store.db.ref(key).once('value')).val();
+   const alias=await read('assetPrefixes/'+slug);
+   if(!alias){
+    const [assets,bnFleet,resources]=await Promise.all(['assets','bnFleet','resources'].map(read));
+    if(!prefixTaken({assets,bnFleet,resources},slug)){
+     const target=new URL(root);
+     target.searchParams.set('unknownPrefix',slug);
+     if(validPrefix(slug))target.searchParams.set('prefixAvailable','1');
+     return res.set('Cache-Control','no-store').redirect(302,target.toString());
+    }
+   }
+  }
   const wanted=workspacePortal(path);
   if(wanted==='admin'&&portal!=='admin')return res.redirect(302,portalOrigin('admin',host)+req.originalUrl);
   if(portal==='admin'||portal==='concierge'||host.toLowerCase().replace(/:\d+$/,'').replace(/\.$/,'')==='owner.godirect.fr')return next();

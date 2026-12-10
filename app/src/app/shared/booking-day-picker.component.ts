@@ -15,7 +15,7 @@ import {ReservationAuthService} from '../services/reservation-auth.service';
    <span class="field-label">{{label}}</span>
    <button type="button" class="trigger" #trigger [attr.aria-expanded]="open" [attr.aria-label]="label+': '+(value||choose)" [disabled]="!assetId || (afterStart && !after)" (click)="toggle()">{{value ? format(value) : choose}}</button>
    <div class="calendar" *ngIf="open" (keydown.escape)="open=false;trigger.focus()">
-     <div class="controls"><button type="button" (click)="move(-1)" [attr.aria-label]="fr?'Mois précédent':'Previous month'">‹</button><strong>{{heading}}</strong><button type="button" (click)="move(1)" [attr.aria-label]="fr?'Mois suivant':'Next month'">›</button></div>
+     <div class="controls"><button type="button" [disabled]="month <= minimumMonth" (click)="move(-1)" [attr.aria-label]="fr?'Mois précédent':'Previous month'">‹</button><strong>{{heading}}</strong><button type="button" (click)="move(1)" [attr.aria-label]="fr?'Mois suivant':'Next month'">›</button></div>
      <div class="grid">
        <span *ngFor="let day of weekdays" class="weekday">{{day}}</span>
        <ng-container *ngFor="let cell of cells">
@@ -46,14 +46,15 @@ export class BookingDayPickerComponent implements OnChanges {
  unavailable=new Set<string>();
  private sequence=0;
  constructor(private http:HttpClient,private language:LanguageService,private auth:ReservationAuthService){}
+ get minimumMonth(){return this.today.slice(0,7);}
  get fr(){return this.language.currentLanguage==='fr';}
  get choose(){return this.fr?'Choisir une date':'Choose a date';}
  get heading(){return new Intl.DateTimeFormat(this.language.currentLanguage,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(this.month+'-01T12:00:00Z'));}
  get weekdays(){const f=new Intl.DateTimeFormat(this.language.currentLanguage,{weekday:'short',timeZone:'UTC'});return Array.from({length:7},(_,i)=>f.format(Date.UTC(2024,0,1+i)));}
  format(key:string){return new Intl.DateTimeFormat(this.language.currentLanguage,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(key+'T12:00:00Z'));}
  ngOnChanges(changes:SimpleChanges){if(changes['assetId']||changes['assetType']||changes['after']){this.sequence++;this.open=false;}}
- toggle(){if(this.open){this.open=false;this.sequence++;return;}this.today=parisDay(Date.now());this.month=(this.value||this.after||this.today).slice(0,7);this.open=true;void this.load();}
- move(delta:number){const d=new Date(this.month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+delta);this.month=d.toISOString().slice(0,7);void this.load();}
+ toggle(){if(this.open){this.open=false;this.sequence++;return;}this.today=parisDay(Date.now());const initialMonth=(this.value||this.after||this.today).slice(0,7);this.month=initialMonth<this.minimumMonth?this.minimumMonth:initialMonth;this.open=true;void this.load();}
+ move(delta:number){if(delta<0&&this.month<=this.minimumMonth)return;const d=new Date(this.month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+delta);this.month=d.toISOString().slice(0,7);void this.load();}
  select(key:string,trigger:HTMLButtonElement){if(this.loading||this.failed||this.unavailable.has(key)||key<this.today||this.afterStart&&key<this.after)return;this.open=false;this.valueChange.emit(key);trigger.focus();}
  async load(){
   const request=++this.sequence;
