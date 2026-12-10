@@ -79,7 +79,7 @@ export function installPortalPages(app:any,store:any){
   return origin?res.json({origin}):res.status(404).json({error:'asset_site_not_found'});
  }catch(e){next(e);}});
  app.use(async(req:any,res:any,next:any)=>{try{
-  if(req.method!=='GET'||req.path.startsWith('/api/')||req.path.startsWith('/__/')||/\.[a-z0-9]{1,6}$/i.test(req.path))return next();
+  if(req.method!=='GET'||req.path.startsWith('/api/')||req.path.startsWith('/__/')||req.path.startsWith('/assets/pwa/')||/\.[a-z0-9]{1,6}$/i.test(req.path))return next();
   const host=String(req.headers.host||''),portal=portalFor(host);if(portal==='local')return next();
   const root=isTestSite(host)?'https://test-platform.godirect.fr':'https://godirect.fr', path=req.path, query=req.originalUrl.slice(path.length);
   const slug=portal==='asset'?domainAssetId(host):null;

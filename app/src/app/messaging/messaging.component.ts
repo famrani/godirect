@@ -243,10 +243,31 @@ export class MessagingComponent implements OnInit,OnDestroy{
   event.preventDefault();
   if(!event.repeat)void this.send();
  }
- offerForm:{start:string;end:string;amount:number|null;discount:number|null;caution:number|null;note:string}|null=null;
+ offerForm:{start:string;end:string;amount:number|null;discount:number|null;caution:number|null;note:string;charges:Record<string,number|null>}|null=null;
  offerSent=false;
  get offerDiscountMinor(){return Math.round(Number(this.offerForm?.discount||0)*100);}
- get offerRentalMinor(){return Math.round(Number(this.offerForm?.amount||0)*100)-this.offerDiscountMinor;}
+ trackOfferCharge(_index:number,line:{key:string}):string{return line.key;}
+ get offerChargeLines(){
+  const standard=[{key:'cleaning',label:this.frOffer('Nettoyage','Cleaning')},{key:'extras',label:this.frOffer('Extras','Extras')}];
+  if(this.selected?.type!=='boat')return standard;
+  return [{key:'skipper',label:'Skipper'},{key:'fuel',label:this.frOffer('Essence','Fuel')},
+   {key:'hostess',label:this.frOffer('Hôtesse','Hostess')},standard[0],
+   {key:'extras',label:this.frOffer('Autre','Other')}];
+ }
+ get offerBaseLabel(){
+  switch(this.selected?.type){
+   case 'boat':return this.frOffer('Location du bateau','Boat rental');
+   case 'property':return this.frOffer('Location du logement','Accommodation rental');
+   case 'car':return this.frOffer('Location de la voiture','Car rental');
+   case 'parking':return this.frOffer('Location du parking','Parking rental');
+   default:return this.frOffer('Location','Rental');
+  }
+ }
+ get offerSubtotalMinor(){
+  return Math.round(Number(this.offerForm?.amount||0)*100)+this.offerChargeLines.reduce(
+   (total,line)=>total+Math.round(Number(this.offerForm?.charges[line.key]||0)*100),0);
+ }
+ get offerRentalMinor(){return this.offerSubtotalMinor-this.offerDiscountMinor;}
  get offerFeeMinor(){return Math.round(this.offerRentalMinor*5/100);}
  get canOffer():boolean {
   const thread=this.selected;
@@ -259,7 +280,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   const details=this.selected.bookingContext||this.selected.prebooking||{};
   const amount=Number(details.rentalAmount??details.amount);
   this.offerForm={start:localDateTime(details.startAt||''),end:localDateTime(details.endAt||''),
-   amount:Number.isFinite(amount)&&amount>0?amount:null,discount:null,caution:null,note:''};
+   amount:Number.isFinite(amount)&&amount>0?amount:null,discount:null,caution:null,note:'',charges:{}};
   this.offerSent=false;
   this.error='';
  }
@@ -273,17 +294,27 @@ export class MessagingComponent implements OnInit,OnDestroy{
   if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start||!Number.isFinite(amount)||amount<1||amount>1000000||this.offerDiscountMinor<0||this.offerRentalMinor<100||form.note.length>2000){
    this.error=this.frOffer('Renseignez une période valide et un montant positif.','Enter valid dates and a positive amount.');return;
   }
+  if(this.offerChargeLines.some(line=>{
+   const value=Number(form.charges[line.key]??0);
+   return !Number.isFinite(value)||value<0;
+  })||!Number.isSafeInteger(this.offerSubtotalMinor)||this.offerSubtotalMinor>100000000){
+   this.error=this.frOffer('Vérifiez les frais. Le sous-total ne peut pas dépasser 1 000 000 €.', 'Check the charges. The subtotal cannot exceed €1,000,000.');return;
+  }
   const cautionMinor=form.caution===null?undefined:Math.round(form.caution*100);
   if(cautionMinor!==undefined&&(!Number.isSafeInteger(cautionMinor)||cautionMinor<0||cautionMinor>100000000)){
    this.error=this.frOffer('Saisissez une caution valide ou laissez le champ vide.','Enter a valid security deposit or leave the field blank.');return;
   }
   const fr=this.language.currentLanguage==='fr';
   const date=new Intl.DateTimeFormat(fr?'fr-FR':'en-GB',{dateStyle:'medium',timeStyle:'short'});
-  const price=new Intl.NumberFormat(fr?'fr-FR':'en-GB',{style:'currency',currency:'EUR'}).format(this.offerRentalMinor/100);
+  const formatter=new Intl.NumberFormat(fr?'fr-FR':'en-GB',{style:'currency',currency:'EUR'});
+  const breakdown=[this.offerBaseLabel+' · '+formatter.format(amount),
+   ...this.offerChargeLines.filter(line=>this.selected?.type==='boat'||Number(form.charges[line.key])>0)
+    .map(line=>line.label+' · '+formatter.format(Number(form.charges[line.key]??0))),
+   ...(this.offerDiscountMinor?[this.frOffer('Remise','Discount')+' · '+formatter.format(-this.offerDiscountMinor/100)]:[])];
   const text=[this.frOffer('Offre de réservation','Booking offer'),
    this.frOffer('Du ','From ')+date.format(start)+this.frOffer(' au ',' to ')+date.format(end),
-   this.frOffer('Prix de la location : ','Rental price: ')+price,form.note.trim()].filter(Boolean).join('\n');
-  if(await this.sendMessage(text,undefined,false,{startAt:start.toISOString(),endAt:end.toISOString(),rentalMinor:Math.round(amount*100),...(this.offerDiscountMinor?{discountMinor:this.offerDiscountMinor}:{}),...(cautionMinor!==undefined?{cautionMinor}:{}),note:form.note.trim()})){this.offerForm=null;this.offerSent=true;}
+   ...breakdown,form.note.trim()].filter(Boolean).join('\n');
+  if(await this.sendMessage(text,undefined,false,{startAt:start.toISOString(),endAt:end.toISOString(),rentalMinor:this.offerSubtotalMinor,...(this.offerDiscountMinor?{discountMinor:this.offerDiscountMinor}:{}),...(cautionMinor!==undefined?{cautionMinor}:{}),note:form.note.trim()})){this.offerForm=null;this.offerSent=true;}
  }
  offerAction='';
  handoverInputs:Record<string,string>={};
@@ -327,7 +358,11 @@ export class MessagingComponent implements OnInit,OnDestroy{
    case 'booking_handover_code_invalid':return this.frOffer('Code de remise incorrect.','Incorrect handover code.');
    case 'booking_handover_rate_limited':return this.frOffer('Trop de tentatives. Réessayez dans 15 minutes.','Too many attempts. Try again in 15 minutes.');
    case 'booking_handover_unavailable':return this.frOffer('La remise est accessible à partir du début de la location, après confirmation du paiement et de la caution.','Handover opens at the start of the rental after payment and card registration are confirmed.');
-   default:return this.frOffer('Impossible de terminer cette action. Réessayez.','This action could not be completed. Try again.');
+   default:{
+    const code=e?.error?.error;
+    const reference=typeof code==='string'&&/^[a-z][a-z0-9_]{2,79}$/.test(code)?code:e?.status?'HTTP '+e.status:'';
+    return this.frOffer('Impossible de terminer cette action. Réessayez.','This action could not be completed. Try again.')+(reference?' ('+reference+')':'');
+   }
   }
  }
  frOffer(fr:string,en:string){return this.language.currentLanguage==='fr'?fr:en;}
@@ -336,8 +371,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
   if(this.deleting||this.contactLoading||this.sending||!this.selected||!text||text.length>4000)return false;
   const thread=this.selected,seq=this.selection,signature=JSON.stringify([text,replyToId,bookingOffer]);
   this.sending=true;this.error='';
-  if(this.pendingText!==signature||!this.pendingNonce){this.pendingText=signature;this.pendingNonce=crypto.randomUUID();}
   try{
+   if(this.pendingText!==signature||!this.pendingNonce){this.pendingNonce=crypto.randomUUID();this.pendingText=signature;}
    const result=await firstValueFrom(this.http.post<{bookingOffer?:object}>(`/api/messaging/threads/${thread.id}/messages`,
     {text,nonce:this.pendingNonce,...(replyToId?{replyToId}:{}),...(bookingOffer?{bookingOffer}:{})},await this.options()));
    if(this.destroyed||seq!==this.selection)return false;

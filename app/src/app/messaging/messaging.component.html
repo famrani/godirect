@@ -26,7 +26,12 @@
     <strong>{{frOffer('Offre de réservation','Booking offer')}}</strong>
     <label>{{frOffer('Début','Start')}}<input type="datetime-local" name="offerStart" [attr.min]="minimumBookingDay + 'T00:00'" [(ngModel)]="offer.start" [disabled]="sending" required></label>
     <label>{{frOffer('Fin','End')}}<input type="datetime-local" name="offerEnd" [(ngModel)]="offer.end" [attr.min]="offer.start || null" [disabled]="sending" required></label>
-    <label>{{frOffer('Prix de la location (EUR)','Rental price (EUR)')}}<input type="number" min="1" max="1000000" step=".01" name="offerAmount" [(ngModel)]="offer.amount" [disabled]="sending" required></label>
+    <label>{{offerBaseLabel}} (EUR)<input type="number" min="1" max="1000000" step=".01" name="offerAmount" [(ngModel)]="offer.amount" [disabled]="sending" required></label>
+    <label *ngFor="let line of offerChargeLines; trackBy: trackOfferCharge">{{line.label}} (EUR)
+      <input type="number" min="0" max="1000000" step=".01" [name]="'offerCharge-'+line.key"
+        [(ngModel)]="offer.charges[line.key]" [disabled]="sending">
+    </label>
+    <p *ngIf="offerSubtotalMinor > 0">{{frOffer('Sous-total avant remise','Subtotal before discount')}} <strong>{{offerSubtotalMinor/100 | currency:'EUR'}}</strong></p>
     <label>{{frOffer('Remise facultative (EUR)','Optional discount (EUR)')}}<input type="number" min="0" step=".01" name="offerDiscount" [(ngModel)]="offer.discount" [disabled]="sending"></label>
     <label>{{frOffer('Caution par carte (EUR)','Card security deposit (EUR)')}}
       <input type="number" min="0" max="1000000" step=".01" name="offerCaution" [(ngModel)]="offer.caution" [disabled]="sending" aria-describedby="offer-caution-help">
