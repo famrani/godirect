@@ -5,10 +5,9 @@
 <ng-container *ngIf="!restoringSession">
 <ng-container *ngIf="site;else waiting">
   <section class="store-hero" aria-labelledby="store-title">
-    <ng-container *ngIf="site.featuredCard || site.cards[0] as featuredPhoto">
-      <img *ngIf="featuredPhoto.image" class="store-hero-photo" [src]="featuredPhoto.image" alt=""
-        fetchpriority="high" decoding="async" (error)="$any($event.target).hidden=true">
-    </ng-container>
+    <img *ngIf="(site.featuredCard?.image || site.cards[0]?.image) as cover"
+      #heroPhoto class="store-hero-photo" [src]="cover" alt="" hidden
+      fetchpriority="high" decoding="async" (load)="heroPhoto.hidden=false" (error)="heroPhoto.hidden=true">
     <div class="store-hero-copy">
       <h1 id="store-title">{{site.title}}</h1>
       <p *ngIf="site.intro" class="intro">{{site.intro}}</p>
