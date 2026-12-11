@@ -1,0 +1,44 @@
+--- a/app/src/app/messaging/messaging.component.html
++++ b/app/src/app/messaging/messaging.component.html
+@@ -1,5 +1,8 @@
+ <app-platform-layout><main class="messaging-shell"><header><div><p class="eyebrow">GoDirect</p><h1>{{t(0)}}</h1></div><span class="connection" [class.online]="live==='live'" role="status">{{t(live==='live'?13:live==='connecting'?15:14)}}</span><button type="button" (click)="reload()" [attr.aria-label]="t(22)" [disabled]="loading||!!deleting"><span class="gd-full">{{t(22)}}</span><span class="gd-short"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></span></button></header>
+-<p *ngIf="openingMessaging || loading || contactLoading || openingThreads > 0 || starting" class="messaging-loading" role="status">
+-  <span aria-hidden="true">⏳</span>
+-  {{language.currentLanguage==='fr'?'Chargement de la messagerie… Gardez cette page ouverte.':'Loading messages… Keep this page open.'}}
++<p *ngIf="openingMessaging || loading || contactLoading || openingThreads > 0 || starting || availabilitySending || sending" class="messaging-loading d-flex align-items-center" role="status">
++  <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
++  {{availabilitySending ? frOffer('Envoi de la demande…','Sending request…') :
++     sending ? frOffer('Envoi en cours…','Sending…') :
++     starting ? frOffer('Ouverture de la conversation…','Opening conversation…') :
++     frOffer('Chargement de la messagerie…','Loading messages…')}}
+ </p><p class="error" *ngIf="error && !offerForm" role="alert">{{error}}</p><section class="new-thread" *ngIf="!contactMode"><h2>{{t(2)}}</h2>
+@@ -76,3 +79,6 @@
+   </dl>
+-  <button *ngIf="selected.customerId===uid && !offer.bookingId" type="button" (click)="acceptBookingOffer(m)" [disabled]="!!offerAction">{{frOffer('Accepter et passer au paiement','Accept and proceed to payment')}}</button>
++  <button *ngIf="selected.customerId===uid && !offer.bookingId" type="button" (click)="acceptBookingOffer(m)" [disabled]="!!offerAction">
++    <span *ngIf="offerAction===m.id" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
++    <span role="status">{{offerAction===m.id ? frOffer('Réservation en cours…','Creating reservation…') : frOffer('Accepter et passer au paiement','Accept and proceed to payment')}}</span>
++  </button>
+   <a *ngIf="selected.customerId===uid && offer.bookingId" [routerLink]="['/',selected.type,selected.assetId,'my-bookings']" [queryParams]="{bookingId:offer.bookingId}">{{frOffer('Ouvrir la réservation','Open booking')}}</a>
+@@ -96,2 +102,2 @@
+ <button type="button" class="message-icon" (click)="replyTarget=null" [attr.aria-label]="replyLabel(1)" [title]="replyLabel(1)" [disabled]="sending"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button>
+-</div><label class="sr-only" for="message-draft">{{t(9)}}</label><textarea #messageDraft id="message-draft" enterkeyhint="send" (keydown.enter)="onDraftEnter($event)" [(ngModel)]="draft" name="draft" maxlength="4000" rows="4" [placeholder]="t(9)" [disabled]="sending||!!deleting"></textarea><div class="compose-actions"><small>{{draft.length}} / 4 000</small><button type="submit" [disabled]="!!deleting||contactLoading||sending||!draft.trim()">{{t(sending?11:10)}}</button></div></form></section><ng-template #choose><section class="conversation empty">{{t(23)}}</section></ng-template></div></main></app-platform-layout>
++</div><label class="sr-only" for="message-draft">{{t(9)}}</label><textarea #messageDraft id="message-draft" enterkeyhint="send" (keydown.enter)="onDraftEnter($event)" [(ngModel)]="draft" name="draft" maxlength="4000" rows="4" [placeholder]="t(9)" [disabled]="sending||!!deleting"></textarea><div class="compose-actions"><small>{{draft.length}} / 4 000</small><button type="submit" [disabled]="!!deleting||contactLoading||sending||!draft.trim()"><span *ngIf="sending" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>{{t(sending?11:10)}}</button></div></form></section><ng-template #choose><section class="conversation empty">{{t(23)}}</section></ng-template></div></main></app-platform-layout>
+--- a/app/src/app/home/online-booking/online-booking.component.html
++++ b/app/src/app/home/online-booking/online-booking.component.html
+@@ -184,3 +184,6 @@
+         <button class="btn btn-primary" type="button" [disabled]="saving" (click)="finalSubmit()">
+-          {{ saving ? (bookingText.saving || '...') : (bookingText.submitRequestButton || bookingText.next || ('ui.messages.ta89d64179469' | siteText)) }}
++          <span *ngIf="saving" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
++          <span role="status">{{ saving
++            ? (bookingText.saving || (currentLanguage === 'fr' ? 'Envoi de la demande…' : 'Sending request…'))
++            : (bookingText.submitRequestButton || bookingText.next || ('ui.messages.ta89d64179469' | siteText)) }}</span>
+         </button>
+--- a/app/src/app/home/admin-external-bookings/admin-external-bookings.component.html
++++ b/app/src/app/home/admin-external-bookings/admin-external-bookings.component.html
+@@ -178,3 +178,4 @@
+         <button class="btn btn-primary" type="button" [disabled]="saving" (click)="form.entryMode === 'offer' ? saveExternalBooking() : saveManualHistoricalBooking()">
+-          {{ saving ? t('saving') : (form.entryMode === 'offer' ? t('createClientOffer') : t('manualBookingSavedMessage')) }}
++          <span *ngIf="saving" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
++          <span role="status">{{ saving ? t('saving') : (form.entryMode === 'offer' ? t('createClientOffer') : t('manualBookingSavedMessage')) }}</span>
+         </button>

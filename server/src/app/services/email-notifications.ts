@@ -58,6 +58,7 @@ const COPY:Record<string,[string,string]>={
  'booking.cancellation_requested':['Demande d’annulation reçue','Cancellation requested'],
  'payment.platform_booking_fee':['Frais de réservation GoDirect réglés','GoDirect booking fee paid'],
  'payment.booking_deposit':['Acompte confirmé','Deposit confirmed'],
+ 'payment.booking_paid':['Réservation réglée intégralement','Booking paid in full'],
  'payment.balance':['Paiement du solde confirmé','Balance payment confirmed'],
  'payment.security_deposit':['Carte enregistrée pour la caution — aucun débit','Card saved for the security deposit — no charge'],
  'payment.damage_requested':['Frais de dommages demandés','Damage charge requested'],

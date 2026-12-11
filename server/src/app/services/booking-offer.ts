@@ -8,7 +8,10 @@ import {advanceReservation,initialWorkflow} from './reservation-workflow.js';
 import {cancellationBlocksPayment} from './cancellation.service.js';
 
 const fail=(code:string,status=409)=>Object.assign(Error(code),{status});
+const chargeMinor=z.number().int().min(0).max(100000000);
 export const offerDraft=z.object({
+  breakdown:z.object({base:chargeMinor,skipper:chargeMinor.optional(),fuel:chargeMinor.optional(),
+    hostess:chargeMinor.optional(),cleaning:chargeMinor.optional(),extras:chargeMinor.optional()}).strict().optional(),
   startAt:z.string().datetime(),endAt:z.string().datetime(),
   rentalMinor:z.number().int().min(100).max(100000000),discountMinor:z.number().int().min(0).max(100000000).optional(),cautionMinor:z.number().int().min(0).max(100000000).optional(),note:z.string().trim().max(2000).default(''),
 });
@@ -30,6 +33,8 @@ export function ownerMayOffer(t:any,uid:string){
     ['boat','property','car','parking'].includes(t.type)&&(t.kind==='reservation'||t.recipientId===uid);
 }
 export function makeOffer(root:any,t:any,uid:string,draft:z.infer<typeof offerDraft>,now:number){
+  if(draft.breakdown&&Object.values(draft.breakdown).reduce((sum,value)=>sum+(value??0),0)!==draft.rentalMinor)
+    throw fail('booking_offer_price_invalid',400);
   const discountMinor=draft.discountMinor??0;
   const rentalMinor=draft.rentalMinor-discountMinor;
   if(rentalMinor<100)throw fail('booking_offer_price_invalid',400);
@@ -50,6 +55,7 @@ export function acceptOffer(root:any,t:any,message:any,uid:string,email:string,i
   const asset=root.assets?.[t.type]?.[t.assetId];
   if(t.customerId!==uid||!offer||message.deletedAt||message.senderId!==t.ownerId||!ownerMayOffer(t,t.ownerId)||
     asset?.ownerId!==t.ownerId||asset.deletedAt)throw fail('booking_offer_forbidden',403);
+  if(offer.withdrawnAt)throw fail('booking_offer_withdrawn');
   if(offer.bookingId)return offer.bookingId as string;
   if(!offerEnabled(t.assetId,offer.rentalMinor+offer.feeMinor))throw fail('booking_offer_not_enabled',503);
   if(now>=offer.expiresAt||Date.parse(offer.startAt)<=now||blocked(asset,offer.startAt,offer.endAt))throw fail('booking_offer_unavailable');

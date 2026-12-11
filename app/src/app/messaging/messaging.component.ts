@@ -1,3 +1,4 @@
+import {BookingDayPickerComponent} from '../shared/booking-day-picker.component';
 import {parisDay} from '../services/asset-calendar-view';
 import Swal from 'sweetalert2';
 import {portalFor} from '../services/portal-policy';
@@ -11,7 +12,7 @@ import {assetContactText} from './asset-contact-text';import {ParamMap} from '@a
 import {MessageNotificationsService} from './message-notifications.service';import {Subscription} from 'rxjs';
 import {Component,OnInit,OnDestroy,ViewChild,ElementRef} from '@angular/core';import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {HttpClient} from '@angular/common/http';import {ActivatedRoute,RouterModule} from '@angular/router';import {firstValueFrom,timeout} from 'rxjs';
 import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout.component';import {ReservationAuthService} from '../services/reservation-auth.service';import {LanguageService} from '../services/language.service';import {messagingText} from './messaging-text';
-@Component({standalone:true,imports:[CommonModule,FormsModule,RouterModule,PlatformLayoutComponent,PrebookingSummaryComponent],templateUrl:'./messaging.component.html',styleUrls:['./messaging.component.scss']})
+@Component({standalone:true,imports:[CommonModule,FormsModule,RouterModule,PlatformLayoutComponent,PrebookingSummaryComponent,BookingDayPickerComponent],templateUrl:'./messaging.component.html',styleUrls:['./messaging.component.scss']})
 export class MessagingComponent implements OnInit,OnDestroy{
  @ViewChild('messageStream')stream?:ElementRef<HTMLElement>;
  prebookingForm:any={startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',guests:1};
@@ -108,7 +109,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   if(this.selected?.customerId!==this.uid)return undefined;
   for(let i=this.messages.length-1;i>=0;i--){
    const message=this.messages[i];
-   if(message.bookingOffer&&!message.deletedAt&&message.senderId!==this.uid)return message;
+   if(message.bookingOffer&&!message.deletedAt&&!message.bookingOffer.withdrawnAt&&message.senderId!==this.uid)return message;
   }
   return undefined;
  }
@@ -217,7 +218,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  async deleteMessage(message:any){const thread=this.selected;if(!thread||message.deletedAt||this.deleting||this.sending||!window.confirm(this.dt(message.senderId===this.uid?8:3)))return;this.deleting=message.id;this.error='';this.loadSequence++;
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}/messages/${message.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.replyTarget?.id===message.id)this.replyTarget=null;this.messages=this.messages.filter(m=>m.id!==message.id);await this.reload();if(this.selected?.id===thread.id)await this.history();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
  async open(thread:any){if(this.sending||this.deleting)return;if(!this.contactMode&&!this.matchesInterlocutor(thread))this.interlocutorFilter=this.group(thread);this.selected=thread;this.replyTarget=null;this.messages=[];this.draft='';this.pendingNonce='';this.pendingText='';this.error='';this.hasMore=false;this.selection++;
- this.offerForm=null;this.offerSent=false;this.handoverCodes={};this.offerFeedback={};this.handoverInputs={};
+ this.offerForm=null;this.editingOffer=null;this.pendingOffers=[];this.offerSent=false;this.handoverCodes={};this.offerFeedback={};this.handoverInputs={};
  const query=this.route.snapshot.queryParamMap;
  const requestedBooking=query.get('bookingId');
  const matchesOfferScope=requestedBooking?thread.bookingId===requestedBooking:
@@ -226,7 +227,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   this.openingThreads++;
   try{await this.history();}finally{this.openingThreads--;}
  }
- private async history(older=false,silent=false){const t=this.selected;if(!t)return;const seq=this.selection,n=++this.loadSequence,el=this.stream?.nativeElement,oldHeight=el?.scrollHeight||0,nearBottom=!this.messages.length||!el||el.scrollHeight-el.scrollTop-el.clientHeight<100;try{const opts=await this.options();const params:Record<string,string>=older&&this.messages[0]?{before:String(this.messages[0].id)}:{};const r:any=await firstValueFrom(this.http.get(`/api/messaging/threads/${t.id}/messages`,{...opts,params}));if(this.destroyed||seq!==this.selection||n!==this.loadSequence)return;await this.options();this.messages=older?[...r.messages,...this.messages]:r.messages;this.hasMore=r.hasMore;requestAnimationFrame(()=>{const e=this.stream?.nativeElement;if(e&&seq===this.selection){if(older)e.scrollTop+=e.scrollHeight-oldHeight;else if(nearBottom)e.scrollTop=e.scrollHeight;if(!older)this.scheduleRead(seq);}});}catch{if(!silent&&seq===this.selection&&n===this.loadSequence){this.error=this.t(16);this.selected=null;this.replyTarget=null;this.messages=[];}}}
+ private async history(older=false,silent=false){const t=this.selected;if(!t)return;const seq=this.selection,n=++this.loadSequence,el=this.stream?.nativeElement,oldHeight=el?.scrollHeight||0,nearBottom=!this.messages.length||!el||el.scrollHeight-el.scrollTop-el.clientHeight<100;try{const opts=await this.options();const params:Record<string,string>=older&&this.messages[0]?{before:String(this.messages[0].id)}:{};const r:any=await firstValueFrom(this.http.get(`/api/messaging/threads/${t.id}/messages`,{...opts,params}));if(this.destroyed||seq!==this.selection||n!==this.loadSequence)return;await this.options();if(!older)this.pendingOffers=r.pendingOffers||[];this.messages=older?[...r.messages,...this.messages]:r.messages;this.hasMore=r.hasMore;requestAnimationFrame(()=>{const e=this.stream?.nativeElement;if(e&&seq===this.selection){if(older)e.scrollTop+=e.scrollHeight-oldHeight;else if(nearBottom)e.scrollTop=e.scrollHeight;if(!older)this.scheduleRead(seq);}});}catch{if(!silent&&seq===this.selection&&n===this.loadSequence){this.error=this.t(16);this.selected=null;this.replyTarget=null;this.messages=[];}}}
  private pageUrl(){return this.router?.url||(typeof location==='undefined'?'':location.pathname);}
  private foreground(){return !this.destroyed&&messagesPage(this.pageUrl())&&typeof document!=='undefined'&&document.visibilityState==='visible'&&document.hasFocus();}
  private readonly onViewport=()=>{if(this.foreground())this.scheduleRead();};
@@ -244,6 +245,9 @@ export class MessagingComponent implements OnInit,OnDestroy{
   if(!event.repeat)void this.send();
  }
  offerForm:{start:string;end:string;amount:number|null;discount:number|null;caution:number|null;note:string;charges:Record<string,number|null>}|null=null;
+ pendingOffers:{id:string;bookingOffer:any;text?:string}[]=[];
+ editingOffer:{id:string;revision:number}|null=null;
+ legacyOfferPrice=false;
  offerSent=false;
  get offerDiscountMinor(){return Math.round(Number(this.offerForm?.discount||0)*100);}
  trackOfferCharge(_index:number,line:{key:string}):string{return line.key;}
@@ -276,7 +280,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
     (!thread.recipientId||thread.recipientId===this.uid);
  }
  startOffer(){
-  if(!this.canOffer||this.sending)return;
+  if(!this.canOffer||this.sending||this.pendingOffers.length)return;
+  this.editingOffer=null;this.legacyOfferPrice=false;
   const details=this.selected.bookingContext||this.selected.prebooking||{};
   const amount=Number(details.rentalAmount??details.amount);
   this.offerForm={start:localDateTime(details.startAt||''),end:localDateTime(details.endAt||''),
@@ -284,8 +289,88 @@ export class MessagingComponent implements OnInit,OnDestroy{
   this.offerSent=false;
   this.error='';
  }
+ private recoverOfferBreakdown(text:string,subtotal:number):Record<string,number>|null{
+  const labels:Record<string,string>={
+   'location du bateau':'base','boat rental':'base','location du logement':'base','accommodation rental':'base',
+   'location de la voiture':'base','car rental':'base','location du parking':'base','parking rental':'base',
+   location:'base',rental:'base',skipper:'skipper',essence:'fuel',gazole:'fuel',fuel:'fuel',
+   hotesse:'hostess',hostess:'hostess',nettoyage:'cleaning',cleaning:'cleaning',autre:'extras',other:'extras',extras:'extras'
+  };
+  const amounts:Record<string,number>={};
+  // Legacy offer messages put the price lines after the heading and dates, before any free-text note.
+  for(const row of text.split(/\r?\n/).slice(2,8)){
+   const [label,display,...rest]=row.split(' · ');
+   const key=labels[label.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()];
+   if(!key||!display||rest.length)break;
+   if(Object.hasOwn(amounts,key))return null;
+   const amount=display.replace(/\s/g,'');
+   const fr=/^(\d+),(\d{2})€$/.exec(amount);
+   const en=/^€(\d+|\d{1,3}(?:,\d{3})+)\.(\d{2})$/.exec(amount);
+   const value=fr||en;
+   if(!value)return null;
+   const minor=Number(value[1].replace(/,/g,''))*100+Number(value[2]);
+   if(!Number.isSafeInteger(minor))return null;
+   amounts[key]=minor;
+  }
+  return Object.hasOwn(amounts,'base')&&Object.values(amounts).reduce((sum,value)=>sum+value,0)===subtotal
+   ?amounts:null;
+ }
+ startOfferEdit(message:{id:string;bookingOffer:any;text?:string}){
+  if(!this.canOffer||this.sending||this.offerAction||this.pendingOffers.length!==1)return;
+  const offer=message.bookingOffer;
+  this.editingOffer={id:message.id,revision:offer.revision??0};
+  const subtotal=offer.originalRentalMinor??offer.rentalMinor+(offer.discountMinor??0);
+  const text=message.text??this.messages.find(row=>row.id===message.id)?.text??'';
+  const breakdown=offer.breakdown??this.recoverOfferBreakdown(text,subtotal);
+  this.legacyOfferPrice=!breakdown;
+  const charges:Record<string,number|null>={};
+  for(const line of this.offerChargeLines)charges[line.key]=breakdown?.[line.key]===undefined?null:breakdown[line.key]/100;
+  this.offerForm={start:localDateTime(offer.startAt),end:localDateTime(offer.endAt),
+   amount:(breakdown?.base??subtotal)/100,
+   discount:offer.discountMinor?offer.discountMinor/100:null,caution:offer.cautionMinor/100,
+   note:offer.note||'',charges};
+  this.offerSent=false;
+  this.error='';
+ }
+ async withdrawOffer(message:{id:string;bookingOffer:any}){
+  if(!this.canOffer||this.sending||this.offerAction||!window.confirm(
+   this.frOffer('Retirer cette offre ? Le locataire ne pourra plus l’accepter.','Withdraw this offer? The renter will no longer be able to accept it.')))return;
+  if(await this.updateOffer(message.id,{action:'withdraw',revision:message.bookingOffer.revision??0})){
+   if(this.editingOffer?.id===message.id){this.offerForm=null;this.editingOffer=null;}
+   this.offerSent=false;
+  }
+ }
+ private async updateOffer(id:string,payload:object):Promise<boolean>{
+  const thread=this.selected,selection=this.selection;
+  this.offerAction=id;this.error='';
+  try{
+   const result=await firstValueFrom(this.http.patch<{replacementId?:string}>(`/api/messaging/threads/${thread.id}/offers/${id}`,payload,await this.options()));
+   if(this.selection!==selection||this.destroyed)return false;
+   await this.history(false,true);
+   if(result.replacementId)requestAnimationFrame(()=>{
+    const stream=this.stream?.nativeElement;
+    if(stream&&!this.destroyed&&this.selection===selection)stream.scrollTop=stream.scrollHeight;
+   });
+   void this.notifications.refresh();
+   return this.selection===selection&&!this.destroyed;
+  }catch(error){
+   if(this.selection===selection&&!this.destroyed){this.error=this.offerError(error);await this.history(false,true);}
+   return false;
+  }finally{this.offerAction='';}
+ }
+ setOfferDay(field:'start'|'end',day:string){
+  const offer=this.offerForm;
+  if(!offer)return;
+  const time=offer[field].slice(11,16)||(field==='start'?'09:00':'18:00');
+  offer[field]=day+'T'+time;
+  if(field==='start'&&offer.end.slice(0,10)<day)offer.end='';
+ }
+ setOfferTime(field:'start'|'end',time:string){
+  const offer=this.offerForm;
+  if(offer?.[field])offer[field]=offer[field].slice(0,10)+'T'+(time||'');
+ }
  async sendOffer(){
-  if(!this.canOffer||!this.offerForm||this.sending)return;
+  if(!this.canOffer||!this.offerForm||this.sending||this.offerAction||(!this.editingOffer&&this.pendingOffers.length))return;
   const form=this.offerForm;
   const start=new Date(form.start),end=new Date(form.end),amount=Number(form.amount);
   if(Number.isFinite(+start)&&+start<=Date.now()){
@@ -314,7 +399,17 @@ export class MessagingComponent implements OnInit,OnDestroy{
   const text=[this.frOffer('Offre de réservation','Booking offer'),
    this.frOffer('Du ','From ')+date.format(start)+this.frOffer(' au ',' to ')+date.format(end),
    ...breakdown,form.note.trim()].filter(Boolean).join('\n');
-  if(await this.sendMessage(text,undefined,false,{startAt:start.toISOString(),endAt:end.toISOString(),rentalMinor:this.offerSubtotalMinor,...(this.offerDiscountMinor?{discountMinor:this.offerDiscountMinor}:{}),...(cautionMinor!==undefined?{cautionMinor}:{}),note:form.note.trim()})){this.offerForm=null;this.offerSent=true;}
+  const bookingOffer={startAt:start.toISOString(),endAt:end.toISOString(),rentalMinor:this.offerSubtotalMinor,
+   breakdown:{base:Math.round(amount*100),...Object.fromEntries(this.offerChargeLines.map(line=>
+    [line.key,Math.round(Number(form.charges[line.key]??0)*100)]))},
+   ...(this.offerDiscountMinor?{discountMinor:this.offerDiscountMinor}:{}),
+   ...(cautionMinor!==undefined?{cautionMinor}:{}),note:form.note.trim()};
+  const edit=this.editingOffer;
+  const saved=edit
+   ?await this.updateOffer(edit.id,{action:'edit',revision:edit.revision,text,bookingOffer})
+   :await this.sendMessage(text,undefined,false,bookingOffer);
+  if(saved){this.offerForm=null;this.editingOffer=null;this.offerSent=true;}
+
  }
  offerAction='';
  handoverInputs:Record<string,string>={};
@@ -325,9 +420,9 @@ export class MessagingComponent implements OnInit,OnDestroy{
   this.offerAction=message.id;this.error='';
   try{
    const result=await firstValueFrom(this.http.post<{type:string;assetId:string;bookingId:string}>(
-    `/api/messaging/threads/${this.selected.id}/offers/${message.id}/accept`,{},await this.options()));
+    `/api/messaging/threads/${this.selected.id}/offers/${message.id}/accept`,{revision:message.bookingOffer.revision??0},await this.options()));
    await this.router.navigate(['/',result.type,result.assetId,'my-bookings'],{queryParams:{bookingId:result.bookingId,payOffer:'1'}});
-  }catch(e:any){this.error=this.offerError(e);}
+  }catch(e:any){this.error=this.offerError(e);await this.history(false,true);}
   finally{this.offerAction='';}
  }
  async offerHandover(message:any,action:'code'|'confirm'|'incident'){
@@ -348,6 +443,10 @@ export class MessagingComponent implements OnInit,OnDestroy{
  }
  private offerError(e:any):string{
   switch(e?.error?.error){
+   case 'booking_offer_already_active':return this.frOffer('Retirez les autres offres en attente avant de continuer.','Withdraw the other pending offers before continuing.');
+   case 'booking_offer_changed':return this.frOffer('Cette offre a changé. Consultez la version actualisée.','This offer has changed. Check the updated version.');
+   case 'booking_offer_locked':return this.frOffer('Cette offre a déjà été acceptée ou retirée.','This offer has already been accepted or withdrawn.');
+   case 'booking_offer_withdrawn':return this.frOffer('Le propriétaire a retiré cette offre.','The owner withdrew this offer.');
    case 'booking_offer_live_limit':return this.frOffer('En essai Stripe live, le total avec frais est limité à 5 €. Saisissez au maximum 4,76 € pour la location.','In the Stripe live pilot, the total including fees is limited to €5. Enter a rental price of €4.76 or less.');
    case 'booking_offer_price_invalid':return this.frOffer('Vérifiez le prix et la remise. Le montant de la location après remise doit être d’au moins 1 €.', 'Check the price and discount. The discounted rental amount must be at least €1.');
    case 'booking_offer_dates_invalid':return this.frOffer('Choisissez une date de début future et une date de fin postérieure.','Choose a future start and an end after the start.');

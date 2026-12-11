@@ -54,7 +54,7 @@ export class AssetCalendarComponent implements OnInit,OnDestroy{
   return this.priceFormat.format(value);
  }
  dayEvents(key:string){return this.byDay.get(key)||this.empty;}
- occupied(key:string){return this.data?.days?.[key]?.blocked||this.dayEvents(key).some(e=>!['cancelled','canceled','rejected','refused'].includes(String(e.status||'').toLowerCase()));}
+ occupied(key:string){return this.data?.days?.[key]?.blocked||this.data?.occupiedDays?.includes(key)||this.dayEvents(key).some(e=>!['cancelled','canceled','rejected','refused'].includes(String(e.status||'').toLowerCase()));}
  today(key:string){return key===parisDay(Date.now());}
  change(delta:number){const d=new Date(Date.UTC(this.year,this.month+delta,1));this.year=d.getUTCFullYear();this.month=d.getUTCMonth();void this.load();}
  now(){const d=new Date(parisDay(Date.now())+'T12:00:00Z');this.year=d.getUTCFullYear();this.month=d.getUTCMonth();void this.load();}

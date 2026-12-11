@@ -14,16 +14,40 @@
   const theme=document.createElement('meta'); theme.name='theme-color'; theme.content='#173d37';document.head.append(theme);
   if (isSecureContext && 'serviceWorker' in navigator)
     navigator.serviceWorker.register('/godirect-sw.js',{scope:'/'}).catch(e=>console.warn('GoDirect PWA',e));
-  if(location.pathname!=='/assets/pwa/install.html') return;
-  let prompt;
-  addEventListener('beforeinstallprompt',e=>{
-    e.preventDefault();prompt=e;document.querySelector('#install').hidden=false;
+  let installPrompt;
+  let installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const refreshInstallState = () => {
+    document.documentElement.classList.toggle('gd-pwa-installed', installed);
+    const button = document.querySelector('#install');
+    if (button) button.hidden = installed || !installPrompt;
+    const status = document.querySelector('#status');
+    if (installed && status && location.pathname === '/assets/pwa/install.html') status.textContent = 'GoDirect est installé.';
+  };
+  addEventListener('beforeinstallprompt', event => {
+    if (installed) return;
+    event.preventDefault();
+    installPrompt = event;
+    refreshInstallState();
   });
-  addEventListener('DOMContentLoaded',()=>{
-    const b=document.querySelector('#install');
-    b.onclick=async()=>{if(prompt){const p=prompt;prompt=null;b.hidden=true;await p.prompt();}};
-    const installed=()=>{document.querySelector('#status').textContent='GoDirect est installé.';b.hidden=true;};
-    if(matchMedia('(display-mode: standalone)').matches||navigator.standalone) installed();
-    addEventListener('appinstalled',installed);
+  document.addEventListener('click', async event => {
+    const trigger = event.target instanceof Element && event.target.closest('[data-gd-install] > summary, #install');
+    if (!trigger || !installPrompt || installed) return;
+    event.preventDefault();
+    const prompt = installPrompt;
+    installPrompt = undefined;
+    refreshInstallState();
+    try {
+      await prompt.prompt();
+    } catch {
+      const details = trigger.closest('[data-gd-install]');
+      if (details) details.open = true;
+    }
   });
+  addEventListener('appinstalled', () => {
+    installed = true;
+    installPrompt = undefined;
+    refreshInstallState();
+  });
+  refreshInstallState();
+  addEventListener('DOMContentLoaded', refreshInstallState);
 })();

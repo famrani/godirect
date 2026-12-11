@@ -15,6 +15,14 @@ export function calendarRows(rows:any[],start:number,end:number,details:boolean)
  // Public payload has no booking IDs, customer data, statuses or booking links.
  return merged.map(p=>({startAt:new Date(p.a).toISOString(),endAt:new Date(p.z).toISOString()}));
 }
+/** Calendar days touched by a reservation, with checkout treated as an exclusive endpoint. */
+export function occupiedCalendarDays(rows:any[],start:number,end:number):string[]{
+ const keys=new Set<string>();
+ for(const event of calendarRows(rows,start,end,false)){
+  for(const key of days(dayKey(Date.parse(event.startAt)),dayKey(Date.parse(event.endAt)-1)))keys.add(key);
+ }
+ return [...keys].sort();
+}
 import {days,dayKey} from './calendar-rates.js';
 import {updateExisting} from './existing-transaction.js';
 import {matchesSite} from './portal-sites.js';
@@ -56,6 +64,6 @@ export class AssetCalendarService {
    const legacy=(await this.store.db.ref('bnBookings').once('value')).val()||{};
    for(const [key,b]of Object.entries<any>(legacy))if(b&&String(b.assetId||b.boatId||'alegria')===id&&(!b.assetType||b.assetType==='boat')&&(!b.ownerId||b.ownerId===asset.ownerId)&&!rows.some(row=>row.id===key||row.legacyBookingId===key))rows.push({...legacySearchInterval(b),id:key,calendarSource:'legacy'});
   }
-  return res.json({assetName:asset.name,assetType:type,assetId:id,timeZone:'Europe/Paris',isOwner,currency:asset.pricing?.currency||'EUR',unit:asset.pricing?.pricingUnit||'day',basePrice:asset.pricing?.basePrice,days:Object.fromEntries(Object.entries<any>(asset.calendarDays||{}).filter(([k])=>k>=dayKey(start)&&k<=dayKey(end))),canViewDetails:details,canManageBookings,events:calendarRows(rows,start,end,details)});
+  return res.json({assetName:asset.name,assetType:type,assetId:id,timeZone:'Europe/Paris',isOwner,currency:asset.pricing?.currency||'EUR',unit:asset.pricing?.pricingUnit||'day',basePrice:asset.pricing?.basePrice,days:Object.fromEntries(Object.entries<any>(asset.calendarDays||{}).filter(([k])=>k>=dayKey(start)&&k<=dayKey(end))),canViewDetails:details,canManageBookings,occupiedDays:occupiedCalendarDays(rows,start,end),events:calendarRows(rows,start,end,details)});
  };
 }

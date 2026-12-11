@@ -1,3 +1,4 @@
+import {recordBookingAcceptance} from './message-prebooking.js';
 import {PLATFORM_BOOKING_ACCOUNT} from './booking-fee-policy.js';
 import {queueNotification,queueBookingChange,emitNotification} from './email-notifications.js';
 import {OwnerCustomersService} from './owner-customers.service.js';
@@ -119,6 +120,8 @@ export class StripeService {
       const saved=await updateExisting(this.firebase.db.ref(`payments/${intent.id}`),(old:any)=>({...old,status:old.status==='succeeded'?'succeeded':intent.status,webhookEventId:event.id,updatedAt:new Date().toISOString()}));
       if(!saved.committed)return res.status(503).json({error:'payment_record_update_retry'});
       const b=(await this.firebase.db.ref(record.bookingPath).once('value')).val();
+      if(success&&['booking_deposit','balance','security_deposit'].includes(record.kind))
+        await this.recordPaymentMessage(record.bookingPath,intent,record.kind,false);
       if(success){await emitNotification(this.firebase,{key:intent.id,kind:platformBooking&&record.kind==='booking_deposit'?'payment.platform_booking_fee':'payment.'+record.kind,type:record.bookingPath.split('/')[1],assetId:record.bookingPath.split('/')[2],ownerId:record.ownerId,bookingId:record.bookingId,...(record.kind==='security_deposit'?{}:{amount:record.goDirectBookingFeeAmount??record.amount,currency:record.currency})});if(b?.status==='confirmed')await emitNotification(this.firebase,{key:b.id+'|confirmed',kind:'booking.confirmed',type:b.assetType,assetId:b.assetId,ownerId:b.ownerId,bookingId:b.id});}
       else if(event.type.endsWith('.payment_failed'))await emitNotification(this.firebase,{key:event.id,kind:'payment.failed',type:record.bookingPath.split('/')[1],assetId:record.bookingPath.split('/')[2],ownerId:record.ownerId,bookingId:record.bookingId});
       await this.cancellations.reconcilePayment(intent.id,accountId);
@@ -170,11 +173,57 @@ export class StripeService {
     if(!result.committed)throw mismatch();
     if(eventId)await this.firebase.db.ref(`payments/${intent.id}`).update({webhookEventId:eventId});
     const b=result.snapshot.val();
-    await emitNotification(this.firebase,{key:intent.id,kind:'payment.platform_booking_fee',type:b.assetType,assetId:b.assetId,
+    await this.recordPaymentMessage(record.bookingPath,intent,'booking_deposit',combined);
+    if(!combined)await emitNotification(this.firebase,{key:intent.id,kind:'payment.platform_booking_fee',type:b.assetType,assetId:b.assetId,
       ownerId:b.ownerId,bookingId:b.id,amount:record.goDirectBookingFeeAmount??record.amount,currency:record.currency});
     if(b.status==='confirmed')await emitNotification(this.firebase,{key:b.id+'|confirmed',kind:'booking.confirmed',type:b.assetType,
       assetId:b.assetId,ownerId:b.ownerId,bookingId:b.id});
     await this.cancellations.reconcilePayment(intent.id,PLATFORM_BOOKING_ACCOUNT);
+  }
+
+  private async recordPaymentMessage(path:string,intent:Stripe.PaymentIntent|Stripe.SetupIntent,kind:string,combined:boolean) {
+    const [,type,assetId,id]=path.split('/');
+    const key=this.firebase.db.ref('messageMessages').push().key;
+    if(!key)throw Error('payment_message_key_unavailable');
+    const payment='amount_received' in intent?intent:undefined;
+    const amount=payment?payment.amount_received/100:0,currency=payment?.currency.toUpperCase();
+    if(kind==='security_deposit' ? !!payment : !payment)return;
+    const formatted=(lang:string)=>new Intl.NumberFormat(lang,{style:'currency',currency}).format(amount);
+    const text=kind==='security_deposit'?{
+      fr:'Carte enregistrée pour la caution. Aucun montant n’a été débité ni bloqué.',
+      en:'Security deposit card saved. No money was charged or held.'
+    }:combined?{
+      fr:`Paiement intégral de la réservation reçu : ${formatted('fr-FR')}.`,
+      en:`Full booking payment received: ${formatted('en-GB')}.`
+    }:kind==='balance'?{
+      fr:`Paiement du solde reçu : ${formatted('fr-FR')}.`,
+      en:`Balance payment received: ${formatted('en-GB')}.`
+    }:{
+      fr:`Acompte ou frais de réservation reçus : ${formatted('fr-FR')}.`,
+      en:`Deposit or booking fee received: ${formatted('en-GB')}.`
+    };
+    await this.firebase.db.ref().transaction(root=>{
+      if(root===null)return null;
+      const b=root.bookings?.[type]?.[assetId]?.[id];
+      const proof=kind==='security_deposit'?b?.workflow?.warrantyProvidedProof:
+        kind==='balance'?b?.workflow?.balancePaidProof:b?.workflow?.depositPaidProof;
+      if(!b||proof?.intentId!==intent.id||b.paymentMessages?.[intent.id])return;
+      if(combined&&b.acceptedOffer?.paidIntentId!==intent.id)return;
+      if(b.acceptedOffer){
+        const thread=Object.entries<any>(root.messageThreads||{}).find(([threadId,t])=>
+          t.audience==='rental'&&t.type===type&&t.assetId===assetId&&t.ownerId===b.ownerId&&t.customerId===b.customerId&&
+          Object.values<any>(root.messageMessages?.[threadId]||{}).some(m=>m.bookingOffer?.bookingId===id));
+        if(thread)b.messageThreadId=thread[0];
+      }
+      const threadId=recordBookingAcceptance(root,b,key,Date.now(),false,text);
+      if(threadId){
+        b.paymentMessages??={};
+        b.paymentMessages[intent.id]=key;
+      }
+      if(combined)queueNotification(root,{key:intent.id,kind:'payment.booking_paid',type,assetId,
+        ownerId:b.ownerId,bookingId:id,customerId:b.customerId,amount,currency});
+      return root;
+    },undefined,false);
   }
 
   private validBookingPath(path: unknown): path is string {

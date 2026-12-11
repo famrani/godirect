@@ -169,3 +169,29 @@
   .store-hero-photo {position:static;height:auto;aspect-ratio:16/10}
   .store-hero:has(.store-hero-photo:not([hidden]))::before {display:none}
 }
+
+.pwa-promotion { margin-top: 1.25rem; }
+.pwa-promotion > p { margin: 0 0 .45rem; line-height: 1.5; }
+.pwa-entry { margin: .75rem 0; }
+.pwa-entry > summary {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: .65rem .9rem;
+  box-sizing: border-box;
+  background: #e8f0e2;
+  color: #173d37;
+  border: 1px solid #173d37;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 650;
+}
+.pwa-entry > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.pwa-instructions { margin-top: .5rem; padding: .65rem .9rem; border-radius: 8px; background: #fff; color: #173d37; }
+.pwa-instructions p { margin: .35rem 0; line-height: 1.5; }
+:host-context(.gd-pwa-installed) .pwa-entry, :host-context(.gd-pwa-installed) .pwa-promotion { display: none; }
+@media (display-mode: standalone) { .pwa-entry, .pwa-promotion { display: none; } }
+
+@media (min-width: 761px) {
+  .owner-comparison .outreach-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

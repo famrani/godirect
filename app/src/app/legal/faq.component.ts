@@ -53,6 +53,20 @@ const topics = [
         answer: ['L’offre indique le montant de la caution éventuelle. Si une carte est requise, son enregistrement ne débite ni ne bloque ce montant. Consultez les conditions applicables pour la suite.', 'The offer shows any required security deposit. If a card is required, registering it neither charges nor places a hold for that amount. See the applicable terms for what happens next.'],
       },
       {
+        question: ['Que se passe-t-il si le propriétaire constate des dommages ?', 'What happens if the owner finds damage?'],
+        answer: [
+          'Pour une réservation dont la caution est gérée par GoDirect, le propriétaire peut échanger avec le locataire dans la messagerie et doit transmettre à GoDirect sa demande, le montant et les justificatifs dans les 24 heures suivant la restitution enregistrée du bien. Le locataire a ensuite 24 heures pour répondre à compter de la publication de la demande dans la conversation et de sa notification. GoDirect examine les éléments, même sans réponse du locataire, puis décide si un débit est justifié, dans la limite de la caution restante.',
+          'For bookings with a security deposit managed by GoDirect, the owner can discuss the damage with the renter in the booking conversation and must submit the claim, amount and supporting evidence to GoDirect within 24 hours of the recorded return. The renter then has 24 hours to respond from the time GoDirect posts the claim in the conversation and notifies them. GoDirect reviews the evidence even if the renter does not respond, then decides whether a charge is justified, up to the remaining deposit limit.',
+        ],
+      },
+      {
+        question: ['Quand la caution est-elle clôturée ?', 'When is the security deposit closed?'],
+        answer: [
+          'Si aucune demande n’est déposée, la caution est clôturée à la fin du délai de 24 heures après la restitution. Si une demande est déposée, GoDirect clôture la caution lorsque le dossier est résolu, avec ou sans débit. La décision et la clôture sont indiquées dans la conversation de réservation. Une fois la caution clôturée, GoDirect ne peut plus débiter la carte au titre de cette caution.',
+          'If no claim is submitted, the security deposit closes at the end of the 24-hour window after return. If a claim is submitted, GoDirect closes the deposit once the case is resolved, with or without a charge. The decision and closure appear in the booking conversation. Once the deposit closes, GoDirect can no longer charge the card under that deposit.',
+        ],
+      },
+      {
         question: ['Quand le propriétaire reçoit-il son versement ?', 'When does the owner receive their transfer?'],
         answer: ['Pour une offre payée en ligne, le locataire communique son code au moment de la remise du bien. Une fois la remise confirmée, le transfert vers le compte Stripe Connect peut partir à partir de 24 heures, sous réserve qu’aucun incident ne bloque le versement. Le virement bancaire suit ensuite le calendrier Stripe du propriétaire.', 'For an offer paid online, the renter shares their code at handover. Once handover is confirmed, the transfer to the owner’s Stripe Connect account can be initiated after 24 hours, provided no issue blocks it. The bank payout then follows the owner’s Stripe schedule.'],
       },

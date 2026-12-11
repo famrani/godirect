@@ -182,7 +182,10 @@
         </div>
 
         <button class="btn btn-primary" type="button" [disabled]="saving" (click)="finalSubmit()">
-          {{ saving ? (bookingText.saving || '...') : (bookingText.submitRequestButton || bookingText.next || ('ui.messages.ta89d64179469' | siteText)) }}
+          <span *ngIf="saving" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+          <span role="status">{{ saving
+            ? (bookingText.saving || (currentLanguage === 'fr' ? 'Envoi de la demande…' : 'Sending request…'))
+            : (bookingText.submitRequestButton || bookingText.next || ('ui.messages.ta89d64179469' | siteText)) }}</span>
         </button>
 </section>
 

@@ -1,3 +1,12 @@
+<ng-template #installOnPhone>
+  <details class="pwa-entry" data-gd-install>
+    <summary>{{fr?'Ajouter à l’écran d’accueil':'Add to home screen'}}</summary>
+    <div class="pwa-instructions">
+      <p><strong>iPhone</strong> · {{fr?'Dans Safari, ouvrez Partager, choisissez « Sur l’écran d’accueil », puis Ajouter. Activez « Ouvrir comme app » si l’option apparaît.':'In Safari, open Share, choose Add to Home Screen, then Add. Turn on Open as Web App if offered.'}}</p>
+      <p><strong>Android</strong> · {{fr?'Dans Chrome, ouvrez le menu ⋮ et choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».':'In Chrome, open the ⋮ menu and choose Install app or Add to Home screen.'}}</p>
+    </div>
+  </details>
+</ng-template>
 <ng-container *ngIf="portal==='asset';else platform">
 <app-owner-listings *ngIf="!restoringSession && access.siteManagerMode && !access.sitePreview;else store"></app-owner-listings>
 <ng-template #store><main class="store-home">
@@ -28,6 +37,7 @@
         </ng-container>
         <ng-template #browseRentals><a class="store-main-action" href="#store-listings-title">{{fr?'Découvrir les biens':'Explore the rentals'}}</a></ng-template>
       </div>
+      <ng-container *ngTemplateOutlet="installOnPhone"></ng-container>
       <a *ngIf="!access.isAuthenticated" class="store-sign-in" routerLink="/account/login" [queryParams]="{returnUrl:'/'}">{{fr?'Se connecter':'Sign in'}}</a>
     </div>
   </section>
@@ -99,11 +109,15 @@
 <section class="owner-hero" aria-labelledby="owner-title">
   <div>
     <p class="eyebrow">{{fr?'Pour les propriétaires':'For rental owners'}}</p>
-    <h1 id="owner-title">{{fr?'Un site à votre nom pour louer en direct.':'A booking site under your own name.'}}</h1>
-    <p class="owner-lead">{{fr?'Faites découvrir vos logements et bateaux, répondez aux demandes et envoyez vos offres depuis un seul endroit.':'Showcase your accommodation and boats, answer enquiries and send booking offers from one place.'}}</p>
+    <h1 id="owner-title">{{fr?'Louez en direct, sur un site à votre nom.':'Take direct bookings on a site under your own name.'}}</h1>
+    <p class="owner-lead">{{fr?'Présentez vos logements, bateaux, voitures et parkings à la même adresse. Échangez avec vos clients, envoyez une offre détaillée et suivez le paiement jusqu’à la remise du bien.':'Showcase your properties, boats, cars and parking spaces at one address. Talk to your customers, send an itemised offer and track payment through handover.'}}</p>
     <div class="actions">
       <a class="button" routerLink="/account/signup" [queryParams]="{returnUrl:'/owner/listings'}">{{fr?'Créer mon site':'Create my site'}}</a>
       <a class="button secondary" href="#guide-proprietaire">{{fr?'Voir comment ça marche':'See how it works'}}</a>
+    </div>
+    <div class="pwa-promotion">
+      <p>{{fr?'Installez la PWA GoDirect sur votre téléphone et activez les notifications pour être alerté des nouvelles demandes de réservation, même lorsque vous ne consultez pas le site.':'Install the GoDirect web app on your phone and enable notifications to be alerted to new booking requests, even when you are away from the site.'}}</p>
+      <ng-container *ngTemplateOutlet="installOnPhone"></ng-container>
     </div>
     <p class="owner-terms">{{fr?'Sans abonnement · 5 % de frais de réservation ajoutés au prix présenté au locataire.':'No subscription · a 5% booking fee is added to the price shown to the renter.'}}</p>
   </div>
@@ -111,6 +125,42 @@
     <img src="/assets/img/owner-landing/villa.webp" [alt]="fr?'Villa avec piscine':'Villa with a pool'" width="1200" height="800" fetchpriority="high">
     <div><span>{{fr?'Votre adresse de réservation':'Your booking address'}}</span><strong>chezvous.godirect.fr</strong></div>
   </div>
+</section>
+<section class="owner-comparison" aria-labelledby="owner-difference-title">
+  <header class="owner-section-heading">
+    <h2 id="owner-difference-title">{{fr?'Ce que GoDirect apporte à la location en direct':'What GoDirect adds to direct rentals'}}</h2>
+  </header>
+  <div class="outreach-grid">
+    <article>
+      <h3>{{fr?'Votre propre adresse de réservation':'Your own booking address'}}</h3>
+      <p>{{fr?'Une place de marché peut vous faire découvrir. Avec GoDirect, vous partagez un lien à votre nom que vos clients peuvent garder et transmettre.':'A marketplace can help customers discover you. GoDirect gives you a link under your own name that customers can save and share.'}}</p>
+    </article>
+    <article>
+      <h3>{{fr?'Une offre qui reprend vos échanges':'An offer that reflects your conversation'}}</h3>
+      <p>{{fr?'Convenez des dates et du prix avec le locataire, puis envoyez une offre depuis le fil. Le locataire voit le détail des postes, les frais de réservation et la caution éventuelle avant de payer.':'Agree on dates and price with the renter, then send an offer from the conversation. The renter sees the itemised price, booking fee and any deposit before paying.'}}</p>
+    </article>
+    <article>
+      <h3>{{fr?'Vos demandes de réservation sur votre téléphone':'Booking requests straight to your phone'}}</h3>
+      <p>{{fr?'Ajoutez GoDirect à votre écran d’accueil et activez les notifications. Quand un locataire vous envoie une demande de réservation, vous recevez une alerte et pouvez ouvrir votre espace pour lui répondre.':'Add GoDirect to your home screen and enable notifications. When a renter sends a booking request, you get an alert and can open your workspace to reply.'}}</p>
+    </article>
+    <article>
+      <h3>{{fr?'Un transfert lié à la remise':'A transfer tied to handover'}}</h3>
+      <p>{{fr?'Une prise de contact suffit pour organiser une location. Avec une offre GoDirect éligible, le paiement et la remise par code font aussi partie du parcours de réservation.':'An enquiry can start a rental. With an eligible GoDirect offer, online payment and confirmation by handover code are part of the booking flow.'}}</p>
+    </article>
+  </div>
+</section>
+<section class="owner-payment" aria-labelledby="owner-payment-title">
+  <div>
+    <h2 id="owner-payment-title">{{fr?'Le locataire paie. La remise déclenche le délai de transfert.':'The renter pays. Handover starts the transfer countdown.'}}</h2>
+    <p>{{fr?'Pour les offres éligibles au paiement en ligne, le locataire règle le montant affiché via Stripe. Lors de la remise, son code confirme la prise en charge du bien. GoDirect peut alors déclencher le transfert vers le compte Stripe Connect du propriétaire à partir de 24 h après la remise confirmée. Un incident signalé peut suspendre le transfert. Le délai de versement bancaire dépend de Stripe.':'For offers eligible for online payment, the renter pays the displayed total through Stripe. At handover, their code confirms receipt of the rental. GoDirect can then initiate the transfer to the owner’s Stripe Connect account from 24 hours after confirmed handover. A reported incident can pause the transfer. Bank payout timing depends on Stripe.'}}</p>
+    <a routerLink="/faq">{{fr?'Comprendre les frais et les versements':'Understand fees and transfers'}} →</a>
+  </div>
+  <dl [attr.aria-label]="fr?'Exemple de prix':'Pricing example'">
+    <div><dt>{{fr?'Prix de la location':'Rental price'}}</dt><dd>200 €</dd></div>
+    <div><dt>{{fr?'Frais de réservation GoDirect':'GoDirect booking fee'}}</dt><dd>10 €</dd></div>
+    <div><dt>{{fr?'Total payé par le locataire':'Total paid by renter'}}</dt><dd>210 €</dd></div>
+    <div><dt>{{fr?'Versement net au propriétaire':'Net owner transfer'}}</dt><dd>{{fr?'95 % du total, moins les frais Stripe réels':'95% of the total, less actual Stripe fees'}}</dd></div>
+  </dl>
 </section>
 <section class="owner-benefits" aria-labelledby="reach-title">
   <header class="owner-section-heading">
@@ -130,19 +180,6 @@
     <li><h3>{{fr?'Publiez vos biens':'Publish your rentals'}}</h3><p>{{fr?'Ajoutez les photos, les tarifs et les disponibilités de chaque bien. Envoyez les justificatifs demandés pour faire valider l’annonce.':'Add photos, prices and availability for each rental. Submit the required documents for listing approval.'}}</p></li>
     <li><h3>{{fr?'Échangez et envoyez une offre':'Talk to customers and send an offer'}}</h3><p>{{fr?'Répondez aux demandes et envoyez une offre avec les dates, le prix et la caution éventuelle. Retrouvez les échanges et la réservation dans votre espace.':'Reply to enquiries and send an offer with dates, pricing and any security deposit. Find the conversation and booking in your workspace.'}}</p></li>
   </ol>
-</section>
-<section class="owner-payment" aria-labelledby="owner-payment-title">
-  <div>
-    <h2 id="owner-payment-title">{{fr?'Le prix est clair avant de réserver':'See the full price before booking'}}</h2>
-    <p>{{fr?'Pour une offre payée en ligne, GoDirect (All Digital Network) encaisse le paiement sur son compte Stripe. Le propriétaire reçoit sa part après la remise du bien, confirmée par le code du locataire. Le versement peut être déclenché à partir de 24 h après cette confirmation, sous réserve des conditions de la réservation.':'For an offer paid online, GoDirect (All Digital Network) collects the payment on its Stripe account. The owner receives their share after handover is confirmed using the renter’s code. The transfer can begin 24 hours after confirmation, subject to the booking conditions.'}}</p>
-    <a routerLink="/faq">{{fr?'Comprendre les frais et les versements':'Understand fees and transfers'}} →</a>
-  </div>
-  <dl [attr.aria-label]="fr?'Exemple de prix':'Pricing example'">
-    <div><dt>{{fr?'Prix de la location':'Rental price'}}</dt><dd>200 €</dd></div>
-    <div><dt>{{fr?'Frais de réservation GoDirect':'GoDirect booking fee'}}</dt><dd>10 €</dd></div>
-    <div><dt>{{fr?'Total payé par le locataire':'Total paid by renter'}}</dt><dd>210 €</dd></div>
-    <div><dt>{{fr?'Versement net au propriétaire':'Net owner transfer'}}</dt><dd>{{fr?'95 % du total, moins les frais Stripe réels':'95% of the total, less actual Stripe fees'}}</dd></div>
-  </dl>
 </section>
 <section class="owner-faq" aria-labelledby="owner-faq-title">
   <h2 id="owner-faq-title">{{fr?'Questions fréquentes':'Frequently asked questions'}}</h2>

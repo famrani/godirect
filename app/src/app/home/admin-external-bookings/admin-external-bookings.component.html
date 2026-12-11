@@ -176,7 +176,8 @@
 
       <div class="actions">
         <button class="btn btn-primary" type="button" [disabled]="saving" (click)="form.entryMode === 'offer' ? saveExternalBooking() : saveManualHistoricalBooking()">
-          {{ saving ? t('saving') : (form.entryMode === 'offer' ? t('createClientOffer') : t('manualBookingSavedMessage')) }}
+          <span *ngIf="saving" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+          <span role="status">{{ saving ? t('saving') : (form.entryMode === 'offer' ? t('createClientOffer') : t('manualBookingSavedMessage')) }}</span>
         </button>
       </div>
 

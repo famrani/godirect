@@ -35,7 +35,7 @@ export function recordBookingAcceptance(root:any,booking:any,key:string,at:numbe
  if(!context||context.customerId!==booking.customerId||context.ownerId!==booking.ownerId)return;
  root.messageThreads??={};
  const linked=booking.messageThreadId&&root.messageThreads[booking.messageThreadId];
- const validLinked=linked?.kind==='asset'&&linked.audience==='rental'&&linked.linkedBookingId===booking.id&&linked.ownerId===booking.ownerId&&linked.customerId===booking.customerId&&linked.type===booking.assetType&&linked.assetId===booking.assetId;
+ const validLinked=(linked?.kind==='asset'&&linked.linkedBookingId===booking.id||linked?.kind==='reservation'&&linked.bookingId===booking.id)&&linked.audience==='rental'&&linked.ownerId===booking.ownerId&&linked.customerId===booking.customerId&&linked.type===booking.assetType&&linked.assetId===booking.assetId;
  const id=validLinked?booking.messageThreadId:threadKey(context);
  const t=root.messageThreads[id]??={...context,createdAt:at};
  if(t.ownerId!==booking.ownerId||t.customerId!==booking.customerId||t.type!==booking.assetType||t.assetId!==booking.assetId||t.audience!=='rental')return;
