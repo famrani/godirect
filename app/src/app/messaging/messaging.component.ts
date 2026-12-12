@@ -48,7 +48,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  private group(thread:any){return interlocutor(thread,this.uid,this.adminInbox);}
  get interlocutorOptions(){
   const groups = new Set([...this.threads,...this.contexts].map(t=>this.group(t)));
-  const role=this.adminInbox?'admin':this.access.accountMode;
+  const role=this.adminInbox?'admin':this.access.viewMode==='client'?'client':this.access.accountMode;
   if(role==='owner'||role==='concierge')groups.add('godirect');
   if(role==='owner'||role==='concierge')groups.add('customers');
   if(role==='client')groups.add('concierges');
@@ -139,9 +139,10 @@ export class MessagingComponent implements OnInit,OnDestroy{
   const key=JSON.stringify([kind,filter,q.get('type'),q.get('assetId'),q.get('bookingId'),q.get('audience'),q.get('recipientId'),q.get('open')]);
   if(key===this.lastContextRoute)return;
   this.lastContextRoute=key;
-  if(filter==='customers'||filter==='godirect'||filter==='concierges'||filter==='owners')this.changeInterlocutor(filter);
   const type=q.get('type'),assetId=q.get('assetId');
-  if(type&&assetId)this.contextAsset=type+'/'+assetId;
+  this.contextAsset=type&&assetId?type+'/'+assetId:'';
+  this.changeInterlocutor(filter==='customers'||filter==='godirect'||filter==='concierges'||filter==='owners'?filter:'');
+  if(!kind&&!this.contextAsset&&!filter)this.search='';
   if(!kind)return;
   const matches=this.contexts.filter(c=>c.kind===kind&&c.type===q.get('type')&&c.assetId===q.get('assetId')&&
    (c.bookingId||'')===(managementBooking?'':q.get('bookingId')||'')&&c.audience===(q.get('audience')||'management')&&
@@ -179,13 +180,25 @@ export class MessagingComponent implements OnInit,OnDestroy{
   }finally{this.availabilitySending=false;}
  }
  async changeContact(){if(!this.contactInfo||this.sending||this.deleting)return;const request=++this.contactRequest;this.contactLoading=true;this.error='';try{const thread=await firstValueFrom(this.http.post<any>('/api/messaging/contact',{type:this.contactInfo.type,assetId:this.contactInfo.assetId,recipientId:this.recipientId,...(this.bookingContact?{}:{prebooking:inquiryFromForm(this.contactInfo.type,this.prebookingForm)})},await this.options()));if(this.destroyed||request!==this.contactRequest)return;await this.options();await this.reload();if(request===this.contactRequest)await this.open(this.threads.find(t=>t.id===thread.id)||thread);}catch(e:any){if(request===this.contactRequest){this.error=e.message==='invalid_prebooking_dates'||e.error?.error?.startsWith('invalid_prebooking')?this.bt(6):this.t(e.status===503?27:16);this.selected=null;this.replyTarget=null;this.messages=[];}}finally{if(request===this.contactRequest)this.contactLoading=false;}}
- async reload(){this.loading=true;this.error='';try{const opts=await this.options();const q=this.route.snapshot.queryParamMap;
+ private inboxRequest=0;
+ async reload(){const request=++this.inboxRequest;this.loading=true;this.error='';try{const opts=await this.options();const q=this.route.snapshot.queryParamMap;
  const type=q.get('type'),assetId=q.get('assetId');
  const params=type&&assetId?{type,assetId}:undefined;
+ let contextFailed=false;
  const [threads,contexts]=await Promise.all([
   firstValueFrom(this.http.get<any[]>('/api/messaging/threads',{...opts,params}).pipe(timeout(15000))),
-  firstValueFrom(this.http.get<any[]>('/api/messaging/contexts',{...opts,params}).pipe(timeout(15000)))
- ]);if(this.destroyed)return;await this.options();this.threads=threads;this.contexts=contexts;if(this.selected){const fresh=threads.find(t=>t.id===this.selected.id);if(fresh)this.selected=fresh;else{this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';}}}catch(e:any){if(e.error?.error==='phone_verification_required'&&this.startCustomerEntry())return;this.error=this.t(e.status===503?27:16);}finally{this.loading=false;}}
+  firstValueFrom(this.http.get<any[]>('/api/messaging/contexts',{...opts,params}).pipe(timeout(15000))).catch((e:any)=>{
+   if(e?.status===401||e?.status===403||e?.error?.error==='phone_verification_required')throw e;
+   contextFailed=true;
+   return [];
+  })
+ ]);
+ if(this.destroyed||request!==this.inboxRequest)return;
+ await this.options();
+ if(this.destroyed||request!==this.inboxRequest)return;
+ this.threads=threads;this.contexts=contexts;
+ if(contextFailed)this.error=this.language.currentLanguage==='fr'?'Nouveaux destinataires indisponibles. Actualisez pour réessayer.':'New recipients unavailable. Refresh to retry.';
+ if(this.selected){const fresh=threads.find(t=>t.id===this.selected.id);if(fresh)this.selected=fresh;else{this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';}}}catch(e:any){if(this.destroyed||request!==this.inboxRequest)return;if(e.error?.error==='phone_verification_required'&&this.startCustomerEntry())return;this.error=this.t(e.status===503?27:16);}finally{if(request===this.inboxRequest)this.loading=false;}}
  async start(){const c=this.filteredContexts.find(c=>this.contextKey(c)===this.contextIndex);if(!c||this.starting||this.sending||this.deleting)return;this.starting=true;this.error='';try{const t=await firstValueFrom(this.http.post<any>('/api/messaging/threads',c,await this.options()));if(this.destroyed)return;await this.reload();await this.open(this.threads.find(x=>x.id===t.id)||t);}catch{this.error=this.t(16);}finally{this.starting=false;}}
  private async openRequested(id:string){if(this.deleting||this.sending)return;const existing=this.threads.find(t=>t.id===id);if(existing){await this.open(existing);return;}try{const thread=await firstValueFrom(this.http.post<any>(`/api/messaging/threads/${id}/open`,{},await this.options()));if(this.destroyed)return;await this.options();await this.reload();await this.open(this.threads.find(t=>t.id===id)||thread);}catch{this.error=this.t(16);}}
  private confirmingConversationDeletion=false;

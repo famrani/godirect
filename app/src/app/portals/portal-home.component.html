@@ -26,9 +26,10 @@
             [queryParams]="access.sitePreview ? {view:'client',preview:'renter'} : {view:'client'}">
             {{fr?'Voir le bien et ses disponibilités':'View rental and availability'}}
           </a>
+          <a *ngIf="access.isAuthenticated" class="store-secondary-action" routerLink="/messages">{{fr?'Messagerie':'Messages'}}</a>
           <a class="store-secondary-action" [routerLink]="access.isAuthenticated ? '/messages' : '/contact'"
               [queryParams]="access.isAuthenticated ? {contactType:featured.type,contactAsset:featured.id} : null">
-              {{access.isAuthenticated ? (fr?'Messagerie':'Messages') : (fr?'Contacter l’hôte':'Contact the host')}}
+              {{fr?'Contacter l’hôte':'Contact the host'}}
             </a>
           <a *ngIf="featured.rating || featured.clickAndBoat || featured.externalRatings?.length"
             class="store-secondary-action" href="#storefront-reviews">
@@ -94,7 +95,7 @@
             <a class="listing-action primary" [href]="a.base+'/home?view=client'+(access.sitePreview?'&preview=renter':'')">{{fr?'Voir le bien et réserver':'View and book'}} <span aria-hidden="true">→</span></a>
             <a class="listing-action" [routerLink]="access.isAuthenticated ? '/messages' : '/contact'"
               [queryParams]="access.isAuthenticated ? {contactType:a.type,contactAsset:a.id} : null">
-              {{access.isAuthenticated ? (fr?'Messagerie':'Messages') : (fr?'Contacter l’hôte':'Contact the host')}}
+              {{fr?'Contacter l’hôte':'Contact the host'}}
             </a>
           </nav>
         </div>

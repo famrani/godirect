@@ -48,7 +48,7 @@ export function makeOffer(root:any,t:any,uid:string,draft:z.infer<typeof offerDr
   const cautionMinor=draft.cautionMinor??Math.round(Number(a.paymentPolicy?.securityDeposit?.value||0)*100);
   if(!Number.isSafeInteger(cautionMinor)||cautionMinor<0||cautionMinor>100000000||String(a.pricing?.currency||'EUR').toUpperCase()!=='EUR')throw fail('booking_offer_price_invalid');
   return {...draft,rentalMinor,...(discountMinor?{originalRentalMinor:draft.rentalMinor,discountMinor}:{}),feeMinor,cautionMinor,
-    currency:'EUR',expiresAt:Math.min(now+7*86400000,Date.parse(draft.startAt))};
+    currency:'EUR',...(process.env.GODIRECT_CANCELLATION_10_DAY_POLICY==='true'&&t.kind==='asset'&&!t.linkedBookingId?{cancellationPolicyVersion:1}:{}),fullRefundNoticeHours:a.paymentPolicy?.fullRefundNoticeHours??0,expiresAt:Math.min(now+7*86400000,Date.parse(draft.startAt))};
 }
 
 export function acceptOffer(root:any,t:any,message:any,uid:string,email:string,id:string,now:number){
@@ -77,7 +77,7 @@ export function acceptOffer(root:any,t:any,message:any,uid:string,email:string,i
     platformBookingFee:true,stripeMode:bookingFeeStripeMode(),paymentMode:'online',rentalAmount,bookingDeposit,securityDeposit,
     balanceAmount:rentalAmount,currency:'EUR',status:'pending',workflow:initialWorkflow('admin'),
     platformRental:null,acceptedOffer:{state:'unpaid'},createdAt:old?.createdAt||new Date(now).toISOString(),updatedAt:new Date(now).toISOString()});
-  rows[id]=b;
+  rows[id]={...b,...(!old&&offer.cancellationPolicyVersion===1?{cancellationPolicyVersion:1}:{}),fullRefundNoticeHours:old?.fullRefundNoticeHours??offer.fullRefundNoticeHours??0};
   for(const [path,value] of Object.entries(bookingIndexPaths(b,`bookings/${t.type}/${t.assetId}/${id}`))){
     const parts=path.split('/'),key=parts.pop()!;
     parts.reduce((node,part)=>node[part]??={},root)[key]=value;

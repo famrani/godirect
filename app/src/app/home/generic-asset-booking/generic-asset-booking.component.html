@@ -9,6 +9,7 @@
     <ng-container *ngIf="quote.breakdown?.[line[0]] !== undefined"><span>{{line[1] | siteText}}</span> <strong>{{quote.breakdown[line[0]] | number:'1.2-2'}} {{quote.currency}}</strong></ng-container>
   </div>
   <strong>{{ "ui.pages.t45b5a72b0537" | siteText }} {{quote.rentalAmount}} {{quote.currency}}</strong><span>{{quote.quantity}} {{isParking?('ui.messages.t91199e4c7d37' | siteText):('ui.messages.t7c4febfae35c' | siteText)}}</span><span>{{ quote.platformBookingFee ? 'Frais de réservation GoDirect (5 %)' : ('ui.pages.t32d917697017' | siteText) }} {{quote.bookingDeposit}} {{quote.currency}}</span><span>{{ "ui.pages.ta227f5b20519" | siteText }} {{quote.securityDeposit}} {{quote.currency}}</span></div><p *ngIf="quote && quote.securityDeposit > 0 && paymentMode!=='cash' && !quote.platformBookingFee">{{ "ui.pages.t374deeed96a8" | siteText }}</p><p class="ok" *ngIf="message">{{ message | siteText }}</p><p class="err" *ngIf="error">{{ error | siteText }}</p></div>
+<p *ngIf="quote?.fullRefundNoticeHours!=null">{{'Demande de remboursement intégral possible' | siteText}} {{quote.fullRefundNoticeHours ? quote.fullRefundNoticeHours + ' h avant le début de la location' : 'jusqu’au début de la location'}}.</p>
 <p *ngIf="quote?.platformBookingFee">
   Total de la réservation {{ quote.rentalAmount + quote.bookingDeposit | number:'1.2-2' }} {{quote.currency}}.
   Le prix de la location est payé au propriétaire. Les frais de réservation sont payés à GoDirect.

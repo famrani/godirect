@@ -88,6 +88,7 @@
     <dt>{{frOffer('Total à payer','Total to pay')}}</dt><dd><strong>{{(offer.rentalMinor + offer.feeMinor) / 100 | currency:'EUR'}}</strong></dd>
     <dt>{{frOffer('Caution par carte','Card security deposit')}}</dt><dd>{{offer.cautionMinor ? (offer.cautionMinor / 100 | currency:'EUR') : frOffer('Non requise','Not required')}}</dd>
   </dl>
+  <p *ngIf="offer.cancellationPolicyVersion===1">{{frOffer('Barème d’annulation sur 10 jours. Vérifiez les conditions avant d’accepter.','10-day cancellation schedule. Check the terms before accepting.')}} <a routerLink="/faq" fragment="cancellations">{{frOffer('Conditions d’annulation','Cancellation terms')}}</a></p>
   <button *ngIf="selected.customerId===uid && !offer.bookingId && !offer.withdrawnAt" type="button" (click)="acceptBookingOffer(m)" [disabled]="!!offerAction">{{frOffer('Accepter l’offre','Accept offer')}}</button>
   <button type="button" *ngIf="selected.customerId===uid && offer.bookingId" [routerLink]="['/',selected.type,selected.assetId,'my-bookings']" [queryParams]="{bookingId:offer.bookingId}">{{frOffer('Ouvrir la réservation','Open booking')}}</button>
   <button *ngIf="selected.customerId===uid" type="button" (click)="draftInput?.nativeElement?.focus()">{{frOffer('Continuer la conversation','Continue the conversation')}}</button>

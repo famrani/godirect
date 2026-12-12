@@ -1,6 +1,10 @@
 <app-platform-layout><main class="workspace"><header><div><p>{{t(owner?'bookingManagement':'account')}}</p><h1>{{t(kind==='bookings'?'customerBookings':kind)}}</h1></div><button type="button" (click)="refresh()" [disabled]="loading">{{t('refresh')}}</button></header>
+<nav class="review-access" *ngIf="access.isAuthenticated && !concierge && !access.isPlatformAdmin">
+ <a *ngIf="kind!=='ratings'" [routerLink]="reviewsPath" [queryParams]="reviewFilter">★ {{fr('My reviews','Mes avis')}}</a>
+ <a *ngIf="kind==='ratings'" [routerLink]="owner?'/owner/activity/reservations':'/account/bookings'" [queryParams]="reviewFilter">{{fr('My bookings','Mes réservations')}}</a>
+</nav>
 <ng-container *ngIf="!owner && kind==='bookings'"><p>{{bookingScopeLabel}}</p></ng-container>
-<a *ngIf="needsLogin" routerLink="/account/login" [queryParams]="{returnUrl:bookingReturnUrl,role:owner?'owner':'customer'}">{{fr('Sign in to view my bookings','Se connecter pour voir mes réservations')}}</a>
+<a *ngIf="needsLogin" routerLink="/account/login" [queryParams]="{returnUrl:bookingReturnUrl,role:owner?'owner':'customer'}">{{kind==='ratings'?fr('Sign in to view my reviews','Se connecter pour voir mes avis'):fr('Sign in to view my bookings','Se connecter pour voir mes réservations')}}</a>
 <p *ngIf="error" role="alert">{{error}}</p><p *ngIf="loading" role="status">{{kind==='ratings'?fr('Loading reviews…','Chargement des avis…'):'…'}}</p>
 
 <ng-container *ngIf="access.authenticatedUid===uid">
@@ -36,7 +40,7 @@
 <label>{{t('address')}}<textarea name="address" [(ngModel)]="profile.address" maxlength="1000"></textarea></label><label>{{fr('Postcode','Code postal')}}<input name="postcode" autocomplete="postal-code" [(ngModel)]="profile.postcode" maxlength="12"></label>
 <label>{{fr('City','Ville')}}<input name="city" autocomplete="address-level2" [(ngModel)]="profile.city" maxlength="120"></label>
 <p *ngIf="profileValidation" role="status">{{profileValidation}}</p><button [disabled]="loading || !!profileValidation">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
-<ng-container *ngIf="kind!=='profile'"><label *ngIf="owner">{{t('chooseAsset')}}<select [(ngModel)]="selected" (ngModelChange)="kind==='ratings'?refresh():null"><option value="">{{t(kind==='ratings'?'chooseAsset':'allAssets')}}</option><option *ngFor="let a of assets" [value]="a.assetType+'/'+a.id">{{a.name}} · {{a.assetType}}</option></select></label>
+<ng-container *ngIf="kind!=='profile'"><label *ngIf="owner">{{t('chooseAsset')}}<select [(ngModel)]="selected" (ngModelChange)="kind==='ratings'?refresh():null"><option value="">{{t('allAssets')}}</option><option *ngFor="let a of assets" [value]="a.assetType+'/'+a.id">{{a.name}} · {{a.assetType}}</option></select></label>
 <div class="assets" *ngIf="owner && kind!=='ratings'">
   <article class="linked-card" *ngFor="let a of assets" [hidden]="selected&&selected!==a.assetType+'/'+a.id">
     <div class="workspace-asset-card">
@@ -76,6 +80,14 @@
   <div><dt>{{fr('Reservation','Réservation')}}</dt><dd>{{reservationStateLabel(b.status)}}</dd></div>
   <div><dt>{{fr('Payment','Paiement')}}</dt><dd>{{reservationPaymentLabel(b)}}</dd></div>
 </dl>
+<div class="review-card" *ngIf="kind!=='payments' && (b.reviewSubmitted || b.reviewLocked)">
+ <p *ngIf="b.reviewLocked">{{reviewInvitation}}</p>
+ <p *ngIf="b.reviewSubmitted && !b.receivedReview">{{fr('Your review is saved. The other party has not reviewed this rental yet.','Votre avis est enregistré. Vous recevrez l’autre avis dès son dépôt.')}}</p>
+ <ng-container *ngIf="b.receivedReview as received">
+  <strong>{{owner?fr('Renter’s review','Avis du locataire'):fr('Owner’s review','Avis du propriétaire')}} · ★ {{received.rating}} / 5</strong>
+  <p class="review-comment" *ngIf="received.comments">{{received.comments}}</p>
+ </ng-container>
+</div>
 <ng-template #otherRecordStatus><p>{{reservationDate(b.startAt || b.outingDate)}}</p><p>{{b.status}}</p></ng-template><button class="card-action" *ngIf="canReview(b)" (click)="openReview(b)">{{owner?fr('Review this customer','Évaluer ce client'):fr('Leave a review','Laisser un avis')}}</button><div class="card-action" *ngIf="reviewRow===b"><label>{{fr('Rating out of 5','Note sur 5')}}<select [(ngModel)]="stars"><option [ngValue]="null" disabled>{{fr('Select a rating','Choisir une note')}}</option><option *ngFor="let score of reviewScores" [ngValue]="score">{{score}} / 5</option></select></label><label>{{fr('Comment (optional)','Commentaire (facultatif)')}}<textarea maxlength="2000" [(ngModel)]="comment"></textarea></label><button [disabled]="reviewBusy||stars===null" (click)="submitReview(b)">{{fr('Save my review','Enregistrer mon avis')}}</button></div><p *ngIf="kind==='payments'">{{b.totalAmount||b.rentalAmount||0}} {{b.currency||'EUR'}} · {{b.paymentStatus||b.status}}</p><app-message-link class="card-action" [bookingMenu]="true" [bookingManager]="owner" [conciergeMenu]="concierge"
   [threadId]="b.messageThreadId||''" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id||b.bookingId"></app-message-link><a class="card-destination reservation-open" [routerLink]="detail(b)" [queryParams]="{bookingId:b.id||b.bookingId}"
   [attr.aria-label]="fr('Open reservation','Ouvrir la réservation')+' · '+bookingAssetName(b)+(reservationReference(b)?' · '+reservationReference(b):'')">{{fr('Open reservation','Ouvrir la réservation')}}</a></ng-container></article></ng-container>
@@ -88,7 +100,18 @@
   <p class="review-comment">{{review.summary}}</p>
  </article>
 </section>
-<div class="review-groups" *ngIf="kind==='ratings' && !loading && !error && (!owner || selected)">
+<section class="review-group" *ngIf="kind==='ratings' && !loading && !error && !needsLogin && !concierge">
+ <h2>{{fr('Reviews to write','Avis à laisser')}}</h2>
+ <p *ngIf="pendingUnavailable">{{fr('Open My bookings to check which rentals you can review.','Ouvrez Mes réservations pour voir les locations à évaluer.')}}</p>
+ <p *ngIf="!pendingUnavailable && !pendingReviews.length">{{fr('No reviews to write.','Aucun avis à laisser pour le moment.')}}</p>
+ <article class="review-card" *ngFor="let booking of pendingReviews">
+  <strong>{{bookingAssetName(booking)}} · {{reservationDate(booking.startAt)}}</strong>
+  <p *ngIf="booking.reviewLocked">{{owner?fr('The renter has left a review.','Le locataire a laissé un avis.'):fr('The owner has left a review.','Le propriétaire a laissé un avis.')}} {{fr('Leave yours to read it.','Laissez le vôtre pour le lire.')}}</p>
+  <div class="review-access"><a [routerLink]="owner?'/owner/activity/reservations':'/account/bookings'"
+   [queryParams]="{review:'1',bookingId:booking.id||booking.bookingId,assetType:booking.assetType,assetId:booking.assetId}">{{fr('Write a review','Laisser mon avis')}}</a></div>
+ </article>
+</section>
+<div class="review-groups" *ngIf="kind==='ratings' && !loading && !error && !needsLogin">
  <section class="review-group" *ngFor="let group of reviewGroups; trackBy: trackReviewGroup" [class.received]="group.id==='received'" [attr.aria-labelledby]="'reviews-'+group.id">
   <h2 [id]="'reviews-'+group.id">{{group.label}} <span class="review-count">{{group.rows.length}}</span></h2>
   <p class="review-hint" *ngIf="group.hint">{{group.hint}}</p>
@@ -96,6 +119,11 @@
   <article class="review-card" *ngFor="let b of group.rows">
    <div class="review-meta"><strong>{{reviewLabel(b)}}</strong><span *ngIf="reviewDate(b.date) as date">{{date}}</span></div>
    <h3>{{bookingAssetName(b)}}<ng-container *ngIf="owner && b.customerName"> · {{b.customerName}}</ng-container></h3>
+   <div *ngIf="b.locked">
+    <p>{{reviewInvitation}}</p>
+    <a class="card-action" [routerLink]="owner?'/owner/activity/reservations':'/account/bookings'"
+       [queryParams]="{bookingId:b.bookingId,assetType:b.assetType,assetId:b.assetId,review:'1'}">{{fr('Leave my review','Laisser mon avis')}}</a>
+   </div>
    <div *ngIf="b.rating>=1 && b.rating<=5" class="review-score"><span aria-hidden="true"><span *ngFor="let i of reviewIcons">{{i<=b.rating?'★':'☆'}}</span></span> <strong>{{b.rating}} / 5</strong></div>
    <p class="review-comment" *ngIf="b.comments">{{b.comments}}</p>
   </article>

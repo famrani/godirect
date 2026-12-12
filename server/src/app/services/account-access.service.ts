@@ -11,7 +11,7 @@ import {queueNotification,queueBookingChange,emitNotification} from './email-not
 import {documentSummary,assetDocumentStatus} from './asset-documents.js';
 import {LegalAcceptanceService} from './legal-acceptance.service.js';
 import {delegatedAssets,activeDelegation,hasAssetPermission} from './asset-delegation.js';
-import {clickAndBoatReviewDisplay,feedbackRows,publicFeedback} from './workspace-feedback.js';
+import {clickAndBoatReviewDisplay,feedbackRows,publicFeedback,privateReviews,stayReviewState} from './workspace-feedback.js';
 import {moderationView,listingRevision} from './listing-moderation.js';
 import {randomUUID} from 'node:crypto';
 import {ASSET_TYPES} from './asset-paths.service.js';
@@ -201,7 +201,9 @@ export class AccountAccessService {
   return root;
  });
  if(!result.committed)throw fail(status,failure);
- return res.json({ok:true});};
+ const rows=result.snapshot.child('backendfeedbacks/'+type+'/'+id).val()||{};
+ const saved=rows[bookingId+'_'+role];
+ return res.json({ok:true,...stayReviewState({id:bookingId,ownerId:saved.ownerId,customerId:saved.customerId},role,rows[bookingId+'_owner'],rows[bookingId+'_client'])});};
   private async namedFeedbacks(rows:any[]){
     const unique=new Map<string,any>();for(const row of rows)unique.set(row.assetType+'/'+row.assetId,row);
     const names=new Map<string,string>();
@@ -209,7 +211,7 @@ export class AccountAccessService {
     try{
       await Promise.race([
         Promise.allSettled([...unique].map(async ([key,row])=>{
-          if(!/^[a-z0-9][a-z0-9_-]*$/.test(row.assetId))return;
+          if(!/^[-a-zA-Z0-9_]{1,128}$/.test(row.assetId))return;
           const asset=(await this.store.db.ref(assetPath(row.assetType,row.assetId)).once('value')).val();
           if(typeof asset?.name==='string')names.set(key,asset.name.trim());
         })),
@@ -218,14 +220,17 @@ export class AccountAccessService {
     }finally{clearTimeout(timer);}
     return rows.map(row=>({...publicFeedback(row),assetName:names.get(row.assetType+'/'+row.assetId)||''}));
   }
-  myFeedbacks=async(req:Request,res:Response)=>{const u=await this.identity(req);const within=await customerScopeFilter(this.store,String(req.headers.host||''),u.uid,req.query.preview==='owner');return res.json(await this.namedFeedbacks((await this.feedbackData()).filter(within).filter(r=>r.authorRole==='owner'?r.customerId===u.uid:[r.userId,r.guestId,r.customerId].some(id=>id===u.uid))));};
+  myFeedbacks=async(req:Request,res:Response)=>{const u=await this.identity(req);const within=await customerScopeFilter(this.store,String(req.headers.host||''),u.uid,req.query.preview==='owner');res.setHeader('Cache-Control','private, no-store');
+    const rows=(await this.feedbackData()).filter(within).filter(r=>r.authorRole==='owner'?r.customerId===u.uid:[r.userId,r.guestId,r.customerId].some(id=>id===u.uid));
+    return res.json(await this.namedFeedbacks(privateReviews(rows,u.uid)));};
   assetFeedbacks=async(req:Request,res:Response)=>{
     const u=await this.identity(req),type=String(req.params.type||''),id=String(req.params.id||'');
-    if(!isAssetType(type)||!/^[a-z0-9][a-z0-9_-]*$/.test(id))throw fail(400,'invalid_asset_scope');
+    if(!isAssetType(type)||!/^[-a-zA-Z0-9_]{1,128}$/.test(id))throw fail(400,'invalid_asset_scope');
     const a=(await this.store.db.ref(assetPath(type,id)).once('value')).val();
     if(!a||(a.ownerId!==u.uid&&!await hasAssetPermission(this.store,u.uid,type,id,'bookings')))throw fail(403,'owner_required');
     res.setHeader('Cache-Control','private, no-store');
-    const reviews=(await this.feedbackData()).filter(r=>r.assetType===type&&r.assetId===id&&(r.authorRole!=='owner'||r.userId===u.uid)).map(r=>({...publicFeedback(r),assetName:typeof a.name==='string'?a.name.trim():'',customerName:r.authorRole==='owner'?String(r.customerName||''):''}));
+    const rows=(await this.feedbackData()).filter(r=>r.assetType===type&&r.assetId===id&&(!r.ownerId||r.ownerId===a.ownerId));
+    const reviews=privateReviews(rows,u.uid).filter(r=>r.authorRole==='owner'?r.userId===u.uid:!r.locked||a.ownerId===u.uid).map(r=>({...publicFeedback(r),assetName:typeof a.name==='string'?a.name.trim():'',customerName:r.authorRole==='owner'?String(r.customerName||''):''}));
     if(req.query.includeExternal!=='1')return res.json(reviews);
     let external:ReturnType<typeof clickAndBoatReviewDisplay>=null;
     if(a.ownerId===u.uid){

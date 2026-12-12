@@ -5,7 +5,7 @@ import {handoverCode,offerHandoverCodeAvailable,confirmOfferHandover,offerFastTr
 import {bookingFee,bookingFeeStripeMode} from './booking-fee-policy.js';
 import {stripeTestNamespace} from './owner-stripe-mode.js';
 import {platformRentalPilot} from './platform-rental-payment.js';
-import {renterReviewCards,ratingSummary} from './workspace-feedback.js';
+import {renterReviewCards,ratingSummary,stayReviewState} from './workspace-feedback.js';
 import {blocked,periodTotal} from './calendar-rates.js';
 import {queueMobileAlert} from './mobile-alerts.js';
 import {customerScopeFilter,matchesSite,siteOrigin} from './portal-sites.js';
@@ -14,7 +14,7 @@ import {linkPrebooking,recordBookingAcceptance} from './message-prebooking.js';
 import {queueNotification,queueBookingChange} from './email-notifications.js';
 import {hasAssetPermission,assetPermission,conciergeBookingView} from './asset-delegation.js';
 import {listingPublicationIssue} from './listing-billing.service.js';
-import { CancellationService, cancellationLocked, cancellationBlocksPayment, refundRequestAllowed } from './cancellation.service.js';
+import { CancellationService, cancellationLocked, cancellationBlocksPayment, refundRequestAllowed, customerRefundDeadline, customerFullRefundAllowed, renterRefundPercent } from './cancellation.service.js';
 import { updateExisting } from './existing-transaction.js';
 import { reservationView, bookingPayments } from './reservation-compatibility.js';
 import { initialWorkflow, advanceReservation } from './reservation-workflow.js';
@@ -116,6 +116,7 @@ export class BookingsService {
       if(check.rentalAmount!==booking.rentalAmount||(booking.platformBookingFee?bookingFee(check.rentalAmount):booking.paymentMode==='cash'||booking.platformRental?0:check.bookingDeposit)!==booking.bookingDeposit||check.securityDeposit!==booking.securityDeposit)return;
       if(Object.values(rows).some((b:any)=>!['cancelled','rejected'].includes(b.status)&&Date.parse(b.startAt)<Date.parse(booking.endAt)&&Date.parse(b.endAt)>Date.parse(booking.startAt)))return;
       const assetName = typeof liveAsset.name === 'string' ? liveAsset.name.trim() : '';
+      booking.fullRefundNoticeHours=liveAsset.paymentPolicy?.fullRefundNoticeHours??0;
       linkPrebooking(root,booking,prebookingThreadId);root.bookings[booking.assetType][booking.assetId]={...rows,[booking.id]:assetName ? {...booking, assetName} : booking};if(actorUid){root.managementAudit??={};root.managementAudit['create_'+booking.id]={action:'booking.create',actorId:actorUid,ownerId:booking.ownerId,assetType:booking.assetType,assetId:booking.assetId,bookingId:booking.id,at:booking.createdAt};}if(!actorUid)queueMobileAlert(root,{kind:'booking',type:booking.assetType,assetId:booking.assetId,ownerId:booking.ownerId,reference:booking.id});queueNotification(root,{key:booking.id,kind:'booking.created',...(actorUid?{actorId:actorUid}:{}),type:booking.assetType,assetId:booking.assetId,ownerId:booking.ownerId,bookingId:booking.id,customerId:booking.customerId});return root;
     },undefined,false);
     if(!result.committed)return false;
@@ -164,7 +165,7 @@ export class BookingsService {
     if(blocked(asset,p.startAt,p.endAt)||await this.overlaps(p.assetId,p.startAt,p.endAt)) return res.status(409).json({error:'asset_unavailable'});
     if(p.paymentMode==='cash'&&asset.properties?.acceptCash!==true)return res.status(409).json({error:'cash_not_available'});
     const quote=this.carPrice(asset,p.startAt,p.endAt,p.additionalDriver,p.childSeat);
-    return res.json({...quote,platformBookingFee:true,bookingDeposit:bookingFee(quote.rentalAmount)});
+    return res.json({...quote,fullRefundNoticeHours:asset.paymentPolicy?.fullRefundNoticeHours??0,platformBookingFee:true,bookingDeposit:bookingFee(quote.rentalAmount)});
   };
 
   createCar = async (req:Request,res:Response) => {
@@ -218,7 +219,7 @@ export class BookingsService {
     if(maxGuests!==null&&p.guests>maxGuests)return res.status(400).json({error:'too_many_guests',maxGuests});
     if(blocked(asset,p.startAt,p.endAt)||await this.overlaps(p.assetId,p.startAt,p.endAt)) return res.status(409).json({error:'asset_unavailable'});
     if(p.paymentMode==='cash'&&asset.properties?.acceptCash!==true)return res.status(409).json({error:'cash_not_available'});
-    const quote=this.resourcePrice(asset,p.startAt,p.endAt,type);return res.json({...quote,platformBookingFee:true,bookingDeposit:bookingFee(quote.rentalAmount)});
+    const quote=this.resourcePrice(asset,p.startAt,p.endAt,type);return res.json({...quote,fullRefundNoticeHours:asset.paymentPolicy?.fullRefundNoticeHours??0,platformBookingFee:true,bookingDeposit:bookingFee(quote.rentalAmount)});
   };
 
   createResource = (type:'parking'|'property'|'pool'|'boat') => async (req:Request,res:Response) => {
@@ -271,7 +272,12 @@ export class BookingsService {
     }catch{return {};}
   }
   private async reviewableBooking(b:any,role:'owner'|'client'){
-    const view = await reservationView(this.firebase, b);
+    const deadline=customerRefundDeadline(b);
+    const refundDetails={
+      ...(Number.isFinite(deadline)?{fullRefundDeadline:new Date(deadline).toISOString()}:{}),
+      ...(role==='client'?{refundRequestAllowed:customerFullRefundAllowed(b)}:{})
+    };
+    const view = {...await reservationView(this.firebase, b),...refundDetails};
     if(role==='owner'&&!view.customerName?.trim()&&typeof b.customerId==='string'&&
        /^[a-zA-Z0-9_-]+$/.test(b.customerId)&&!['guest','external'].includes(b.customerId)){
       const profile=(await this.firebase.db.ref(`backendusers/${b.customerId}`).once('value')).val();
@@ -288,8 +294,9 @@ export class BookingsService {
       if (typeof cover === 'string' && !asset.deletedAt) view.assetCover = cover;
     }
     if(!view.reviewEligible)return view;
-    const submitted=await this.firebase.db.ref(`backendfeedbacks/${b.assetType}/${b.assetId}/${b.id}_${role}`).once('value');
-    return {...view,reviewSubmitted:submitted.exists()};
+    const key=`backendfeedbacks/${b.assetType}/${b.assetId}/${b.id}_`;
+    const [owner,client]=await Promise.all(['owner','client'].map(author=>this.firebase.db.ref(key+author).once('value')));
+    return {...view,...stayReviewState(b,role,owner.val(),client.val())};
   }
   ownerBookings=async(req:Request,res:Response)=>{const user=await this.authenticatedCustomer(req,res);if(!user)return;const id=String(req.params.ownerId);if(id!==user.uid)return res.status(403).json({error:'owner_required'});const [rows,assets]=await Promise.all([this.bookingsForIndex('bookingsByOwner',id),this.firebase.db.ref('assets').once('value').then(s=>s.val())]);return res.json(await Promise.all(rows.filter(b=>{const a=assets?.[b.assetType]?.[b.assetId];return b.ownerId===id&&a?.ownerId===id&&!a.deletedAt;}).map(b=>this.reviewableBooking(b,'owner'))));};
   // R21: Firebase ID token is verified server-side. Never trust an ownerId from the request.
@@ -395,9 +402,14 @@ export class BookingsService {
       const rows=root.bookings?.[type]?.[assetId],current=rows?.[bookingId],asset=root.assets?.[type]?.[assetId];
       if(!current||String(current.customerId)!==uid||!asset?.ownerId||asset.deletedAt||current.ownerId!==asset.ownerId)return;
       failure=409;reason='booking_not_cancellable';
-      if(!refundRequestAllowed(current,Date.parse(requestedAt))){reason='refund_request_after_start';return;}
+      if(current.cancellationRequestStatus!=='pending'&&!customerFullRefundAllowed(current,Date.parse(requestedAt))){reason='full_refund_unavailable';return;}
       if(Object.values(current.checkoutOperations||{}).some(Boolean)||cancellationLocked(current)||['approved','completed'].includes(current.cancellationRequestStatus)||['cancelled','rejected','completed'].includes(String(current.status||'').toLowerCase()))return;
-      if(current.cancellationRequestStatus!=='pending')rows[bookingId]={...current,cancellationRequestedAt:requestedAt,cancellationRequestedBy:uid,cancellationRequestStatus:'pending'};
+      const scheduled=current.cancellationPolicyVersion===1;
+      const percent=scheduled?renterRefundPercent(current.startAt,Date.parse(requestedAt)):100;
+      if(scheduled&&current.cancellationRequestStatus!=='pending'&&req.body?.refundPercent!==percent){
+        reason='cancellation_quote_changed';return;
+      }
+      if(current.cancellationRequestStatus!=='pending')rows[bookingId]={...current,cancellationRequestedAt:requestedAt,cancellationRequestedBy:uid,...(scheduled?{cancellationRequestedRefundPercent:percent}:{}),cancellationRequestStatus:'pending'};
       queueNotification(root,{key:bookingId+'|cancellation_requested|'+rows[bookingId].cancellationRequestedAt,kind:'booking.cancellation_requested',type,assetId,ownerId:asset.ownerId,bookingId,customerId:uid,actorId:uid});
       return root;
     });
@@ -634,7 +646,7 @@ export class BookingsService {
     if(!this.cancellations)return res.status(503).json({error:'cancellation_service_unavailable'});
     const policy=req.query.depositPolicy;
     if(initiate&&policy!==undefined&&policy!=='keep'&&policy!=='refund')return res.status(400).json({error:'invalid_deposit_policy'});
-    const booking=await this.cancellations.run(scoped.path,String(scoped.booking.ownerId),initiate,policy==='refund'?'refund':'keep');
+    const booking=await this.cancellations.run(scoped.path,String(scoped.booking.ownerId),initiate,policy==='refund'?'refund':'keep',req.query.cancelAsOwner==='1');
     return res.status(booking.cancellation?.status==='completed'?200:202).json(await reservationView(this.firebase,booking));
   }
   assetBookings=async(req:Request,res:Response)=>{

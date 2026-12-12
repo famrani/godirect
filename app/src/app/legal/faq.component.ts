@@ -37,6 +37,27 @@ const topics = [
     ],
   },
   {
+    id: 'cancellations',
+    title: ['Annulation et remboursement', 'Cancellation and refunds'],
+    items: [
+      {
+        question: ['Locataire, combien me sera remboursé si j’annule ?', 'Renter: how much will I get back if I cancel?'],
+        answer: [
+          'Si votre offre indique le barème sur 10 jours, le remboursement est de 100 % à partir de 10 jours, puis de 90 % à J−9, 80 % à J−8 et ainsi de suite jusqu’à 10 % à J−1. À moins de 24 heures, le barème ne prévoit aucun remboursement. Les jours sont des tranches complètes de 24 heures calculées entre la demande et l’heure de début. Le pourcentage s’applique au total encaissé pour la réservation, frais GoDirect inclus. La caution est traitée séparément. Consultez les conditions de votre offre pour connaître le barème applicable à votre réservation.',
+          'If your offer specifies the 10-day schedule, the refund is 100% at least 10 days before the start, then 90% at 9 days, 80% at 8 days and so on down to 10% at 1 day. Less than 24 hours before the start, the schedule provides no refund. Days are complete 24-hour periods between your request and the scheduled start time. The percentage applies to the booking amount paid, including the GoDirect fee. The security deposit is handled separately. Check your offer for the terms applicable to your booking.'
+        ],
+      },
+      {
+        question: ['Locataire, comment demander l’annulation ?', 'Renter: how do I request cancellation?'],
+        answer: ['Ouvrez le détail dans Réservations et choisissez Demander l’annulation et le remboursement. Vérifiez le pourcentage affiché avant d’envoyer la demande. Le délai est enregistré au moment de votre demande. Après validation, retrouvez la confirmation dans le fil de la réservation.', 'Open the booking details and choose Request cancellation and refund. Check the displayed percentage before submitting. The notice period is recorded when you submit your request. After approval, see the confirmation in the booking conversation.'],
+      },
+      {
+        question: ['Propriétaire, que se passe-t-il si j’annule ?', 'Owner: what happens if I cancel?'],
+        answer: ['Annulez depuis le détail de la réservation avant la remise du bien. Le locataire récupère exactement le montant encaissé pour sa réservation, frais GoDirect inclus. Pour une offre soumise au barème sur 10 jours, dès lors que le paiement a été encaissé, vous devez à GoDirect les frais Stripe réels du paiement initial et la totalité des frais de réservation GoDirect, quel que soit le délai. Le règlement de ces frais est traité séparément du remboursement du locataire.', 'Cancel from the booking details before handover. The renter receives exactly what was collected for the booking, including the GoDirect fee. For a paid offer governed by the 10-day schedule, you owe GoDirect the actual Stripe processing fees on the original payment and the full GoDirect booking fee, regardless of notice. Settlement of these fees is handled separately from the renter’s refund.'],
+      },
+    ],
+  },
+  {
     id: 'payment',
     title: ['Frais, caution et versements', 'Fees, security deposits and transfers'],
     items: [

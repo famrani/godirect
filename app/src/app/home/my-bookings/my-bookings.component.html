@@ -1,4 +1,5 @@
 <section class="customer-bookings">
+  <div class="actions"><a class="primary" [routerLink]="admin?'/owner/activity/ratings':'/account/ratings'" [queryParams]="admin?{type:ctx.resourceType,id:ctx.resourceId}:{}">★ {{reviewLabel('Mes avis','My reviews')}}</a></div>
   <div class="page-heading"><div><span class="eyebrow">GoDirect</span><h1>{{admin?('ui.messages.tf2ccdcd4dd52' | siteText):('ui.pages.t82a698b57518' | siteText)}}</h1><p>{{ "ui.pages.ta5ffc48fb249" | siteText }}</p></div><button type="button" (click)="refresh()" [disabled]="loading || !!busy">{{ "ui.pages.t9d3b2a7d8b0d" | siteText }}</button></div>
   <p *ngIf="error" class="notice error" role="alert">{{ error | siteText }}</p>
   <p *ngIf="paymentMessage" class="notice" role="status">{{ paymentMessage | siteText }}</p>
@@ -128,10 +129,12 @@
       <button type="button" class="primary" *ngIf="canPay(selected,'balance')" (click)="pay(selected,'balance')" [disabled]="!!busy">{{offer('payBalance')}}</button>
       <button type="button" *ngIf="canPay(selected,'security_deposit')" (click)="pay(selected,'security_deposit')" [disabled]="!!busy">{{ "ui.pages.tc19651206d81" | siteText }}</button>
       <button type="button" *ngIf="admin && active(selected) && !cancellationLocked(selected) && !selected.workflow?.adminApproved" (click)="approve(selected)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.td8f2c32eec62" | siteText }}</span><span class="gd-short">{{compactLabel('Approuver','Approve',('ui.pages.td8f2c32eec62' | siteText))}}</span></button>
-      <label *ngIf="admin && !selected.platformBookingFee && selected.managementPermissions?.financial!==false && active(selected) && !cancellationLocked(selected) && selected.refundRequestAllowed!==false && selected.workflow?.depositPaid && selected.bookingDeposit>0"><input type="checkbox" [(ngModel)]="refundCancellationDeposit"> {{compactLabel('Rembourser aussi l’acompte','Also refund the deposit','Also refund the deposit')}}</label>
+      <label *ngIf="admin && selected.cancellationRequestStatus!=='pending' && !selected.platformBookingFee && selected.managementPermissions?.financial!==false && active(selected) && !cancellationLocked(selected) && selected.refundRequestAllowed!==false && selected.workflow?.depositPaid && selected.bookingDeposit>0"><input type="checkbox" [(ngModel)]="refundCancellationDeposit"> {{compactLabel('Rembourser aussi l’acompte','Also refund the deposit','Also refund the deposit')}}</label>
       <button type="button" *ngIf="admin && selected.managementPermissions?.financial!==false && active(selected) && selected.refundRequestAllowed!==false && selected.cancellation?.mode!=='past_refund'" (click)="cancelAdmin(selected)" [disabled]="!!busy">{{cancellationLocked(selected)?('ui.messages.t452e77e20f3a' | siteText):compactLabel('Confirmer l’annulation','Confirm cancellation','Confirm cancellation')}}</button>
       <button type="button" *ngIf="admin && selected.managementPermissions?.financial!==false && cancellationLocked(selected)" (click)="checkCancellation(selected)" [disabled]="!!busy">{{ "ui.pages.t270064cc4bda" | siteText }}</button>
-      <button type="button" *ngIf="!admin && active(selected) && selected.refundRequestAllowed!==false && selected.cancellationRequestStatus !== 'pending' && !cancellationLocked(selected)" (click)="requestCancellation(selected)" [disabled]="!!busy">{{ "ui.pages.t1e7e2d808ffa" | siteText }}</button>
+      <button type="button" *ngIf="admin && selected.cancellationPolicyVersion===1 && selected.cancellationRequestStatus==='pending' && selected.managementPermissions?.financial!==false && active(selected) && !cancellationLocked(selected)" (click)="cancelAdmin(selected,true)" [disabled]="!!busy">{{reviewLabel('Annuler à mon initiative','Cancel as owner')}}</button>
+      <p *ngIf="!admin && active(selected) && selected.fullRefundDeadline && selected.cancellationRequestStatus!=='pending'">{{reviewLabel('Date limite pour demander un remboursement intégral','Deadline to request a full refund')}} · {{selected.fullRefundDeadline | date:'dd/MM/yyyy HH:mm'}}</p>
+      <button type="button" *ngIf="!admin && active(selected) && selected.refundRequestAllowed!==false && selected.cancellationRequestStatus !== 'pending' && !cancellationLocked(selected)" (click)="requestCancellation(selected)" [disabled]="!!busy">{{reviewLabel('Demander l’annulation et le remboursement','Request cancellation and refund')}}</button>
     </div>
     <section *ngIf="selected.platformRental" class="notice">
       <strong>{{reviewLabel('Paiement de la location via GoDirect','Rental payment through GoDirect')}}</strong>
@@ -171,6 +174,11 @@
     <section *ngIf="warrantyCharges(selected).length"><h3>{{warrantyText('warrantyPayments')}}</h3><article *ngFor="let c of warrantyCharges(selected)"><strong>{{c.amountMinor/100|number:'1.2-2'}} {{selected.currency}} — {{warrantyText('status_'+c.status)}}</strong><p>{{c.reason}}</p><button *ngIf="!admin && !paymentBlocked(selected) && (c.status==='requires_action'||c.status==='requires_confirmation')" (click)="validateWarrantyCharge(selected,c)" [disabled]="!!busy">{{warrantyText('validate')}}</button></article></section>
     <p *ngIf="!admin && selected.paymentMode!=='cash' && !paymentBlocked(selected) && !warrantyDone(selected) && selected.securityDeposit>0" class="help">{{ "ui.pages.t161364db700d" | siteText }}</p>
     <section *ngIf="selected.cancellation" class="notice" aria-live="polite">
+      <ng-container *ngIf="admin && selected.cancellation.ownerAmountDue as due">
+        <p *ngIf="due.status==='review_required'">{{reviewLabel('Les frais Stripe sont en cours de vérification.','Stripe fees are being reviewed.')}}</p>
+        <p *ngIf="due.status!=='review_required'">{{reviewLabel('Montant dû à GoDirect','Amount owed to GoDirect')}} · {{due.totalMinor / 100 | currency:'EUR'}}</p>
+        <p *ngIf="due.status!=='review_required'">{{reviewLabel('Frais Stripe','Stripe fees')}} {{due.stripeFeeMinor / 100 | currency:'EUR'}} · {{reviewLabel('Frais GoDirect','GoDirect fee')}} {{due.goDirectFeeMinor / 100 | currency:'EUR'}}</p>
+      </ng-container>
       <strong>{{ selected.cancellation.mode==='past_refund' && selected.cancellation.status==='completed' ? reviewLabel('Paiements par carte remboursés','Card payments refunded') : (reservationStatus(selected) | siteText) }}</strong>
       <p *ngIf="cancellationLocked(selected)">{{ "ui.pages.tc312bce9ad85" | siteText }}</p>
       <p *ngIf="selected.cancellation.error" class="error">{{ "ui.pages.tc7919d17707b" | siteText }} {{selected.cancellation.error}}</p>
@@ -230,7 +238,12 @@
 </section>
 
 <ng-template #reviewForm let-b>
-    <p *ngIf="b.reviewSubmitted">{{reviewLabel('Avis déjà laissé','Review submitted')}}</p>
+    <p class="notice" *ngIf="b.reviewLocked">{{reviewLabel('Vous avez reçu un avis. Laissez le vôtre pour le lire.','You received a review. Leave yours to read it.')}}</p>
+    <p *ngIf="b.reviewSubmitted && !b.receivedReview">{{reviewLabel('Votre avis est enregistré. Vous recevrez l’autre avis dès son dépôt.','Review saved. Waiting for the other review.')}}</p>
+    <div class="notice" *ngIf="b.receivedReview as received">
+      <strong>{{admin?reviewLabel('Avis du locataire','Renter’s review'):reviewLabel('Avis du propriétaire','Owner’s review')}} · ★ {{received.rating}} / 5</strong>
+      <p *ngIf="received.comments">{{received.comments}}</p>
+    </div>
     <div *ngIf="reviewKey===b.id && canWriteReview(b)">
       <label>{{reviewLabel('Note sur 5','Rating out of 5')}} <select [(ngModel)]="reviewScore"><option [ngValue]="null" disabled>{{reviewLabel('Choisir une note','Choose a rating')}}</option><option *ngFor="let score of reviewScores" [ngValue]="score">{{score}} / 5</option></select></label>
       <label>{{reviewLabel('Commentaire (facultatif)','Comment (optional)')}} <textarea [(ngModel)]="reviewComment" maxlength="2000"></textarea></label>

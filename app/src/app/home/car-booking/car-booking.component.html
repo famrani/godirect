@@ -16,6 +16,7 @@
   <small *ngIf="quote.additionalDriverAmount === undefined || quote.childSeatAmount === undefined">{{ "ui.pages.t993dac20dea3" | siteText }}</small>
 </div><p class="ok" *ngIf="message">{{ message | siteText }}</p><p class="err" *ngIf="error">{{ error | siteText }}</p></div>
 
+<p *ngIf="quote?.fullRefundNoticeHours!=null">{{'Demande de remboursement intégral possible' | siteText}} {{quote.fullRefundNoticeHours ? quote.fullRefundNoticeHours + ' h avant le début de la location' : 'jusqu’au début de la location'}}.</p>
 <p *ngIf="quote?.platformBookingFee">
   Total de la réservation {{ quote.rentalAmount + quote.bookingDeposit | number:'1.2-2' }} {{quote.currency}}.
   Le prix de la location est payé au propriétaire. Les frais de réservation sont payés à GoDirect.

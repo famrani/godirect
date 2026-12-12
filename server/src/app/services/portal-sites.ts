@@ -101,7 +101,7 @@ export function installPortalPages(app:any,store:any){
   if(portal==='admin'||portal==='concierge'||host.toLowerCase().replace(/:\d+$/,'').replace(/\.$/,'')==='owner.godirect.fr')return next();
   const short=/^\/b\/([a-z0-9][a-z0-9-]{0,62})\/?$/.exec(path);
   if(short){const destination=short[1]+'.godirect.fr';if(isTestSite(host)!==isTestSite(destination))return res.sendStatus(404);return res.redirect(302,'https://'+destination+'/'+query);}
-  if(portal==='asset'&&/^\/account\/(about|bookings|login|signup|forgotpwd|accept-terms|verify-phone)\/?$/.test(path))return next();
+  if(portal==='asset'&&/^\/account\/(about|bookings|profile|login|signup|forgotpwd|accept-terms|verify-phone)\/?$/.test(path))return next();
   if(portal==='asset'){
    if(/^\/contact\/?$/.test(path))return next();
    if(/^\/locations\/?$/.test(path))return res.redirect(302,'/');

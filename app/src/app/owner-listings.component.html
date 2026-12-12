@@ -103,6 +103,10 @@
               <label *ngFor="let fee of [{key:'skipper',label:'Skipper'},{key:'hostess',label:'Hôtesse'},{key:'fuel',label:'Gazole'}]">{{fee.label | siteText}} (EUR / réservation)<input type="number" min="0" max="1000000" step="0.01" [name]="fee.key" [ngModel]="form.pricing.fees[fee.key]" (ngModelChange)="form.pricing.fees[fee.key]=$event ?? 0"></label>
             </ng-container>
           </div>
+          <label>{{prefixText('Préavis pour demander un remboursement intégral (heures)','Notice for requesting a full refund (hours)')}}
+            <input name="fullRefundNoticeHours" type="number" min="0" max="720" step="1" required [(ngModel)]="form.fullRefundNoticeHours">
+            <small>{{prefixText('0 permet de faire la demande jusqu’au début de la location. Le délai s’applique aux nouvelles réservations.','Enter 0 to allow requests until the rental starts. The notice period applies to new bookings.')}}</small>
+          </label>
           <h3>{{wx('deposit')}}</h3><p class="muted">{{wx('depositHint')}}</p>
           <div class="fields"><label>{{lx('depositType')}}<select name="depositType" [(ngModel)]="form.depositType"><option value="percentage">{{lx('percent')}}</option><option value="fixed">{{lx('fixed')}}</option></select></label><label>{{form.depositType==='percentage'?wx('depositPercent'):wx('depositFixed')}}<input name="deposit" type="number" min="0" [max]="form.depositType==='percentage'?100:1000000" step="0.01" [(ngModel)]="form.depositPercent"></label></div>
           <label><input type="checkbox" name="acceptCash" [(ngModel)]="form.properties.acceptCash"> {{'Autoriser les paiements en espèces à la remise du bien' | siteText}}</label>
@@ -158,7 +162,8 @@
     <ng-template #needsReview><a *ngIf="!a.deletedAt;else archived" routerLink="/messages" [queryParams]="{kind:'subscription',audience:'management',type:a.assetType,assetId:a.id,open:'moderation'}" [title]="moderationLabel(a)">○ {{moderationLabel(a)}} ↗</a><ng-template #archived><span>○ Modération</span></ng-template></ng-template>
     </nav>
     <p class="listing-moderation-note" *ngIf="a.moderation?.reason">{{moderationLabel(a)}} — {{a.moderation.reason}}</p>
-    <div class="listing-rating-links" *ngIf="a.ratings?.goDirect || a.ratings?.clickAndBoat">
+    <div class="listing-rating-links" *ngIf="!a.deletedAt && !adminScope">
+      <a *ngIf="!a.ratings?.goDirect" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{language.currentLanguage==='fr'?'Voir les avis':'View reviews'}}</a>
       <a *ngIf="a.ratings?.goDirect as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · GoDirect · {{score.count}} {{language.currentLanguage==='fr'?'avis':'reviews'}}</a>
       <a *ngIf="a.ratings?.clickAndBoat as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · Click&amp;Boat · {{score.count}} {{language.currentLanguage==='fr'?'résumés':'summaries'}}</a>
     </div>

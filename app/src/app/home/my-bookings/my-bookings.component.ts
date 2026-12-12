@@ -109,15 +109,17 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     this.reviewSaving=true;this.reviewNotice='';
     try{
       const path=[b.assetType,b.assetId,b.id].map(encodeURIComponent).join('/');
-      await firstValueFrom(this.http.put('/api/stay-reviews/'+path,{role:this.admin?'owner':'client',rating:this.reviewScore,comments:this.reviewComment},{headers:await this.auth.headers()}));
-      this.reviewNotice=this.reviewLabel('Avis enregistré.','Review saved.');this.markReviewed(b);
+      const result=await firstValueFrom(this.http.put<any>('/api/stay-reviews/'+path,{role:this.admin?'owner':'client',rating:this.reviewScore,comments:this.reviewComment},{headers:await this.auth.headers()}));
+      this.reviewNotice=this.reviewLabel('Avis enregistré.','Review saved.');this.markReviewed(b,result.receivedReview);
     }catch(e:any){
       if(e?.error?.error==='review_already_exists')this.markReviewed(b);
       else this.reviewNotice=this.reviewLabel('Impossible d’enregistrer l’avis. Actualisez la réservation et réessayez.','Could not save the review. Refresh the booking and try again.');
     }finally{this.reviewSaving=false;}
   }
-  private markReviewed(b:any){
-    for(const row of [...this.bookings,b,this.selected])if(row?.id===b.id)row.reviewSubmitted=true;
+  private markReviewed(b:any,receivedReview:any=null){
+    for(const row of [...this.bookings,b,this.selected])if(row?.id===b.id&&row.assetType===b.assetType&&row.assetId===b.assetId){
+      Object.assign(row,{reviewSubmitted:true,reviewLocked:false,receivedReview});
+    }
     this.reviewKey='';
   }
   get upcoming(){return this.referenceMatches.filter(b=>Date.parse(b.endAt||b.outingDate||'')>=Date.now());}
@@ -281,11 +283,16 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     catch(e:any){this.error=this.explain(e);}
   }
   refundCancellationDeposit=false;
-  async cancelAdmin(b:any){
-    if(!confirm(this.uiText.text('Confirmer l’annulation ? Le solde et toute caution débitée seront remboursés s’ils ont été encaissés. L’acompte suit votre choix.')))return;
+  async cancelAdmin(b:any,asOwner=false){
+    if(b.cancellationPolicyVersion===1&&!this.cancellationLocked(b)){
+      const message=asOwner||b.cancellationRequestStatus!=='pending'
+        ?this.reviewLabel('Le locataire sera remboursé intégralement. Vous devrez à GoDirect les frais de réservation et les frais Stripe réels. Confirmer l’annulation ?','The renter will receive a full refund. You will owe GoDirect the booking fee and actual Stripe fees. Confirm cancellation?')
+        :this.reviewLabel('Valider la demande et le remboursement prévu par le barème ?','Approve the request and apply the cancellation policy?');
+      if(!confirm(message))return;
+    }else if(!confirm(this.uiText.text('Confirmer l’annulation ? Le solde et toute caution débitée seront remboursés s’ils ont été encaissés. L’acompte suit votre choix.')))return;
     this.closePayment();this.editing=false;this.paymentMessage='';
     this.busy=b.id;this.error='';
-    try{this.selected=await firstValueFrom(this.http.delete<any>(this.url(b),{headers:await this.auth.headers(),params:{depositPolicy:this.refundCancellationDeposit?'refund':'keep'}}));await this.refresh();}
+    try{this.selected=await firstValueFrom(this.http.delete<any>(this.url(b),{headers:await this.auth.headers(),params:{depositPolicy:this.refundCancellationDeposit?'refund':'keep',...(asOwner?{cancelAsOwner:'1'}:{})}}));await this.refresh();}
     catch(e:any){this.error=this.explain(e);await this.refresh();}finally{this.busy='';}
   }
   async checkCancellation(b:any){
@@ -365,15 +372,33 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   @ViewChild('cancellationDialog') private cancellationDialog?:ElementRef<HTMLDialogElement>;
   cancellationTarget:any=null;
   cancellationNotice='';
+  cancellationRefundPercent:number|null=null;
   get cancellationCopy(){
+    if(this.cancellationTarget?.cancellationPolicyVersion===1){
+      const booking=this.cancellationTarget;
+      const percent=this.cancellationRefundPercent??0;
+      const paidMinor=booking.acceptedOffer?.paidIntentId?Math.round((Number(booking.rentalAmount)+Number(booking.bookingDeposit))*100):0;
+      const refundMinor=Math.round(paidMinor*percent/100);
+      const money=(minor:number)=>new Intl.NumberFormat(this.language.currentLanguage,{style:'currency',currency:'EUR'}).format(minor/100);
+      return {
+        section:this.reviewLabel('Réservation','Booking'),
+        title:this.reviewLabel('Demander l’annulation ?', 'Request cancellation?'),
+        intro:this.reviewLabel('Votre demande sera transmise au propriétaire.', 'Your request will be sent to the owner.'),
+        note:this.reviewLabel('Remboursement prévu selon le barème : ','Scheduled refund under the policy: ')+percent+' %. '+this.reviewLabel('Payé','Paid')+' '+money(paidMinor)+' · '+this.reviewLabel('Retenue','Retained')+' '+money(paidMinor-refundMinor)+' · '+this.reviewLabel('À rembourser','Refund')+' '+money(refundMinor)+'.',
+        keep:this.reviewLabel('Garder la réservation','Keep booking'),
+        send:this.reviewLabel('Envoyer la demande','Send request'),
+        sent:this.reviewLabel('Demande d’annulation envoyée.','Cancellation request sent.')
+      };
+    }
     return this.language.currentLanguage==='fr'
-      ? {section:'Réservation',title:'Demander l’annulation ?',intro:'Votre demande sera examinée par l’administrateur.',note:'Le propriétaire décide du remboursement de l’acompte. Tout solde encaissé sera remboursé et l’autorisation de caution sera retirée.',keep:'Garder la réservation',send:'Envoyer la demande',sent:'Demande d’annulation envoyée.'}
-      : {section:'Booking',title:'Request cancellation?',intro:'The administrator will review your request.',note:'The owner decides whether to refund the deposit. Any balance collected will be refunded and the security deposit authorization withdrawn.',keep:'Keep booking',send:'Send request',sent:'Cancellation request sent.'};
+      ? {section:'Réservation',title:'Demander l’annulation ?',intro:'Le propriétaire recevra votre demande d’annulation et de remboursement intégral.',note:'Après validation, les sommes encaissées par carte, frais GoDirect inclus, seront remboursées et l’autorisation de caution sera retirée.',keep:'Garder la réservation',send:'Envoyer la demande',sent:'Demande d’annulation envoyée.'}
+      : {section:'Booking',title:'Request cancellation?',intro:'The owner will receive your cancellation and full refund request.',note:'Once approved, all card payments, including the GoDirect fee, will be refunded and the security deposit authorization withdrawn.',keep:'Keep booking',send:'Send request',sent:'Cancellation request sent.'};
   }
   requestCancellation(b:any){
     const dialog=this.cancellationDialog?.nativeElement;
     if(this.admin||this.busy||!b||!this.active(b)||b.cancellationRequestStatus==='pending'||this.cancellationLocked(b)||!dialog||dialog.open)return;
     this.cancellationTarget=b;
+    this.cancellationRefundPercent=Math.min(100,Math.max(0,Math.floor((Date.parse(b.startAt)-Date.now())/86400000)*10));
     dialog.showModal();
   }
   dismissCancellation(){
@@ -386,7 +411,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     this.busy=b.id;this.error='';this.cancellationNotice='';
     this.dismissCancellation();
     try{
-      await firstValueFrom(this.http.post(this.url(b)+'/cancellation-request',{}, {headers:await this.auth.headers()}));
+      await firstValueFrom(this.http.post(this.url(b)+'/cancellation-request',{refundPercent:this.cancellationRefundPercent}, {headers:await this.auth.headers()}));
       this.closePayment();
       this.cancellationNotice=this.cancellationCopy.sent;
       await this.refresh();
@@ -411,7 +436,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     if(code==='booking_handover_unavailable')return this.reviewLabel('Le code de remise est indisponible pour cette réservation.','The handover code is unavailable for this booking.');
     if(code==='payment_confirmation_pending')return this.paymentText('pending');
     const translated=this.uiText.text(code);if(translated!==code)return translated;
-    const messages:any={refund_request_after_start:'Pour une réservation dont le solde est payé, la demande de remboursement doit être faite avant le début de la location.',no_refundable_card_payment:'Aucun paiement par carte remboursable n’a été trouvé pour cette réservation.',cash_return_required:'Enregistrez la restitution des espèces avant de finaliser l’annulation.',cash_handover_unavailable:'Impossible d’enregistrer la remise ou la restitution. Vérifiez le statut et les montants.',security_payment_disabled:'La caution se fournit désormais par enregistrement de carte, sans débit ni blocage.',warranty_setup_required:'L’enregistrement de carte n’a pas pu être démarré. Aucun paiement de caution ne sera confirmé. Contactez le propriétaire.',cancellation_in_progress:'L’annulation est en cours : les nouveaux paiements et modifications sont bloqués.',cancellation_busy_or_booking_closed:'Une opération est en cours ou la réservation est déjà clôturée. Actualisez puis réessayez.',cancellation_financial_review_required:'Un paiement ancien ou incomplet doit être vérifié avant tout remboursement ou annulation.',cancellation_payment_scope_mismatch:'Le compte ou le paiement Stripe ne correspond pas à cette réservation. Vérification requise.',cancellation_dispute_review_required:'Un litige Stripe doit être résolu avant l’annulation.',use_refund_cancellation_action:'Utilisez l’action Annuler et rembourser pour clôturer cette réservation.',owner_stripe_test_not_connected:'Le propriétaire doit créer son compte Stripe de test dans sa page Paiements.',stripe_test_account_owner_mismatch:'Le compte Stripe de test ne correspond pas au propriétaire de cette ressource.',stripe_test_account_not_ready:'Le propriétaire doit terminer la configuration de son compte Stripe de test.',stripe_test_connected_account_not_configured:'Le compte Stripe de test doit être configuré.',stripe_test_owners_require_test_keys:'Le mode propriétaires de test nécessite les deux clés Stripe de test.',booking_stripe_mode_mismatch:'Cette réservation appartient à un autre mode Stripe. Créez une nouvelle réservation pour vos essais.',booking_stripe_account_mismatch:'Cette réservation est liée à un autre compte Stripe. Créez une nouvelle réservation de test.',owner_stripe_not_connected:'Le propriétaire doit connecter son compte Stripe avant de recevoir un paiement.',owner_stripe_charges_not_enabled:'Le compte Stripe du propriétaire n’est pas encore activé pour recevoir les paiements.',stripe_publishable_key_not_configured:'La clé publique Stripe doit être configurée sur le serveur.',legacy_payment_review_required:'Un ancien paiement doit être vérifié par l’administrateur avant un nouveau paiement.',financial_changes_locked:'Un paiement a déjà été démarré ou enregistré : les dates, options tarifaires et montants sont verrouillés. Les coordonnées et commentaires restent modifiables.',booking_changed_reload_required:'La réservation a changé. Actualisez-la puis réessayez.',asset_unavailable:'Ces dates sont déjà réservées.',already_completed:'Cette étape est déjà validée. Actualisez la réservation.',invalid_asset_payment_policy:'Les montants configurés ne sont pas valides.',authentication_required:'Connectez-vous pour continuer.',invalid_booking_changes:'Vérifiez les champs de la réservation.',too_many_guests:'Le nombre de personnes dépasse la capacité.',booking_closed:'Cette réservation est clôturée.',invalid_amount:'Aucun montant valide à payer pour cette étape.'};
+    const messages:any={cancellation_quote_changed:this.reviewLabel('Le délai a changé. Rouvrez la demande pour vérifier le nouveau remboursement.','The deadline changed. Reopen the request to check the new refund.'),full_refund_unavailable:this.reviewLabel('La demande de remboursement intégral est indisponible après la date limite ou la remise du bien.','A full refund request is unavailable after the deadline or handover.'),refund_request_after_start:'Pour une réservation dont le solde est payé, la demande de remboursement doit être faite avant le début de la location.',no_refundable_card_payment:'Aucun paiement par carte remboursable n’a été trouvé pour cette réservation.',cash_return_required:'Enregistrez la restitution des espèces avant de finaliser l’annulation.',cash_handover_unavailable:'Impossible d’enregistrer la remise ou la restitution. Vérifiez le statut et les montants.',security_payment_disabled:'La caution se fournit désormais par enregistrement de carte, sans débit ni blocage.',warranty_setup_required:'L’enregistrement de carte n’a pas pu être démarré. Aucun paiement de caution ne sera confirmé. Contactez le propriétaire.',cancellation_in_progress:'L’annulation est en cours : les nouveaux paiements et modifications sont bloqués.',cancellation_busy_or_booking_closed:'Une opération est en cours ou la réservation est déjà clôturée. Actualisez puis réessayez.',cancellation_financial_review_required:'Un paiement ancien ou incomplet doit être vérifié avant tout remboursement ou annulation.',cancellation_payment_scope_mismatch:'Le compte ou le paiement Stripe ne correspond pas à cette réservation. Vérification requise.',cancellation_dispute_review_required:'Un litige Stripe doit être résolu avant l’annulation.',use_refund_cancellation_action:'Utilisez l’action Annuler et rembourser pour clôturer cette réservation.',owner_stripe_test_not_connected:'Le propriétaire doit créer son compte Stripe de test dans sa page Paiements.',stripe_test_account_owner_mismatch:'Le compte Stripe de test ne correspond pas au propriétaire de cette ressource.',stripe_test_account_not_ready:'Le propriétaire doit terminer la configuration de son compte Stripe de test.',stripe_test_connected_account_not_configured:'Le compte Stripe de test doit être configuré.',stripe_test_owners_require_test_keys:'Le mode propriétaires de test nécessite les deux clés Stripe de test.',booking_stripe_mode_mismatch:'Cette réservation appartient à un autre mode Stripe. Créez une nouvelle réservation pour vos essais.',booking_stripe_account_mismatch:'Cette réservation est liée à un autre compte Stripe. Créez une nouvelle réservation de test.',owner_stripe_not_connected:'Le propriétaire doit connecter son compte Stripe avant de recevoir un paiement.',owner_stripe_charges_not_enabled:'Le compte Stripe du propriétaire n’est pas encore activé pour recevoir les paiements.',stripe_publishable_key_not_configured:'La clé publique Stripe doit être configurée sur le serveur.',legacy_payment_review_required:'Un ancien paiement doit être vérifié par l’administrateur avant un nouveau paiement.',financial_changes_locked:'Un paiement a déjà été démarré ou enregistré : les dates, options tarifaires et montants sont verrouillés. Les coordonnées et commentaires restent modifiables.',booking_changed_reload_required:'La réservation a changé. Actualisez-la puis réessayez.',asset_unavailable:'Ces dates sont déjà réservées.',already_completed:'Cette étape est déjà validée. Actualisez la réservation.',invalid_asset_payment_policy:'Les montants configurés ne sont pas valides.',authentication_required:'Connectez-vous pour continuer.',invalid_booking_changes:'Vérifiez les champs de la réservation.',too_many_guests:'Le nombre de personnes dépasse la capacité.',booking_closed:'Cette réservation est clôturée.',invalid_amount:'Aucun montant valide à payer pour cette étape.'};
     return this.uiText.text(messages[code]||code||'L’opération n’a pas pu aboutir.');
   }
   ngOnDestroy(){clearInterval(this.timer);this.closePayment();}

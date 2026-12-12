@@ -22,7 +22,7 @@ import { ResourceContextService } from '../../../services/resource-context.servi
   styleUrls: ['./homeheader.component.scss'],
 })
 export class HomeheaderComponent implements OnInit, OnDestroy {
- messageQuery(){const pending=unreadConversation(this.messageNotifications.summary.value);if(pending)return {threadId:pending.id};return this.assetAccess.canManageFor(this.bookingAssetType,this.bookingAssetId)?{}:{contactType:this.bookingAssetType,contactAsset:this.bookingAssetId};}
+ messageQuery(){const pending=unreadConversation(this.messageNotifications.summary.value);if(pending)return {threadId:pending.id};return {};}
  messageLabel(){return messagingText(this.currentLanguage,0);}
   readonly isDedicatedAssetSite=!!dedicatedAsset();
   get goDirectHomeLabel():string {return this.siteContentService.tFromContent(this.allSiteContent,'ui.platform.home',this.currentLanguage,PLATFORM_HOME_TEXT[this.currentLanguage]||PLATFORM_HOME_TEXT.en);}
