@@ -249,6 +249,7 @@ export class WebServerComponent {
     this.app.patch('/api/admin/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.adminBookingPatch));
     this.app.post('/api/admin/bookings/:type/:assetId/:bookingId/cancellation/reconcile', this.asyncRoute(this.bookings.adminCancellationReconcile));
     this.app.delete('/api/admin/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.adminBookingDelete));
+    this.app.post('/api/me/bookings/:type/:assetId/:bookingId/date-change', this.asyncRoute(this.bookings.bookingDateChange));
     this.app.get('/api/customers/:customerId/bookings', this.asyncRoute(this.bookings.customerBookings));
     this.app.get('/api/owners/:ownerId/bookings', this.asyncRoute(this.bookings.ownerBookings));
 

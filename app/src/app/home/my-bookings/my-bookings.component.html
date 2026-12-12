@@ -42,6 +42,27 @@
     </section>
     <p *ngIf="admin && selected.status==='pending' && selected.renterReviewsUnavailable" class="notice">{{reviewLabel('Avis indisponibles pour le moment. Rouvre la réservation pour réessayer.','Reviews are temporarily unavailable. Reopen the booking to try again.')}}</p>
     <p>{{selected.startAt | date:'medium'}} — {{selected.endAt | date:'medium'}}</p>
+    <section *ngIf="canProposeDates(selected) || selected.dateChangeProposal" class="notice">
+      <strong>{{reviewLabel('Modification des dates','Change booking dates')}}</strong>
+      <ng-container *ngIf="selected.dateChangeProposal as proposal">
+        <p>{{proposal.startAt | date:'medium'}} — {{proposal.endAt | date:'medium'}}</p>
+        <p>{{proposal.status==='pending' ? reviewLabel('En attente de réponse','Awaiting a response') : proposal.status==='accepted' ? reviewLabel('Proposition acceptée','Proposal accepted') : reviewLabel('Proposition refusée','Proposal declined')}}</p>
+        <ng-container *ngIf="canAnswerDateChange(selected)">
+          <button type="button" *ngIf="canProposeDates(selected)" [disabled]="!!busy" (click)="changeDates(selected,'accept')">{{reviewLabel('Accepter les nouvelles dates','Accept new dates')}}</button>
+          <button type="button" [disabled]="!!busy" (click)="changeDates(selected,'decline')">{{reviewLabel('Refuser','Decline')}}</button>
+        </ng-container>
+      </ng-container>
+      <ng-container *ngIf="canProposeDates(selected) && selected.dateChangeProposal?.status!=='pending'">
+        <p>{{reviewLabel('Le prix convenu reste identique. Les dates actuelles restent réservées jusqu’à l’acceptation.','The agreed price stays the same. The current dates remain reserved until the change is accepted.')}}</p>
+        <form *ngIf="dateChangeDraft?.bookingId===selected.id && dateChangeDraft as draft;else proposeDates" (ngSubmit)="changeDates(selected,'propose')">
+          <label>{{reviewLabel('Nouveau début','New start')}}<input type="datetime-local" name="newBookingStart" [min]="dateChangeMinimum" [(ngModel)]="draft.start" required></label>
+          <label>{{reviewLabel('Nouvelle fin','New end')}}<input type="datetime-local" name="newBookingEnd" [min]="draft.start" [(ngModel)]="draft.end" required></label>
+          <button type="submit" [disabled]="!!busy">{{reviewLabel('Envoyer la proposition','Send proposal')}}</button>
+          <button type="button" (click)="dateChangeDraft=null">{{reviewLabel('Fermer','Close')}}</button>
+        </form>
+        <ng-template #proposeDates><button type="button" [disabled]="!!busy" (click)="beginDateChange(selected)">{{reviewLabel('Proposer de nouvelles dates','Propose new dates')}}</button></ng-template>
+      </ng-container>
+    </section>
     <p><span class="status" [class.confirmed]="selected.status==='confirmed'">{{ reservationStatus(selected) | siteText }}</span></p>
     <dl *ngIf="selected.pricing?.breakdown as breakdown">
       <ng-container *ngFor="let line of [['rental',selected.assetType==='boat'?'Location bateau':selected.assetType==='property'?'Location appartement':selected.assetType==='car'?'Location voiture':'Location parking'],['skipper','Skipper'],['hostess','Hôtesse'],['fuel','Gazole'],['cleaning','Nettoyage'],['extras','Extras']]">
@@ -194,8 +215,8 @@
         <label>{{ "ui.pages.t7ff20370c8e0" | siteText }}<input name="customerName" [(ngModel)]="editForm.customerName" required maxlength="200"></label>
         <label>{{ "ui.pages.t84add5b29527" | siteText }}<input name="customerEmail" type="email" [(ngModel)]="editForm.customerEmail" [disabled]="!admin" required></label>
         <label>{{ "ui.pages.td3b023eabc9c" | siteText }}<input name="customerPhone" [(ngModel)]="editForm.customerPhone" maxlength="80"></label>
-        <label>{{ "ui.pages.tea5b33893e5b" | siteText }}<input name="startLocal" type="datetime-local" [(ngModel)]="editForm.startLocal" [disabled]="financialLocked(selected)" required></label>
-        <label>{{ "ui.pages.tf6a2d77d389d" | siteText }}<input name="endLocal" type="datetime-local" [(ngModel)]="editForm.endLocal" [disabled]="financialLocked(selected)" required></label>
+        <label>{{ "ui.pages.tea5b33893e5b" | siteText }}<input name="startLocal" type="datetime-local" [(ngModel)]="editForm.startLocal" [disabled]="financialLocked(selected) || hasDateChangeParties(selected)" required></label>
+        <label>{{ "ui.pages.tf6a2d77d389d" | siteText }}<input name="endLocal" type="datetime-local" [(ngModel)]="editForm.endLocal" [disabled]="financialLocked(selected) || hasDateChangeParties(selected)" required></label>
         <ng-container *ngIf="selected.assetType==='car'">
           <label>{{ "ui.pages.t4786ef9c6b0f" | siteText }}<input name="pickupLocation" [(ngModel)]="editForm.pickupLocation" maxlength="200"></label>
           <label>{{ "ui.pages.t23f397112f95" | siteText }}<input name="returnLocation" [(ngModel)]="editForm.returnLocation" maxlength="200"></label>

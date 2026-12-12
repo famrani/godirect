@@ -62,6 +62,9 @@ const COPY:Record<string,[string,string]>={
  'payment.security_deposit':['Carte enregistrée pour la caution — aucun débit','Card saved for the security deposit — no charge'],
  'payment.damage_requested':['Frais de dommages demandés','Damage charge requested'],
  'payment.security_payment':['Débit de caution confirmé','Security deposit charge confirmed'],
+ 'booking.date_change_requested':['Modification des dates proposée','Booking date change proposed'],
+ 'booking.date_change_accepted':['Nouvelles dates acceptées','New booking dates accepted'],
+ 'booking.date_change_declined':['Modification des dates refusée','Booking date change declined'],
  'payment.refunded':['Remboursement confirmé','Refund confirmed'],
  'payment.failed':['Paiement non abouti','Payment unsuccessful']
 };

@@ -340,6 +340,48 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     }catch(e:any){this.error=this.explain(e);}finally{this.busy='';}
   }
   private localDate(value:string){const d=new Date(value);if(!Number.isFinite(d.getTime()))return '';const pad=(n:number)=>String(n).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
+  dateChangeDraft:{bookingId:string;start:string;end:string}|null=null;
+  get dateChangeMinimum(){return this.localDate(new Date(Date.now()+60000).toISOString());}
+  hasDateChangeParties(b:any):boolean{
+    return !!b?.customerId&&!['guest','external',b.ownerId].includes(b.customerId);
+  }
+  canProposeDates(b:any):boolean{
+    return this.hasDateChangeParties(b)&&(!this.admin||b.ownerHandoverAccess===true)&&this.active(b)&&
+      Date.parse(b.startAt)>Date.now()&&!b.platformRental&&!b.cashSettlement?.receivedAt&&
+      !b.acceptedOffer?.handoverAt&&!['transferring','transferred'].includes(b.acceptedOffer?.state)&&
+      !this.cancellationLocked(b)&&b.cancellationRequestStatus!=='pending';
+  }
+  canAnswerDateChange(b:any):boolean{
+    return this.hasDateChangeParties(b)&&(!this.admin||b.ownerHandoverAccess===true)&&
+      b.dateChangeProposal?.status==='pending'&&b.dateChangeProposal.proposedBy!==(this.admin?'owner':'customer');
+  }
+  beginDateChange(b:any){
+    this.dateChangeDraft={bookingId:b.id,start:this.localDate(b.startAt),end:this.localDate(b.endAt)};
+  }
+  async changeDates(b:any,action:'propose'|'accept'|'decline'){
+    if(this.busy)return;
+    const draft=this.dateChangeDraft;
+    let payload:object={action,proposalId:b.dateChangeProposal?.id};
+    if(action==='propose'){
+      if(!draft||draft.bookingId!==b.id)return;
+      const start=new Date(draft.start),end=new Date(draft.end);
+      if(!(start.getTime()>Date.now())||!(end>start)){
+        this.error=this.reviewLabel('Choisissez un début futur et une fin postérieure.','Choose a future start and an end after it.');
+        return;
+      }
+      payload={action,startAt:start.toISOString(),endAt:end.toISOString()};
+    }
+    const url='/api/me/bookings/'+[b.assetType,b.assetId,b.id].map(encodeURIComponent).join('/')+'/date-change';
+    this.busy='date-change';this.error='';
+    try{
+      await firstValueFrom(this.http.post(url,payload,{headers:await this.auth.headers()}));
+      this.dateChangeDraft=null;
+      await this.open(b);
+      await this.refresh();
+    }catch(error:any){
+      this.error=this.explain(error);
+    }finally{this.busy='';}
+  }
   async startEdit(b:any){
     if(this.busy||!this.active(b)||this.cancellationLocked(b))return;
     await this.open(b);if(this.error||!this.selected)return;this.closePayment();const s=this.selected;
@@ -360,8 +402,8 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
         if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start)throw new Error('Dates invalides : la fin doit être postérieure au début.');
         const datesChanged=start.getTime()!==Date.parse(s.startAt)||end.getTime()!==Date.parse(s.endAt);
         if(datesChanged&&start.getTime()<=Date.now())throw new Error('La date et l’heure de début doivent être dans le futur.');
-        if(start.getTime()!==Date.parse(s.startAt))patch.startAt=start.toISOString();
-        if(end.getTime()!==Date.parse(s.endAt))patch.endAt=end.toISOString();
+        if(!this.hasDateChangeParties(s)&&start.getTime()!==Date.parse(s.startAt))patch.startAt=start.toISOString();
+        if(!this.hasDateChangeParties(s)&&end.getTime()!==Date.parse(s.endAt))patch.endAt=end.toISOString();
         if(this.admin)for(const key of ['rentalAmount','bookingDeposit','securityDeposit'])if(Number(f[key])!==Number(s[key]))patch[key]=Number(f[key]);
       }
       const headers=(await this.auth.headers()).set('If-Match',s.updatedAt||s.createdAt||'');
@@ -436,7 +478,10 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     if(code==='booking_handover_unavailable')return this.reviewLabel('Le code de remise est indisponible pour cette réservation.','The handover code is unavailable for this booking.');
     if(code==='payment_confirmation_pending')return this.paymentText('pending');
     const translated=this.uiText.text(code);if(translated!==code)return translated;
-    const messages:any={cancellation_quote_changed:this.reviewLabel('Le délai a changé. Rouvrez la demande pour vérifier le nouveau remboursement.','The deadline changed. Reopen the request to check the new refund.'),full_refund_unavailable:this.reviewLabel('La demande de remboursement intégral est indisponible après la date limite ou la remise du bien.','A full refund request is unavailable after the deadline or handover.'),refund_request_after_start:'Pour une réservation dont le solde est payé, la demande de remboursement doit être faite avant le début de la location.',no_refundable_card_payment:'Aucun paiement par carte remboursable n’a été trouvé pour cette réservation.',cash_return_required:'Enregistrez la restitution des espèces avant de finaliser l’annulation.',cash_handover_unavailable:'Impossible d’enregistrer la remise ou la restitution. Vérifiez le statut et les montants.',security_payment_disabled:'La caution se fournit désormais par enregistrement de carte, sans débit ni blocage.',warranty_setup_required:'L’enregistrement de carte n’a pas pu être démarré. Aucun paiement de caution ne sera confirmé. Contactez le propriétaire.',cancellation_in_progress:'L’annulation est en cours : les nouveaux paiements et modifications sont bloqués.',cancellation_busy_or_booking_closed:'Une opération est en cours ou la réservation est déjà clôturée. Actualisez puis réessayez.',cancellation_financial_review_required:'Un paiement ancien ou incomplet doit être vérifié avant tout remboursement ou annulation.',cancellation_payment_scope_mismatch:'Le compte ou le paiement Stripe ne correspond pas à cette réservation. Vérification requise.',cancellation_dispute_review_required:'Un litige Stripe doit être résolu avant l’annulation.',use_refund_cancellation_action:'Utilisez l’action Annuler et rembourser pour clôturer cette réservation.',owner_stripe_test_not_connected:'Le propriétaire doit créer son compte Stripe de test dans sa page Paiements.',stripe_test_account_owner_mismatch:'Le compte Stripe de test ne correspond pas au propriétaire de cette ressource.',stripe_test_account_not_ready:'Le propriétaire doit terminer la configuration de son compte Stripe de test.',stripe_test_connected_account_not_configured:'Le compte Stripe de test doit être configuré.',stripe_test_owners_require_test_keys:'Le mode propriétaires de test nécessite les deux clés Stripe de test.',booking_stripe_mode_mismatch:'Cette réservation appartient à un autre mode Stripe. Créez une nouvelle réservation pour vos essais.',booking_stripe_account_mismatch:'Cette réservation est liée à un autre compte Stripe. Créez une nouvelle réservation de test.',owner_stripe_not_connected:'Le propriétaire doit connecter son compte Stripe avant de recevoir un paiement.',owner_stripe_charges_not_enabled:'Le compte Stripe du propriétaire n’est pas encore activé pour recevoir les paiements.',stripe_publishable_key_not_configured:'La clé publique Stripe doit être configurée sur le serveur.',legacy_payment_review_required:'Un ancien paiement doit être vérifié par l’administrateur avant un nouveau paiement.',financial_changes_locked:'Un paiement a déjà été démarré ou enregistré : les dates, options tarifaires et montants sont verrouillés. Les coordonnées et commentaires restent modifiables.',booking_changed_reload_required:'La réservation a changé. Actualisez-la puis réessayez.',asset_unavailable:'Ces dates sont déjà réservées.',already_completed:'Cette étape est déjà validée. Actualisez la réservation.',invalid_asset_payment_policy:'Les montants configurés ne sont pas valides.',authentication_required:'Connectez-vous pour continuer.',invalid_booking_changes:'Vérifiez les champs de la réservation.',too_many_guests:'Le nombre de personnes dépasse la capacité.',booking_closed:'Cette réservation est clôturée.',invalid_amount:'Aucun montant valide à payer pour cette étape.'};
+    const messages:any={
+      date_change_conflict:this.reviewLabel('La proposition a changé. Actualisez la réservation.','The proposal has changed. Refresh the booking.'),
+      date_change_unavailable:this.reviewLabel('Les dates ne peuvent plus être modifiées à cette étape.','The dates can no longer be changed at this stage.'),
+      date_change_request_required:this.reviewLabel('Proposez les nouvelles dates depuis le détail de la réservation.','Propose the new dates from the booking details.'),cancellation_quote_changed:this.reviewLabel('Le délai a changé. Rouvrez la demande pour vérifier le nouveau remboursement.','The deadline changed. Reopen the request to check the new refund.'),full_refund_unavailable:this.reviewLabel('La demande de remboursement intégral est indisponible après la date limite ou la remise du bien.','A full refund request is unavailable after the deadline or handover.'),refund_request_after_start:'Pour une réservation dont le solde est payé, la demande de remboursement doit être faite avant le début de la location.',no_refundable_card_payment:'Aucun paiement par carte remboursable n’a été trouvé pour cette réservation.',cash_return_required:'Enregistrez la restitution des espèces avant de finaliser l’annulation.',cash_handover_unavailable:'Impossible d’enregistrer la remise ou la restitution. Vérifiez le statut et les montants.',security_payment_disabled:'La caution se fournit désormais par enregistrement de carte, sans débit ni blocage.',warranty_setup_required:'L’enregistrement de carte n’a pas pu être démarré. Aucun paiement de caution ne sera confirmé. Contactez le propriétaire.',cancellation_in_progress:'L’annulation est en cours : les nouveaux paiements et modifications sont bloqués.',cancellation_busy_or_booking_closed:'Une opération est en cours ou la réservation est déjà clôturée. Actualisez puis réessayez.',cancellation_financial_review_required:'Un paiement ancien ou incomplet doit être vérifié avant tout remboursement ou annulation.',cancellation_payment_scope_mismatch:'Le compte ou le paiement Stripe ne correspond pas à cette réservation. Vérification requise.',cancellation_dispute_review_required:'Un litige Stripe doit être résolu avant l’annulation.',use_refund_cancellation_action:'Utilisez l’action Annuler et rembourser pour clôturer cette réservation.',owner_stripe_test_not_connected:'Le propriétaire doit créer son compte Stripe de test dans sa page Paiements.',stripe_test_account_owner_mismatch:'Le compte Stripe de test ne correspond pas au propriétaire de cette ressource.',stripe_test_account_not_ready:'Le propriétaire doit terminer la configuration de son compte Stripe de test.',stripe_test_connected_account_not_configured:'Le compte Stripe de test doit être configuré.',stripe_test_owners_require_test_keys:'Le mode propriétaires de test nécessite les deux clés Stripe de test.',booking_stripe_mode_mismatch:'Cette réservation appartient à un autre mode Stripe. Créez une nouvelle réservation pour vos essais.',booking_stripe_account_mismatch:'Cette réservation est liée à un autre compte Stripe. Créez une nouvelle réservation de test.',owner_stripe_not_connected:'Le propriétaire doit connecter son compte Stripe avant de recevoir un paiement.',owner_stripe_charges_not_enabled:'Le compte Stripe du propriétaire n’est pas encore activé pour recevoir les paiements.',stripe_publishable_key_not_configured:'La clé publique Stripe doit être configurée sur le serveur.',legacy_payment_review_required:'Un ancien paiement doit être vérifié par l’administrateur avant un nouveau paiement.',financial_changes_locked:'Un paiement a déjà été démarré ou enregistré : les dates, options tarifaires et montants sont verrouillés. Les coordonnées et commentaires restent modifiables.',booking_changed_reload_required:'La réservation a changé. Actualisez-la puis réessayez.',asset_unavailable:'Ces dates sont déjà réservées.',already_completed:'Cette étape est déjà validée. Actualisez la réservation.',invalid_asset_payment_policy:'Les montants configurés ne sont pas valides.',authentication_required:'Connectez-vous pour continuer.',invalid_booking_changes:'Vérifiez les champs de la réservation.',too_many_guests:'Le nombre de personnes dépasse la capacité.',booking_closed:'Cette réservation est clôturée.',invalid_amount:'Aucun montant valide à payer pour cette étape.'};
     return this.uiText.text(messages[code]||code||'L’opération n’a pas pu aboutir.');
   }
   ngOnDestroy(){clearInterval(this.timer);this.closePayment();}

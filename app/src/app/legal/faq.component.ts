@@ -105,7 +105,7 @@ const topics = [
         <p>{{pick(['Créer votre vitrine, réserver un bien et comprendre les paiements.', 'Set up your storefront, book a rental and understand payments.'])}}</p>
       </header>
       <nav [attr.aria-label]="pick(['Thèmes', 'Topics'])">
-        <a *ngFor="let topic of topics" [attr.href]="'#'+topic.id">{{pick(topic.title)}}</a>
+        <a *ngFor="let topic of topics" [attr.href]="'/faq#'+topic.id">{{pick(topic.title)}}</a>
       </nav>
       <section *ngFor="let topic of topics" [id]="topic.id">
         <h2>{{pick(topic.title)}}</h2>

@@ -1,0 +1,9 @@
+diff --git a/app/src/app/legal/faq.component.ts b/app/src/app/legal/faq.component.ts
+index 7dbaaef..fd31fb6 100644
+--- a/app/src/app/legal/faq.component.ts
++++ b/app/src/app/legal/faq.component.ts
+@@ -93,3 +93,3 @@ const topics = [
+       <nav [attr.aria-label]="pick(['Thèmes', 'Topics'])">
+-        <a *ngFor="let topic of topics" [attr.href]="'#'+topic.id">{{pick(topic.title)}}</a>
++        <a *ngFor="let topic of topics" [attr.href]="'/faq#'+topic.id">{{pick(topic.title)}}</a>
+       </nav>

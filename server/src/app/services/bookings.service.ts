@@ -416,6 +416,69 @@ export class BookingsService {
     if(result.missing||!result.committed)return res.status(failure).json({error:failure===404?'booking_not_found':reason});
     return res.json({ok:true,status:'cancellation_requested'});
   };
+  bookingDateChange=async(req:Request,res:Response)=>{
+    const actor=await this.authenticatedCustomer(req,res);if(!actor)return;
+    const {type,assetId,bookingId}=req.params;
+    if(typeof type!=='string'||!['boat','car','parking','property','pool'].includes(type)||
+       typeof assetId!=='string'||typeof bookingId!=='string'||!/^[-\w]+$/.test(assetId)||!/^[-\w]+$/.test(bookingId))
+      return res.status(400).json({error:'invalid_booking_scope'});
+    if(!await matchesSite(this.firebase,String(req.headers.host||''),type,assetId))return res.status(404).json({error:'booking_not_found'});
+    const parsed=z.discriminatedUnion('action',[
+      z.object({action:z.literal('propose'),startAt:z.string(),endAt:z.string()}),
+      z.object({action:z.enum(['accept','decline']),proposalId:z.string().uuid()})
+    ]).safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({error:'invalid_booking_changes'});
+    const action=parsed.data,id=randomUUID();
+    let failure='booking_not_found';
+    const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+      failure='booking_not_found';
+      const asset=root.assets?.[type]?.[assetId],rows=root.bookings?.[type]?.[assetId],b=rows?.[bookingId];
+      if(!b||!asset||asset.deletedAt||asset.ownerId!==b.ownerId||!b.customerId||['guest','external',b.ownerId].includes(b.customerId))return;
+      const role=actor.uid===b.ownerId?'owner':actor.uid===b.customerId?'customer':null;
+      if(!role)return;
+      const pending=b.dateChangeProposal;
+      failure='date_change_conflict';
+      if(action.action==='propose'){
+        if(pending?.status==='pending')return;
+      }else if(!('proposalId' in action)||pending?.status!=='pending'||pending.id!==action.proposalId||pending.proposedBy===role)return;
+      const now=Date.now();
+      const at=new Date(now).toISOString();
+      let next={...b};
+      if(action.action==='decline'){
+        next.dateChangeProposal={...pending,status:'declined',resolvedAt:at};
+      }else{
+        failure='date_change_unavailable';
+        if(!['pending','confirmed'].includes(b.status)||!(Date.parse(b.startAt)>now)||b.platformRental||
+           b.cashSettlement?.receivedAt||b.acceptedOffer?.handoverAt||
+           ['transferring','transferred'].includes(b.acceptedOffer?.state)||
+           cancellationBlocksPayment(b)||Object.values(b.checkoutOperations||{}).some(Boolean))return;
+        const dates='startAt' in action?action:pending;
+        const {startAt,endAt}=dates;
+        failure='invalid_booking_dates';
+        if(!validBookingDates(startAt,endAt)||
+           Date.parse(startAt)===Date.parse(b.startAt)&&Date.parse(endAt)===Date.parse(b.endAt))return;
+        failure='asset_unavailable';
+        if(blocked(asset,startAt,endAt)||Object.entries<any>(rows).some(([key,other])=>key!==bookingId&&
+           !['cancelled','rejected'].includes(other.status)&&Date.parse(other.startAt)<Date.parse(endAt)&&Date.parse(other.endAt)>Date.parse(startAt)))return;
+        if(action.action==='propose'){
+          next.dateChangeProposal={id,status:'pending',proposedBy:role,startAt,endAt,requestedAt:at,
+            originalStartAt:b.startAt,originalEndAt:b.endAt};
+        }else{
+          failure='date_change_conflict';
+          if(b.startAt!==pending.originalStartAt||b.endAt!==pending.originalEndAt)return;
+          next={...next,startAt,endAt,dateChangeProposal:{...pending,status:'accepted',resolvedAt:at}};
+        }
+      }
+      next.updatedAt=new Date(Math.max(now,(Date.parse(b.updatedAt||b.createdAt)||0)+1)).toISOString();
+      rows[bookingId]=next;
+      const event=action.action==='propose'?'booking.date_change_requested':action.action==='accept'?'booking.date_change_accepted':'booking.date_change_declined';
+      queueNotification(root,{kind:event,key:next.dateChangeProposal.id+'|'+event,type,assetId,bookingId,ownerId:b.ownerId,customerId:b.customerId,actorId:actor.uid});
+      return root;
+    });
+    if(!result.committed)return res.status(failure==='booking_not_found'?404:409).json({error:failure});
+    return res.json(await this.reviewableBooking(result.snapshot.val().bookings[type][assetId][bookingId],
+      result.snapshot.val().bookings[type][assetId][bookingId].ownerId===actor.uid?'owner':'client'));
+  };
   customerWithdrawCancellation=async(req:Request,res:Response)=>{
     const customer=await this.authenticatedCustomer(req,res);if(!customer)return;
     const {type,assetId,bookingId}=req.params;
@@ -575,6 +638,8 @@ export class BookingsService {
     const startAt=p.startAt??old.startAt,endAt=p.endAt??old.endAt;
     if(!Number.isFinite(Date.parse(startAt))||!Number.isFinite(Date.parse(endAt))||Date.parse(endAt)<=Date.parse(startAt))return res.status(400).json({error:'invalid_booking_dates'});
     const datesChanged=Date.parse(startAt)!==Date.parse(old.startAt)||Date.parse(endAt)!==Date.parse(old.endAt);
+    if(datesChanged&&old.customerId&&!['guest','external',old.ownerId].includes(old.customerId))
+      return res.status(409).json({error:'date_change_request_required'});
     if(datesChanged&&!validBookingDates(startAt,endAt))return res.status(400).json({error:'invalid_booking_dates'});
     const carFields=['additionalDriver','childSeat','pickupLocation','returnLocation','driverAge','licenseCountry'];
     if(type!=='car'&&carFields.some(k=>p[k]!==undefined))return res.status(400).json({error:'car_only_fields'});
