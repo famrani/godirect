@@ -72,6 +72,12 @@ export class AssetAccessService{
  }
  get siteManagerMode():boolean{return this.onOwnerSite&&!!this.authenticatedUid&&this.state?.uid===this.authenticatedUid&&this.state?.ownsSite===true;}
  get canSwitchView():boolean{return !this.onOwnerSite&&this.isManager&&(typeof window==='undefined'||portalFor(window.location.hostname)!=='client');}
+ get displayedRole():string{
+  if(this.onOwnerSite)return this.viewMode==='owner'?'owner':'client';
+  if(this.firstListingView)return 'owner';
+  if(this.viewMode==='client'&&this.isManager&&!this.isPlatformAdmin)return 'client';
+  return this.accountMode;
+ }
  get viewMode():WorkspaceView{
   if(this.sitePreview)return 'client';
   if(this.onOwnerSite)return this.siteManagerMode?'owner':'client';

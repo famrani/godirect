@@ -4,7 +4,7 @@
 <p *ngIf="error" role="alert">{{error}}</p><p *ngIf="loading" role="status">{{kind==='ratings'?fr('Loading reviews…','Chargement des avis…'):'…'}}</p>
 
 <ng-container *ngIf="access.authenticatedUid===uid">
-<app-owner-identity *ngIf="uid && kind==='profile' && access.isOwner" context="profile" [profilePhone]="profile.phone || ''"></app-owner-identity>
+<app-owner-identity *ngIf="uid && kind==='profile' && access.isOwner && access.viewMode==='owner'" context="profile" [profilePhone]="profile.phone || ''"></app-owner-identity>
 <form *ngIf="kind==='profile'&&!loading" (ngSubmit)="save()"><app-profile-roles [refreshKey]="uid"></app-profile-roles>
 <section class="profile-avatar"><h2>{{fr('Profile photo','Photo de profil')}}</h2>
 <img *ngIf="avatar.photo; else initials" [src]="avatar.photo" alt="" referrerpolicy="no-referrer">

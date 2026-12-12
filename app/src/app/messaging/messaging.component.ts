@@ -200,12 +200,14 @@ export class MessagingComponent implements OnInit,OnDestroy{
    const result=await Swal.fire({
     titleText:this.dt(0)+' ?',
     text:[thread.assetName,this.dt(1)].filter(Boolean).join(' — '),
-    icon:'warning',
+    width:'min(25rem, calc(100vw - 2rem))',
+    padding:'1.25rem',
+    backdrop:'rgba(19, 43, 37, .28)',
+    customClass:{popup:'gd-conversation-delete'},
     showCancelButton:true,
     confirmButtonText:this.dt(2),
     cancelButtonText:fr?'Annuler':'Cancel',
     confirmButtonColor:'#a5222e',
-    cancelButtonColor:'#51635e',
     reverseButtons:true,
     focusCancel:true,
     allowOutsideClick:false
@@ -421,7 +423,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   try{
    const result=await firstValueFrom(this.http.post<{type:string;assetId:string;bookingId:string}>(
     `/api/messaging/threads/${this.selected.id}/offers/${message.id}/accept`,{revision:message.bookingOffer.revision??0},await this.options()));
-   await this.router.navigate(['/',result.type,result.assetId,'my-bookings'],{queryParams:{bookingId:result.bookingId,payOffer:'1'}});
+   await this.router.navigate(['/',result.type,result.assetId,'my-bookings'],{queryParams:{bookingId:result.bookingId}});
   }catch(e:any){this.error=this.offerError(e);await this.history(false,true);}
   finally{this.offerAction='';}
  }

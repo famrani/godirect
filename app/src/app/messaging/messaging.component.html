@@ -88,8 +88,8 @@
     <dt>{{frOffer('Total à payer','Total to pay')}}</dt><dd><strong>{{(offer.rentalMinor + offer.feeMinor) / 100 | currency:'EUR'}}</strong></dd>
     <dt>{{frOffer('Caution par carte','Card security deposit')}}</dt><dd>{{offer.cautionMinor ? (offer.cautionMinor / 100 | currency:'EUR') : frOffer('Non requise','Not required')}}</dd>
   </dl>
-  <button *ngIf="selected.customerId===uid && !offer.bookingId && !offer.withdrawnAt" type="button" (click)="acceptBookingOffer(m)" [disabled]="!!offerAction">{{frOffer('Accepter et passer au paiement','Accept and proceed to payment')}}</button>
-  <a *ngIf="selected.customerId===uid && offer.bookingId" [routerLink]="['/',selected.type,selected.assetId,'my-bookings']" [queryParams]="{bookingId:offer.bookingId}">{{frOffer('Ouvrir la réservation','Open booking')}}</a>
+  <button *ngIf="selected.customerId===uid && !offer.bookingId && !offer.withdrawnAt" type="button" (click)="acceptBookingOffer(m)" [disabled]="!!offerAction">{{frOffer('Accepter l’offre','Accept offer')}}</button>
+  <button type="button" *ngIf="selected.customerId===uid && offer.bookingId" [routerLink]="['/',selected.type,selected.assetId,'my-bookings']" [queryParams]="{bookingId:offer.bookingId}">{{frOffer('Ouvrir la réservation','Open booking')}}</button>
   <button *ngIf="selected.customerId===uid" type="button" (click)="draftInput?.nativeElement?.focus()">{{frOffer('Continuer la conversation','Continue the conversation')}}</button>
   <div *ngIf="offer.bookingId">
     <ng-container *ngIf="selected.customerId===uid">

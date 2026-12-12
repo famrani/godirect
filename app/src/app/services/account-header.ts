@@ -24,6 +24,8 @@ for(const[lang,labels]of Object.entries(PROFILE_ROLE_TEXT)){ACCOUNT_HEADER_TEXT[
 
 for(const[lang,label]of Object.entries({fr:'Propriétaire de bien',en:'Asset owner',es:'Propietario de un bien',it:'Proprietario di un bene',de:'Objekteigentümer',nl:'Objecteigenaar',ru:'Владелец объекта'}))ACCOUNT_HEADER_TEXT[lang].assetOwnerRole=label;
 
+for(const [lang,label] of Object.entries({fr:'Vue actuelle',en:'Current view',es:'Vista actual',it:'Vista attuale',de:'Aktuelle Ansicht',nl:'Huidige weergave',ru:'Текущий режим'}))ACCOUNT_HEADER_TEXT[lang].currentView=label;
+
 ACCOUNT_HEADER_TEXT.fr.concierge='Propriétaire par délégation';
 
 const RENTAL_NAVIGATION_LABELS = {

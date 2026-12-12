@@ -1,3 +1,4 @@
+import {notificationName} from './notification-details.js';
 import type Stripe from 'stripe';
 import {randomUUID} from 'node:crypto';
 import {handoverCode,offerHandoverCodeAvailable,confirmOfferHandover,offerFastTrackEnabled,offerSettlementAmounts} from './booking-offer.js';
@@ -271,6 +272,11 @@ export class BookingsService {
   }
   private async reviewableBooking(b:any,role:'owner'|'client'){
     const view = await reservationView(this.firebase, b);
+    if(role==='owner'&&!view.customerName?.trim()&&typeof b.customerId==='string'&&
+       /^[a-zA-Z0-9_-]+$/.test(b.customerId)&&!['guest','external'].includes(b.customerId)){
+      const profile=(await this.firebase.db.ref(`backendusers/${b.customerId}`).once('value')).val();
+      view.customerName=notificationName(profile);
+    }
     if(b.acceptedOffer)view.offerFastTrack=offerFastTrackEnabled(b);
     const savedName = typeof b.assetName === 'string' ? b.assetName.trim() : '';
     const asset = await findAsset(this.firebase, b.assetId, b.assetType);

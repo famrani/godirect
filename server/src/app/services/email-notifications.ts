@@ -1,5 +1,4 @@
 import {reservationView,reservationViewFromLedger} from './reservation-compatibility.js';
-import {canReviewStay} from './stay-review-policy.js';
 import {recordBookingAcceptance} from './message-prebooking.js';
 import {updateExisting} from './existing-transaction.js';
 import {sendEventPush} from './portal-push.js';
@@ -15,7 +14,7 @@ import {smtpSender} from './contact.service.js';
 export type MailEvent={key:string;kind:string;type:string;assetId:string;ownerId?:string;bookingId?:string;customerId?:string;reason?:string;amount?:number;currency?:string;actorId?:string;periodStart?:number;periodEnd?:number;changes?:string[];bookingConfirmed?:boolean;threadId?:string};
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
 const validScope=(e:MailEvent)=>['boat','car','property','parking','pool'].includes(e.type)&&/^[a-zA-Z0-9_-]{1,180}$/.test(e.assetId);
-const bookingDeliveryTrace=(kind:string)=>['booking.accepted','booking.confirmed','booking.cancelled','booking.cancellation_requested','booking.cancellation_withdrawn'].includes(kind);
+const bookingDeliveryTrace=(kind:string)=>kind.startsWith('booking.review_')||['booking.accepted','booking.confirmed','booking.cancelled','booking.cancellation_requested','booking.cancellation_withdrawn'].includes(kind);
 export function notificationId(e:MailEvent){return hash(e.kind+'|'+e.type+'|'+e.assetId+'|'+e.key);}
 /** Called inside domain transactions: email failure never rolls back a booking/payment. */
 export function queueNotification(root:any,event:MailEvent){if(!root||!validScope(event)||process.env.NOTIFICATIONS_CAPTURE==='false')return;const id=notificationId(event);root.notificationEvents??={};if(root.notificationEvents[id])return;const now=Date.now();const clean=JSON.parse(JSON.stringify(event));root.notificationEvents[id]={...clean,createdAt:now,deliveries:{},status:'queued'};root.notificationQueue??={};root.notificationQueue[id]={nextAttemptAt:now,attempts:0,leaseUntil:0};if(process.env.FCM_WEB_VAPID_PUBLIC_KEY?.trim()){root.notificationPushQueue??={};root.notificationPushQueue[id]={nextAttemptAt:now,attempts:0,leaseUntil:0,expiresAt:now+86400000};}}
@@ -84,8 +83,8 @@ export class EmailNotifications {
    for(const [type,assets] of Object.entries<any>(data))for(const [assetId,rows] of Object.entries<any>(assets||{}))
     for(const [bookingId,b] of Object.entries<any>(rows||{})){
      const asset=inventory[type]?.[assetId];
-     if(!asset||asset.deletedAt||asset.ownerId!==b?.ownerId||b?.reviewMessageAt||!['confirmed','completed'].includes(b?.status)||!(Date.parse(b.endAt)<=now)||Math.max(Date.parse(b.endAt),Date.parse(b.updatedAt)||0)<cutoff||!validScope({type,assetId,key:bookingId,kind:'booking.review_customer'}))continue;
-     if(b.workflow?.version===25?!canReviewStay(b,now):!(await reservationView(this.store,b)).reviewEligible)continue;
+     if(!asset||asset.deletedAt||asset.ownerId!==b?.ownerId||b?.reviewMessageAt||Math.max(Date.parse(b.endAt),Date.parse(b.updatedAt)||0)<cutoff||!validScope({type,assetId,key:bookingId,kind:'booking.review_customer'}))continue;
+     if(!(await reservationView(this.store,b)).reviewEligible)continue;
      due.push({type,assetId,bookingId});
     }
    if(!due.length)return;
@@ -105,7 +104,16 @@ export class EmailNotifications {
       if(customerPending)queueNotification(root,{...event,kind:'booking.review_customer'});
       b.reviewInvitedAt=now;changed=true;
      }
-     if(!(ownerPending||customerPending)||recordBookingAcceptance(root,b,key,now,true)){b.reviewMessageAt=now;changed=true;}
+     if(ownerPending||customerPending){
+      if(b.acceptedOffer&&!root.messageThreads?.[b.messageThreadId]){
+       const matchingThreads=Object.entries<any>(root.messageThreads||{}).filter(([,thread])=>
+        thread?.kind==='asset'&&thread.audience==='rental'&&thread.linkedBookingId===bookingId&&
+        thread.ownerId===b.ownerId&&thread.customerId===b.customerId&&thread.type===type&&thread.assetId===assetId);
+       if(matchingThreads.length===1)b.messageThreadId=matchingThreads[0][0];
+      }
+      if(!recordBookingAcceptance(root,b,key,now,true))continue;
+     }
+     b.reviewMessageAt=now;changed=true;
     }
     return changed?root:undefined;
    });

@@ -1,6 +1,6 @@
 import {AssetAccessService} from '../../services/asset-access.service';
 import { Component, OnDestroy, OnInit } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ServicesService } from 'godigital-lib';
 import { BookingApiService, AlegriaBooking } from './booking-api.service';
 import { BookingFinancialService } from './booking-financial.service';
@@ -51,7 +51,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
   get bookingApiResourceType(): string { return this.resourceContext.resourceType; }
   get bookingApiResourceId(): string { return this.resourceContext.resourceId; }
   bookings: BookingView[] = [];
-  loading = true;
+  loading = false;
   errorMessage = '';
   searchTerm = '';
   activeDateTab: 'upcoming' | 'past' = 'upcoming';
@@ -74,10 +74,12 @@ export class BookingsComponent implements OnInit, OnDestroy {
   currentLanguage: SiteLanguage = 'fr';
   pageText: any = (SITE_CONTENT as any).fr?.bookingManagement || {};
   private languageSub?: Subscription;
+  private bookingRouteSub?: Subscription;
 
   constructor(
     private bookingApi: BookingApiService,
     private router: Router,
+    private route: ActivatedRoute,
     private mainSvc: ServicesService,
     private siteContentService: SiteContentService,
     private languageService: LanguageService,
@@ -103,7 +105,9 @@ export class BookingsComponent implements OnInit, OnDestroy {
     if (!this.isAdmin) {
       return; // Unified owner API performs the per-asset ownership check.
     }
-    if(this.resourceContext.resourceType==='boat')this.loadBookings();
+    this.bookingRouteSub = this.route.queryParamMap.subscribe(() => {
+      if (!this.opensUnifiedBooking && !this.bookings.length && !this.loading) this.loadBookings();
+    });
   }
 
 
@@ -142,6 +146,11 @@ export class BookingsComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.languageSub?.unsubscribe();
+    this.bookingRouteSub?.unsubscribe();
+  }
+
+  get opensUnifiedBooking(): boolean {
+    return !!this.route.snapshot.queryParamMap.get('bookingId')?.trim();
   }
 
   get isAdmin(): boolean {
@@ -509,6 +518,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
 
 
   loadBookings(): void {
+    if (this.opensUnifiedBooking) return;
     this.loading = true;
     this.errorMessage = '';
 

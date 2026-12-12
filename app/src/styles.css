@@ -9,3 +9,60 @@
  body:has(app-shared-header .mobile-bottom-nav) .messages-launcher{translate:0 calc(-1 * var(--gd-mobile-nav-height))}
  body:has(app-shared-header .mobile-bottom-nav) .message-toast{translate:0 calc(-1 * var(--gd-mobile-nav-height))}
 }
+
+/* SweetAlert mounts this confirmation outside the messaging component. */
+.swal2-popup.gd-conversation-delete {
+  border-radius: 0.875rem;
+  color: #173c34;
+  box-shadow: 0 0.75rem 2rem rgba(19, 43, 37, 0.16);
+  font-family: inherit;
+}
+
+.gd-conversation-delete .swal2-title,
+.gd-conversation-delete .swal2-html-container {
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.gd-conversation-delete .swal2-title {
+  font-size: 1.125rem;
+  line-height: 1.35;
+  font-weight: 650;
+}
+
+.gd-conversation-delete .swal2-html-container {
+  margin: 0.5rem 0 0;
+  color: #405650;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.gd-conversation-delete .swal2-actions {
+  width: 100%;
+  margin: 1rem 0 0;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.gd-conversation-delete .swal2-actions .swal2-styled {
+  min-height: 44px;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.gd-conversation-delete .swal2-actions .swal2-cancel {
+  border-color: #c9d6d1;
+  background-color: #fff;
+  color: #173c34;
+}
+
+.gd-conversation-delete .swal2-styled:focus-visible {
+  outline: 2px solid #2e6958;
+  outline-offset: 2px;
+  box-shadow: none;
+}

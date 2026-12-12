@@ -1,3 +1,4 @@
+import {notificationName} from './notification-details.js';
 import type Stripe from 'stripe';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
@@ -71,7 +72,7 @@ export function acceptOffer(root:any,t:any,message:any,uid:string,email:string,i
       Date.parse(b.startAt)<Date.parse(offer.endAt)&&Date.parse(b.endAt)>Date.parse(offer.startAt)))throw fail('booking_offer_unavailable');
   const rentalAmount=offer.rentalMinor/100,bookingDeposit=offer.feeMinor/100,securityDeposit=offer.cautionMinor/100;
   const b=advanceReservation({...old,id,assetId:t.assetId,assetType:t.type,ownerId:t.ownerId,customerId:uid,
-    customerEmail:old?.customerEmail||email,customerName:old?.customerName||t.customerName||'',startAt:offer.startAt,endAt:offer.endAt,
+    customerEmail:old?.customerEmail||email,customerName:old?.customerName?.trim()||notificationName(root.backendusers?.[uid])||t.customerName||'',startAt:offer.startAt,endAt:offer.endAt,
     rental:old?.rental||{guests:t.prebooking?.guests||1},pricing:{rentalAmount,bookingDeposit,securityDeposit,currency:'EUR',...(offer.discountMinor?{offerDiscount:{originalRentalMinor:offer.originalRentalMinor,discountMinor:offer.discountMinor}}:{})},
     platformBookingFee:true,stripeMode:bookingFeeStripeMode(),paymentMode:'online',rentalAmount,bookingDeposit,securityDeposit,
     balanceAmount:rentalAmount,currency:'EUR',status:'pending',workflow:initialWorkflow('admin'),

@@ -42,11 +42,6 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   async ngOnInit(){void this.texts?.getContent().then(c=>this.offerCopy=c).catch(()=>{});this.route.queryParamMap.subscribe(params=>{this.createOpen=this.admin&&params.get('create')==='1';});await this.refresh();const id=this.route.snapshot.queryParamMap.get('bookingId');const booking=this.bookings.find(b=>b.id===id);if(booking){
     await this.open(booking);
     const params=this.route.snapshot.queryParamMap;
-    if(!this.admin&&params.get('payOffer')==='1'&&this.selected?.acceptedOffer&&this.selected.id===booking.id){
-      await this.router.navigate([], {relativeTo:this.route,queryParams:{payOffer:null},queryParamsHandling:'merge',replaceUrl:true});
-      await this.pay(this.selected,'booking_deposit');
-      return;
-    }
     const feeAttempt=params.get('feeAttempt');
     if(!this.admin&&params.get('feeCheckout')==='canceled'&&feeAttempt&&!this.depositDone(booking)){
       try{
