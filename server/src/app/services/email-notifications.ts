@@ -65,6 +65,7 @@ const COPY:Record<string,[string,string]>={
  'booking.date_change_requested':['Modification des dates proposée','Booking date change proposed'],
  'booking.date_change_accepted':['Nouvelles dates acceptées','New booking dates accepted'],
  'booking.date_change_declined':['Modification des dates refusée','Booking date change declined'],
+ 'booking.date_change_withdrawn':['Proposition de dates retirée','Date change withdrawn'],
  'payment.refunded':['Remboursement confirmé','Refund confirmed'],
  'payment.failed':['Paiement non abouti','Payment unsuccessful']
 };

@@ -10,3 +10,8 @@ export function periodTotal(a:any,start:string,n:number,hour:boolean){const base
  if(!hour){const i=(Date.parse(k)-d)/D;if(i>=0&&i<n)sum+=v.rate-base;}
  else{const guess=Math.floor((Date.parse(k)-t)/3600000);for(let i=Math.max(0,guess-3);i<Math.min(n,guess+26);i++)if(dayKey(t+i*3600000)===k)sum+=v.rate-base;}}
  return Math.round(sum*100)/100;}
+
+const DAILY_BILLING_GRACE_MS=60_000;
+export function billableDailyPeriods(durationMs:number):number {
+ return Math.max(1,Math.ceil((durationMs-DAILY_BILLING_GRACE_MS)/86400000));
+}

@@ -232,7 +232,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.selected?.id===thread.id){this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';this.hasMore=false;}this.threads=this.threads.filter(t=>t.id!==thread.id);await this.reload();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
  async deleteMessage(message:any){const thread=this.selected;if(!thread||message.deletedAt||this.deleting||this.sending||!window.confirm(this.dt(message.senderId===this.uid?8:3)))return;this.deleting=message.id;this.error='';this.loadSequence++;
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}/messages/${message.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.replyTarget?.id===message.id)this.replyTarget=null;this.messages=this.messages.filter(m=>m.id!==message.id);await this.reload();if(this.selected?.id===thread.id)await this.history();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
- async open(thread:any){if(this.sending||this.deleting)return;if(!this.contactMode&&!this.matchesInterlocutor(thread))this.interlocutorFilter=this.group(thread);this.selected=thread;this.replyTarget=null;this.messages=[];this.draft='';this.pendingNonce='';this.pendingText='';this.error='';this.hasMore=false;this.selection++;
+ async open(thread:any){if(this.sending||this.deleting)return;if(!this.contactMode&&!this.matchesInterlocutor(thread))this.interlocutorFilter=this.group(thread);this.selected=thread;this.dateProposals=[];this.replyTarget=null;this.messages=[];this.draft='';this.pendingNonce='';this.pendingText='';this.error='';this.hasMore=false;this.selection++;
  this.offerForm=null;this.editingOffer=null;this.pendingOffers=[];this.offerSent=false;this.handoverCodes={};this.offerFeedback={};this.handoverInputs={};
  const query=this.route.snapshot.queryParamMap;
  const requestedBooking=query.get('bookingId');
@@ -242,7 +242,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
   this.openingThreads++;
   try{await this.history();}finally{this.openingThreads--;}
  }
- private async history(older=false,silent=false){const t=this.selected;if(!t)return;const seq=this.selection,n=++this.loadSequence,el=this.stream?.nativeElement,oldHeight=el?.scrollHeight||0,nearBottom=!this.messages.length||!el||el.scrollHeight-el.scrollTop-el.clientHeight<100;try{const opts=await this.options();const params:Record<string,string>=older&&this.messages[0]?{before:String(this.messages[0].id)}:{};const r:any=await firstValueFrom(this.http.get(`/api/messaging/threads/${t.id}/messages`,{...opts,params}));if(this.destroyed||seq!==this.selection||n!==this.loadSequence)return;await this.options();if(!older)this.pendingOffers=r.pendingOffers||[];this.messages=older?[...r.messages,...this.messages]:r.messages;this.hasMore=r.hasMore;requestAnimationFrame(()=>{const e=this.stream?.nativeElement;if(e&&seq===this.selection){if(older)e.scrollTop+=e.scrollHeight-oldHeight;else if(nearBottom)e.scrollTop=e.scrollHeight;if(!older)this.scheduleRead(seq);}});}catch{if(!silent&&seq===this.selection&&n===this.loadSequence){this.error=this.t(16);this.selected=null;this.replyTarget=null;this.messages=[];}}}
+ private async history(older=false,silent=false){const t=this.selected;if(!t)return;const seq=this.selection,n=++this.loadSequence,el=this.stream?.nativeElement,oldHeight=el?.scrollHeight||0,nearBottom=!this.messages.length||!el||el.scrollHeight-el.scrollTop-el.clientHeight<100;try{const opts=await this.options();const params:Record<string,string>=older&&this.messages[0]?{before:String(this.messages[0].id)}:{};const r:any=await firstValueFrom(this.http.get(`/api/messaging/threads/${t.id}/messages`,{...opts,params}));if(this.destroyed||seq!==this.selection||n!==this.loadSequence)return;await this.options();if(!older)this.pendingOffers=r.pendingOffers||[];if(!older)this.dateProposals=Array.isArray(r.dateChangeProposals)?r.dateChangeProposals:[];
+ this.messages=older?[...r.messages,...this.messages]:r.messages;this.hasMore=r.hasMore;requestAnimationFrame(()=>{const e=this.stream?.nativeElement;if(e&&seq===this.selection){if(older)e.scrollTop+=e.scrollHeight-oldHeight;else if(nearBottom)e.scrollTop=e.scrollHeight;if(!older)this.scheduleRead(seq);}});}catch{if(!silent&&seq===this.selection&&n===this.loadSequence){this.error=this.t(16);this.selected=null;this.replyTarget=null;this.messages=[];}}}
  private pageUrl(){return this.router?.url||(typeof location==='undefined'?'':location.pathname);}
  private foreground(){return !this.destroyed&&messagesPage(this.pageUrl())&&typeof document!=='undefined'&&document.visibilityState==='visible'&&document.hasFocus();}
  private readonly onViewport=()=>{if(this.foreground())this.scheduleRead();};
@@ -478,6 +479,36 @@ export class MessagingComponent implements OnInit,OnDestroy{
     return this.frOffer('Impossible de terminer cette action. Réessayez.','This action could not be completed. Try again.')+(reference?' ('+reference+')':'');
    }
   }
+ }
+ dateChangeComment={proposalId:'',text:''};
+ dateChangeResponding=false;
+ dateProposals:{id:string;bookingId:string;startAt:string;endAt:string;canRespond:boolean}[]=[];
+ async respondToDateProposal(action:'accept'|'decline',proposal:typeof this.dateProposals[number]){
+  const thread=this.selected;
+  if(this.dateChangeResponding||!thread||!proposal.canRespond||!this.dateProposals.includes(proposal))return;
+  const bookingId=proposal.bookingId;
+  const comment=this.dateChangeComment.proposalId===proposal.id?this.dateChangeComment.text.trim():'';
+  const url='/api/me/bookings/'+[thread.type,thread.assetId,bookingId].map(encodeURIComponent).join('/')+'/date-change';
+  this.dateChangeResponding=true;
+  this.error='';
+  try{
+   await firstValueFrom(this.http.post(url,{action,proposalId:proposal.id,comment},await this.options()));
+   if(this.dateChangeComment.proposalId===proposal.id)this.dateChangeComment={proposalId:'',text:''};
+   await this.sync();
+   void this.notifications.refresh();
+  }catch(error:any){
+   if(this.selected?.id!==thread.id)return;
+   const code=error?.error?.error;
+   if(code==='date_change_conflict')await this.sync();
+   if(this.selected?.id!==thread.id)return;
+   this.error=code==='asset_unavailable'
+    ?this.frOffer('Ces dates ne sont plus disponibles.','These dates are no longer available.')
+    :code==='date_change_too_long'
+    ?this.frOffer('La période proposée dépasse la durée de la réservation.','The proposed period exceeds the booking duration.')
+    :code==='date_change_conflict'
+    ?this.frOffer('Cette proposition a déjà changé.','This proposal has already changed.')
+    :this.frOffer('Impossible d’enregistrer votre réponse. Réessayez.','Could not save your response. Try again.');
+  }finally{this.dateChangeResponding=false;}
  }
  frOffer(fr:string,en:string){return this.language.currentLanguage==='fr'?fr:en;}
  async send(){await this.sendMessage(this.draft.trim(),this.replyTarget?.id,true);}

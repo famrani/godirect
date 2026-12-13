@@ -51,19 +51,27 @@ export class AssetCalendarService {
   const start=Date.parse(String(req.query.start||'')),end=Date.parse(String(req.query.end||''));
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>66*86400000)return res.status(400).json({error:'invalid_calendar_period'});
   const asset=await findAsset(this.store,id,type);if(!asset||asset.deletedAt)return res.status(404).json({error:'asset_not_found'});
+  const exclude=req.query.excludeBookingId;
+  if(exclude!==undefined&&(typeof exclude!=='string'||!/^[-\w]{1,128}$/.test(exclude)))
+   return res.status(400).json({error:'invalid_booking_scope'});
+  let requesterUid='';
   let isOwner=false;let details=false,canManageBookings=false;const token=/^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1];
   if(token){let user:any;try{user=await this.store.auth.verifyIdToken(token,true);}catch{return res.status(401).json({error:'authentication_required'});}
    const profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};
-   isOwner=user.uid===asset.ownerId;canManageBookings=user.uid===asset.ownerId||await hasAssetPermission(this.store,user.uid,type,id,'bookings',user);
+   requesterUid=user.uid;isOwner=user.uid===asset.ownerId;canManageBookings=user.uid===asset.ownerId||await hasAssetPermission(this.store,user.uid,type,id,'bookings',user);
    details=canManageBookings||platformAdministrator(user,profile);
   }
-  if(!details&&!await listingPublic(this.store,type,id,asset))return res.status(404).json({error:'asset_not_found'});
   const data=(await this.store.db.ref(`bookings/${type}/${id}`).once('value')).val()||{};
+  const excluded=typeof exclude==='string'?data[exclude]:null;
+  if(exclude!==undefined&&(!requesterUid||!excluded||excluded.ownerId!==asset.ownerId||
+     (requesterUid!==excluded.customerId&&requesterUid!==excluded.ownerId)))
+   return res.status(404).json({error:'booking_not_found'});
+  if(!excluded&&!details&&!await listingPublic(this.store,type,id,asset))return res.status(404).json({error:'asset_not_found'});
   const rows=Object.entries<any>(data).filter(([,b])=>b&&(!b.ownerId||b.ownerId===asset.ownerId)).map(([key,b])=>({...b,id:key,calendarSource:'booking'}));
   if(type==='boat'){
    const legacy=(await this.store.db.ref('bnBookings').once('value')).val()||{};
    for(const [key,b]of Object.entries<any>(legacy))if(b&&String(b.assetId||b.boatId||'alegria')===id&&(!b.assetType||b.assetType==='boat')&&(!b.ownerId||b.ownerId===asset.ownerId)&&!rows.some(row=>row.id===key||row.legacyBookingId===key))rows.push({...legacySearchInterval(b),id:key,calendarSource:'legacy'});
   }
-  return res.json({assetName:asset.name,assetType:type,assetId:id,timeZone:'Europe/Paris',isOwner,currency:asset.pricing?.currency||'EUR',unit:asset.pricing?.pricingUnit||'day',basePrice:asset.pricing?.basePrice,days:Object.fromEntries(Object.entries<any>(asset.calendarDays||{}).filter(([k])=>k>=dayKey(start)&&k<=dayKey(end))),canViewDetails:details,canManageBookings,occupiedDays:occupiedCalendarDays(rows,start,end),events:calendarRows(rows,start,end,details)});
+  return res.json({assetName:asset.name,assetType:type,assetId:id,timeZone:'Europe/Paris',isOwner,currency:asset.pricing?.currency||'EUR',unit:asset.pricing?.pricingUnit||'day',basePrice:asset.pricing?.basePrice,days:Object.fromEntries(Object.entries<any>(asset.calendarDays||{}).filter(([k])=>k>=dayKey(start)&&k<=dayKey(end))),canViewDetails:details,canManageBookings,occupiedDays:occupiedCalendarDays(rows,start,end),events:calendarRows(excluded?rows.filter(row=>row.id!==exclude):rows,start,end,details&&!excluded),...(excluded?{excludedBookingId:exclude}:{})});
  };
 }

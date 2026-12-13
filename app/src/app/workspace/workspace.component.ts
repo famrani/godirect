@@ -193,6 +193,18 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
   const refund=b.cancellation?.status;
   if(refund==='refund_pending')return this.fr('Refund pending','Remboursement en cours');
   if(refund==='refund_failed')return this.fr('Refund failed','Remboursement échoué');
+  if(refund==='review_required')return this.fr('Refund under review','Remboursement à vérifier');
+  if(refund==='completed'){
+   const payments=(Array.isArray(b.cancellation.items)?b.cancellation.items:[]).filter((item:any)=>
+    ['booking_deposit','balance'].includes(item?.kind)&&Number.isSafeInteger(item.collected)&&
+    item.collected>0&&Number.isSafeInteger(item.refunded)&&item.refunded>=0);
+   if(payments.some((item:any)=>item.refunded>0)){
+    return payments.every((item:any)=>item.refunded>=item.collected)
+     ?this.fr('Fully refunded','Remboursé intégralement')
+     :this.fr('Partially refunded','Remboursé partiellement');
+   }
+   if(b.status==='cancelled'&&payments.length)return this.fr('No refund','Aucun remboursement');
+  }
   const label:Record<string,[string,string]>={
    paid:['Paid in full','Payé intégralement'],deposit_paid:['Deposit paid','Acompte ou frais payés'],
    partially_paid:['Partially paid','Partiellement payé'],authorized:['Authorized','Paiement autorisé'],

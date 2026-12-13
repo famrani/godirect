@@ -39,6 +39,7 @@ export class BookingDayPickerComponent implements OnChanges {
  @Input() after='';
  @Input() afterStart=false;
  @Input() privateAccess=false;
+ @Input() excludeBookingId='';
  @Output() valueChange=new EventEmitter<string>();
  open=false;loading=false;failed=false;
  today=parisDay(Date.now());
@@ -53,7 +54,7 @@ export class BookingDayPickerComponent implements OnChanges {
  get heading(){return new Intl.DateTimeFormat(this.language.currentLanguage,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(this.month+'-01T12:00:00Z'));}
  get weekdays(){const f=new Intl.DateTimeFormat(this.language.currentLanguage,{weekday:'short',timeZone:'UTC'});return Array.from({length:7},(_,i)=>f.format(Date.UTC(2024,0,1+i)));}
  format(key:string){return new Intl.DateTimeFormat(this.language.currentLanguage,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(key+'T12:00:00Z'));}
- ngOnChanges(changes:SimpleChanges){if(changes['assetId']||changes['assetType']||changes['after']){this.sequence++;this.open=false;}}
+ ngOnChanges(changes:SimpleChanges){if(changes['assetId']||changes['assetType']||changes['after']||changes['excludeBookingId']){this.sequence++;this.open=false;}}
  toggle(){if(this.open){this.open=false;this.sequence++;return;}this.today=parisDay(Date.now());const initialMonth=(this.value||this.after||this.today).slice(0,7);this.month=initialMonth<this.minimumMonth?this.minimumMonth:initialMonth;this.open=true;void this.load();}
  move(delta:number){if(delta<0&&this.month<=this.minimumMonth)return;const d=new Date(this.month+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+delta);this.month=d.toISOString().slice(0,7);void this.load();}
  select(key:string,trigger:HTMLButtonElement){if(this.disabled||this.loading||this.failed||this.unavailable.has(key)||key<this.today||this.afterStart&&key<this.after)return;this.open=false;this.valueChange.emit(key);trigger.focus();}
@@ -62,9 +63,10 @@ export class BookingDayPickerComponent implements OnChanges {
   const cells=monthCells(+this.month.slice(0,4),+this.month.slice(5)-1);
   this.cells=cells;this.loading=true;this.failed=false;this.unavailable=new Set();
   const shift=(key:string,n:number)=>new Date(Date.parse(key+'T00:00:00Z')+n*86400000).toISOString();
-  const params={start:shift(cells[0].key,-1),end:shift(cells[cells.length-1].key,2)};
+  const params:Record<string,string>={start:shift(cells[0].key,-1),end:shift(cells[cells.length-1].key,2)};
+  if(this.excludeBookingId)params.excludeBookingId=this.excludeBookingId;
   try{
-   const headers=this.privateAccess?await this.auth.headers():undefined;
+   const headers=this.privateAccess||this.excludeBookingId?await this.auth.headers():undefined;
    const data=await firstValueFrom(this.http.get<any>('/api/assets/'+[this.assetType,this.assetId].map(encodeURIComponent).join('/')+'/calendar',{params,headers}).pipe(timeout(12000)));
    if(request!==this.sequence)return;
    const events=(data.events||[]).filter((e:any)=>!['cancelled','canceled','rejected','refused'].includes(String(e.status||'').toLowerCase()));

@@ -6,7 +6,7 @@ import {bookingFee,bookingFeeStripeMode} from './booking-fee-policy.js';
 import {stripeTestNamespace} from './owner-stripe-mode.js';
 import {platformRentalPilot} from './platform-rental-payment.js';
 import {renterReviewCards,ratingSummary,stayReviewState} from './workspace-feedback.js';
-import {blocked,periodTotal} from './calendar-rates.js';
+import {billableDailyPeriods,blocked,periodTotal} from './calendar-rates.js';
 import {queueMobileAlert} from './mobile-alerts.js';
 import {customerScopeFilter,matchesSite,siteOrigin} from './portal-sites.js';
 import {portalFor} from './portal-policy.js';
@@ -143,7 +143,7 @@ export class BookingsService {
     const start = new Date(startAt), end = new Date(endAt);
     const ms = end.getTime() - start.getTime();
     if (!Number.isFinite(ms) || ms <= 0) throw new Error('invalid_booking_dates');
-    const quantity = Math.max(1, Math.ceil(ms / 86400000));
+    const quantity = billableDailyPeriods(ms);
     const basePrice = Number(asset?.pricing?.basePrice || 0);
     const cfg = asset?.bookingConfig || {};
     const additionalDriverAmount = additionalDriver ? Number(cfg?.extras?.additionalDriver?.pricePerDay || 0) * quantity : 0;
@@ -198,8 +198,8 @@ export class BookingsService {
   private resourcePrice(asset:any,startAt:string,endAt:string,type:'parking'|'property'|'pool'|'boat') {
     const start=new Date(startAt), end=new Date(endAt), ms=end.getTime()-start.getTime();
     if(!Number.isFinite(ms)||ms<=0) throw new Error('invalid_booking_dates');
-    const unit=String(asset?.pricing?.pricingUnit||'day');
-    const quantity=Math.max(1,Math.ceil(ms/(unit==='hour'?3600000:86400000)));
+    const unit=String(asset?.pricing?.pricingUnit||(type==='property'?'night':'day'));
+    const quantity=unit==='day'?billableDailyPeriods(ms):Math.max(1,Math.ceil(ms/(unit==='hour'?3600000:86400000)));
     const basePrice=Number(asset?.pricing?.basePrice||0), baseAmount=periodTotal(asset,startAt,quantity,unit==='hour');
     const {breakdown,rentalAmount}=this.priceLines(asset,type,baseAmount);
     const dep=asset?.paymentPolicy?.bookingDeposit||{type:'fixed',value:0};
@@ -416,6 +416,19 @@ export class BookingsService {
     if(result.missing||!result.committed)return res.status(failure).json({error:failure===404?'booking_not_found':reason});
     return res.json({ok:true,status:'cancellation_requested'});
   };
+  private recordReservationUpdate(root:any,booking:any,key:string|null,at:number,text:{fr:string;en:string}){
+    if(!key)return;
+    const threads=root.messageThreads||{};
+    if(!threads[booking.messageThreadId]){
+      const matches=Object.entries<any>(threads).filter(([,thread])=>
+        thread?.kind==='asset'&&thread.audience==='rental'&&thread.linkedBookingId===booking.id&&
+        thread.type===booking.assetType&&thread.assetId===booking.assetId&&
+        thread.ownerId===booking.ownerId&&thread.customerId===booking.customerId);
+      if(matches.length===1)booking.messageThreadId=matches[0][0];
+    }
+    return recordBookingAcceptance(root,booking,key,at,false,text);
+  }
+
   bookingDateChange=async(req:Request,res:Response)=>{
     const actor=await this.authenticatedCustomer(req,res);if(!actor)return;
     const {type,assetId,bookingId}=req.params;
@@ -425,10 +438,11 @@ export class BookingsService {
     if(!await matchesSite(this.firebase,String(req.headers.host||''),type,assetId))return res.status(404).json({error:'booking_not_found'});
     const parsed=z.discriminatedUnion('action',[
       z.object({action:z.literal('propose'),startAt:z.string(),endAt:z.string()}),
-      z.object({action:z.enum(['accept','decline']),proposalId:z.string().uuid()})
+      z.object({action:z.enum(['accept','decline','withdraw']),proposalId:z.string().uuid(),comment:z.string().trim().max(1000).optional()})
     ]).safeParse(req.body);
     if(!parsed.success)return res.status(400).json({error:'invalid_booking_changes'});
     const action=parsed.data,id=randomUUID();
+    const messageKey=this.firebase.db.ref('messageMessages').push().key;
     let failure='booking_not_found';
     const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
       failure='booking_not_found';
@@ -440,12 +454,13 @@ export class BookingsService {
       failure='date_change_conflict';
       if(action.action==='propose'){
         if(pending?.status==='pending')return;
-      }else if(!('proposalId' in action)||pending?.status!=='pending'||pending.id!==action.proposalId||pending.proposedBy===role)return;
+      }else if(!('proposalId' in action)||pending?.status!=='pending'||pending.id!==action.proposalId||
+        (action.action==='withdraw'?pending.proposedBy!==role:pending.proposedBy===role))return;
       const now=Date.now();
       const at=new Date(now).toISOString();
       let next={...b};
-      if(action.action==='decline'){
-        next.dateChangeProposal={...pending,status:'declined',resolvedAt:at};
+      if(action.action==='decline'||action.action==='withdraw'){
+        next.dateChangeProposal={...pending,status:action.action==='withdraw'?'withdrawn':'declined',resolvedAt:at};
       }else{
         failure='date_change_unavailable';
         if(!['pending','confirmed'].includes(b.status)||!(Date.parse(b.startAt)>now)||b.platformRental||
@@ -457,6 +472,10 @@ export class BookingsService {
         failure='invalid_booking_dates';
         if(!validBookingDates(startAt,endAt)||
            Date.parse(startAt)===Date.parse(b.startAt)&&Date.parse(endAt)===Date.parse(b.endAt))return;
+        const oldDuration=Date.parse(b.endAt)-Date.parse(b.startAt);
+        const proposedDuration=Date.parse(endAt)-Date.parse(startAt);
+        failure='date_change_too_long';
+        if(!(proposedDuration<=oldDuration))return;
         failure='asset_unavailable';
         if(blocked(asset,startAt,endAt)||Object.entries<any>(rows).some(([key,other])=>key!==bookingId&&
            !['cancelled','rejected'].includes(other.status)&&Date.parse(other.startAt)<Date.parse(endAt)&&Date.parse(other.endAt)>Date.parse(startAt)))return;
@@ -471,8 +490,26 @@ export class BookingsService {
       }
       next.updatedAt=new Date(Math.max(now,(Date.parse(b.updatedAt||b.createdAt)||0)+1)).toISOString();
       rows[bookingId]=next;
-      const event=action.action==='propose'?'booking.date_change_requested':action.action==='accept'?'booking.date_change_accepted':'booking.date_change_declined';
-      queueNotification(root,{kind:event,key:next.dateChangeProposal.id+'|'+event,type,assetId,bookingId,ownerId:b.ownerId,customerId:b.customerId,actorId:actor.uid});
+      const updates={
+        propose:{kind:'booking.date_change_requested',fr:'Nouvelles dates proposées',en:'New booking dates proposed'},
+        accept:{kind:'booking.date_change_accepted',fr:'Nouvelles dates acceptées',en:'New booking dates accepted'},
+        decline:{kind:'booking.date_change_declined',fr:'Proposition de dates refusée',en:'Date change declined'},
+        withdraw:{kind:'booking.date_change_withdrawn',fr:'Proposition de dates retirée',en:'Date change withdrawn'}
+      };
+      const update=updates[action.action];
+      const proposal=next.dateChangeProposal;
+      const comment='comment' in action&&(action.action==='accept'||action.action==='decline')?action.comment:'';
+      const note=comment?'\n\n'+comment:'';
+      const window=(locale:string)=>{
+        const format=new Intl.DateTimeFormat(locale,{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Paris'});
+        return format.format(new Date(proposal.startAt))+' → '+format.format(new Date(proposal.endAt));
+      };
+      const threadId=this.recordReservationUpdate(root,next,messageKey,now,{
+        fr:update.fr+' · '+window('fr-FR')+' (heure de Paris)'+note,
+        en:update.en+' · '+window('en-GB')+' (Paris time)'+note
+      });
+      queueNotification(root,{kind:update.kind,key:proposal.id+'|'+update.kind,type,assetId,bookingId,ownerId:b.ownerId,
+        customerId:b.customerId,actorId:actor.uid,...(threadId?{threadId}:{})});
       return root;
     });
     if(!result.committed)return res.status(failure==='booking_not_found'?404:409).json({error:failure});
@@ -671,6 +708,7 @@ export class BookingsService {
     }
     if(old.platformRental&&datesChanged&&!platformRentalPilot(String(startAt),String(endAt),old.platformRental.handoverV1===true))return res.status(409).json({error:'platform_rental_duration_not_available'});
     let failure='booking_changed_reload_required';
+    const changeMessageKey=this.firebase.db.ref('messageMessages').push().key;
     const acceptanceKey=admin&&p.status==='confirmed'?this.firebase.db.ref('messageMessages').push().key:null;
     const parent=this.bookingPath(type,String(old.assetId));
     const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
@@ -696,6 +734,12 @@ export class BookingsService {
         recordBookingAcceptance(root,next,acceptanceKey,Date.parse(next.updatedAt));
       }
       queueBookingChange(root,current,next,ownerApproved?uid:undefined);
+      if(Object.keys(changes).some(key=>JSON.stringify(current[key])!==JSON.stringify(next[key]))){
+        this.recordReservationUpdate(root,next,changeMessageKey,Date.parse(next.updatedAt),{
+          fr:'Les informations de la réservation ont été modifiées. Consultez le détail de la réservation.',
+          en:'The booking details were updated. Open the booking to see the changes.'
+        });
+      }
       if(Object.keys(changes).some(key=>JSON.stringify(current[key])!==JSON.stringify(next[key])))queueNotification(root,{key:next.id+'|'+next.updatedAt,kind:'booking.updated',type:String(type),assetId:String(old.assetId),bookingId:next.id,ownerId:next.ownerId,customerId:next.customerId,actorId:uid});
       root.bookings[type][String(old.assetId)]={...rows,[old.id]:next};root.managementAudit??={};root.managementAudit['edit_'+old.id+'_'+Date.parse(next.updatedAt)]={actorId:uid,ownerId:current.ownerId,assetType:type,assetId:old.assetId,bookingId:old.id,action:'booking.edit',at:next.updatedAt};return root;
     });

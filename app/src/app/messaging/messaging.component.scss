@@ -4,7 +4,18 @@
 
 .chat-layout.direct-layout{grid-template-columns:minmax(0,1fr)}
 
-.project-dates{display:flex;flex-wrap:wrap;gap:14px;margin:16px 0}.project-dates>p,.project-actions{flex-basis:100%}.project-dates input{padding:10px;border:1px solid #b5cbd4;border-radius:8px;max-width:100%;background:white;color:#143d4d}.project-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.project-actions a{padding:10px 14px;background:#14556a;color:white;border-radius:8px;text-decoration:none}
+.project-dates{display:flex;flex-wrap:wrap;gap:14px;margin:16px 0}
+.project-dates > label:has(> textarea) {
+  flex: 0 0 100%;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.project-dates > label > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 160px;
+  resize: vertical;
+}.project-dates>p,.project-actions{flex-basis:100%}.project-dates input{padding:10px;border:1px solid #b5cbd4;border-radius:8px;max-width:100%;background:white;color:#143d4d}.project-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.project-actions a{padding:10px 14px;background:#14556a;color:white;border-radius:8px;text-decoration:none}
 
 .conversation-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}.conversation-heading h2{flex:1;min-width:200px}.delete-action,.delete-message{background:transparent!important;color:#a42d2d!important;border:1px solid #dcbaba!important;border-radius:8px;padding:8px 10px;cursor:pointer}.delete-message{font-size:12px;margin-top:6px;min-height:32px}.deleted-message{font-style:italic;opacity:.75}.delete-action:disabled,.delete-message:disabled{opacity:.5;cursor:default}
 

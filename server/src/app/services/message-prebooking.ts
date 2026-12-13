@@ -24,7 +24,10 @@ export function bookingMessageContext(root:any,t:any):any {
  const id=t.kind==='reservation'?t.bookingId:t.linkedBookingId,b=root.bookings?.[t.type]?.[t.assetId]?.[id];
  if(!id||!b||b.ownerId!==t.ownerId||(t.audience==='rental'&&b.customerId!==t.customerId))return null;
  const state=advanceReservation(b);
- return {id,startAt:b.startAt,endAt:b.endAt,status:state.status,paymentStatus:state.paymentStatus,waitingFor:state.workflow?.waitingFor,guests:b.rental?.guests,pickupLocation:b.rental?.pickupLocation,returnLocation:b.rental?.returnLocation,additionalDriver:b.extras?.additionalDriver,childSeat:b.extras?.childSeat,rentalAmount:b.pricing?.rentalAmount,currency:b.pricing?.currency};
+ const proposal=b.dateChangeProposal;
+ const pending=t.audience==='rental'&&proposal?.status==='pending'&&['pending','confirmed'].includes(state.status)
+  ?{id:proposal.id,startAt:proposal.startAt,endAt:proposal.endAt,proposedBy:proposal.proposedBy}:undefined;
+ return {id,...(pending?{dateChangeProposal:pending}:{}),startAt:b.startAt,endAt:b.endAt,status:state.status,paymentStatus:state.paymentStatus,waitingFor:state.workflow?.waitingFor,guests:b.rental?.guests,pickupLocation:b.rental?.pickupLocation,returnLocation:b.rental?.returnLocation,additionalDriver:b.extras?.additionalDriver,childSeat:b.extras?.childSeat,rentalAmount:b.pricing?.rentalAmount,currency:b.pricing?.currency};
 }
 
 /** Write the acceptance in the customer conversation as part of the booking transaction. */

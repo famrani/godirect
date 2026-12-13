@@ -340,6 +340,56 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     }catch(e:any){this.error=this.explain(e);}finally{this.busy='';}
   }
   private localDate(value:string){const d=new Date(value);if(!Number.isFinite(d.getTime()))return '';const pad=(n:number)=>String(n).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
+  dateChangeTooLong(booking:any,start:string,end:string):boolean{
+    const original=Date.parse(booking.endAt)-Date.parse(booking.startAt);
+    const proposed=Date.parse(end)-Date.parse(start);
+    return proposed>0&&!(proposed<=original);
+  }
+  get dateChangeDurationMessage():string{
+    return this.reviewLabel(
+      'La nouvelle période dépasse la durée de la réservation actuelle. Choisissez une période plus courte ou de même durée.',
+      'The proposed period is longer than the current booking. Choose a shorter period or keep the same duration.'
+    );
+  }
+  dateChangeRangeState:'idle'|'checking'|'available'|'blocked'|'error'='idle';
+  private dateChangeRangeSequence=0;
+  async checkDateChangeRange(b:any){
+    const sequence=++this.dateChangeRangeSequence;
+    const draft=this.dateChangeDraft;
+    this.dateChangeRangeState='idle';
+    if(!draft||draft.bookingId!==b.id)return;
+    const start=Date.parse(draft.start),end=Date.parse(draft.end);
+    if(!(start>Date.now())||!(end>start))return;
+    if(this.dateChangeTooLong(b,draft.start,draft.end)){
+      this.dateChangeRangeState='blocked';
+      return;
+    }
+    this.dateChangeRangeState='checking';
+    const current=()=>sequence===this.dateChangeRangeSequence&&this.dateChangeDraft===draft;
+    const dayInParis=(time:number)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(time);
+    const url='/api/assets/'+[b.assetType,b.assetId].map(encodeURIComponent).join('/')+'/calendar';
+    try{
+      const headers=await this.auth.headers();
+      const chunk=60*86400000;
+      for(let from=start;from<end&&current();from+=chunk){
+        const to=Math.min(end,from+chunk);
+        const data=await firstValueFrom(this.http.get<any>(url,{headers,params:{
+          start:new Date(from).toISOString(),end:new Date(to).toISOString(),excludeBookingId:b.id
+        }}));
+        if(!current())return;
+        if(data.excludedBookingId!==b.id||!Array.isArray(data.events))throw new Error('calendar_scope');
+        const first=dayInParis(from),last=dayInParis(to-1);
+        const blockedDay=Object.entries<any>(data.days||{}).some(([day,value])=>day>=first&&day<=last&&value?.blocked);
+        if(blockedDay||data.events.some((event:any)=>Date.parse(event.startAt)<to&&Date.parse(event.endAt)>from)){
+          this.dateChangeRangeState='blocked';
+          return;
+        }
+      }
+      if(current())this.dateChangeRangeState='available';
+    }catch{
+      if(current())this.dateChangeRangeState='error';
+    }
+  }
   dateChangeDraft:{bookingId:string;start:string;end:string}|null=null;
   get dateChangeMinimum(){return this.localDate(new Date(Date.now()+60000).toISOString());}
   hasDateChangeParties(b:any):boolean{
@@ -357,13 +407,14 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   }
   beginDateChange(b:any){
     this.dateChangeDraft={bookingId:b.id,start:this.localDate(b.startAt),end:this.localDate(b.endAt)};
+    void this.checkDateChangeRange(b);
   }
-  async changeDates(b:any,action:'propose'|'accept'|'decline'){
+  async changeDates(b:any,action:'propose'|'accept'|'decline' | 'withdraw'){
     if(this.busy)return;
     const draft=this.dateChangeDraft;
     let payload:object={action,proposalId:b.dateChangeProposal?.id};
     if(action==='propose'){
-      if(!draft||draft.bookingId!==b.id)return;
+      if(!draft||draft.bookingId!==b.id||this.dateChangeRangeState!=='available')return;
       const start=new Date(draft.start),end=new Date(draft.end);
       if(!(start.getTime()>Date.now())||!(end>start)){
         this.error=this.reviewLabel('Choisissez un début futur et une fin postérieure.','Choose a future start and an end after it.');
@@ -415,7 +466,26 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   cancellationTarget:any=null;
   cancellationNotice='';
   cancellationRefundPercent:number|null=null;
+  hasCancellationPayment(b:any):boolean{
+    if(!b)return false;
+    return !!b.acceptedOffer?.paidIntentId||
+      (Number(b.bookingDeposit)>0&&b.workflow?.depositPaid===true)||
+      (Number(b.balanceAmount)>0&&b.workflow?.balancePaid===true)||
+      (Number(b.cashSettlement?.cashMinor)>0&&!!b.cashSettlement?.receivedAt&&!b.cashSettlement?.rentReturnedAt)||
+      ['paid','fully_paid','balance_paid','deposit_paid','partially_paid'].includes(b.paymentStatus);
+  }
   get cancellationCopy(){
+    if(this.cancellationTarget&&!this.hasCancellationPayment(this.cancellationTarget)){
+      return {
+        section:this.reviewLabel('Réservation','Booking'),
+        title:this.reviewLabel('Demander l’annulation ?', 'Request cancellation?'),
+        intro:this.reviewLabel('Votre demande d’annulation sera transmise au propriétaire.','Your cancellation request will be sent to the owner.'),
+        note:this.reviewLabel('Aucun paiement n’a été encaissé pour cette réservation.','No payment has been collected for this booking.'),
+        keep:this.reviewLabel('Garder la réservation','Keep booking'),
+        send:this.reviewLabel('Envoyer la demande','Send request'),
+        sent:this.reviewLabel('Demande d’annulation envoyée.','Cancellation request sent.')
+      };
+    }
     if(this.cancellationTarget?.cancellationPolicyVersion===1){
       const booking=this.cancellationTarget;
       const percent=this.cancellationRefundPercent??0;
