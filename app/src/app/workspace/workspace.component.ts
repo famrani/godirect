@@ -51,11 +51,72 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  reservationReference(b:any){return bookingReference(b.bookingId||b.id);}
  get showReferenceSearch(){return ['reservations','bookings'].includes(this.kind);}
  get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>(!this.showReferenceSearch||matchesBookingReference(b.bookingId||b.id,this.bookingReferenceSearch))&&(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
+ revenue:{year:number;years:number[];test:boolean;totals:Record<string,number>;rows:{bookingId:string;assetName:string;transferredAt:string;currency:string;netMinor:number}[]}|null=null;
+ revenueYear:number|null=null;
+ revenueYears:number[]=[];
+ private revenueSequence=0;
+ revenueLoading=false;
+ revenueError=false;
+ private async loadBookingRevenue(uid:string,headers:Awaited<ReturnType<ReservationAuthService['headers']>>,request:number){
+  const sequence=++this.revenueSequence;
+  this.revenue=null;this.revenueError=false;this.revenueLoading=true;
+  const params:Record<string,string>={};
+  if(this.revenueYear!==null)params.year=String(this.revenueYear);
+  try{
+   const report=await firstValueFrom(this.http.get<NonNullable<WorkspaceComponent['revenue']>>(
+    '/api/owners/'+encodeURIComponent(uid)+'/booking-revenue',{headers,params}).pipe(timeout(30000)));
+   if(request===this.request&&sequence===this.revenueSequence&&this.access.authenticatedUid===uid){
+    this.revenue=report;
+    this.revenueYear=report.year;
+    this.revenueYears=report.years;
+   }
+  }catch{
+   if(request===this.request&&sequence===this.revenueSequence)this.revenueError=true;
+  }finally{
+   if(request===this.request&&sequence===this.revenueSequence){this.revenueLoading=false;this.changeDetector.markForCheck();}
+  }
+ }
+ async changeRevenueYear(year:number){
+  const request=this.request,uid=this.uid;
+  if(!this.revenueYears.includes(year)||this.access.authenticatedUid!==uid)return;
+  this.revenueYear=year;
+  try{
+   const headers=await this.auth.headers();
+   if(request===this.request&&this.revenueYear===year&&this.access.authenticatedUid===uid)
+    await this.loadBookingRevenue(uid,headers,request);
+  }catch{
+   if(request===this.request&&this.revenueYear===year){this.revenue=null;this.revenueError=true;this.changeDetector.markForCheck();}
+  }
+ }
+ get revenueTotals(){return Object.entries(this.revenue?.totals||{});}
+ revenueMajor(minor:number,currency:string){
+  const precision=new Intl.NumberFormat('fr-FR',{style:'currency',currency}).resolvedOptions().maximumFractionDigits??2;
+  return minor/10**precision;
+ }
+ downloadBookingRevenue(){
+  const report=this.revenue;
+  if(!report?.rows.length||report.year!==this.revenueYear||this.access.authenticatedUid!==this.uid)return;
+  const cell=(value:string)=>'"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(value)?"'":"")+value.replace(/"/g,'""')+'"';
+  const lines=[
+   [this.fr('Reference','Référence'),this.fr('Listing','Bien'),this.fr('Transfer date (Paris)','Date du transfert (Paris)'),this.fr('Net amount transferred','Montant net transféré'),this.fr('Currency','Devise'),this.fr('Mode','Mode')],
+   ...report.rows.map(row=>[bookingReference(row.bookingId),row.assetName,this.reservationDate(row.transferredAt),
+    String(this.revenueMajor(row.netMinor,row.currency)).replace('.',','),row.currency,report.test?'test':'live'])
+  ];
+  const url=URL.createObjectURL(new Blob(['\ufeff'+lines.map(line=>line.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');
+  link.href=url;link.download='GoDirect-revenus-'+report.year+(report.test?'-test':'')+'.csv';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
  bookingTab:'current'|'history'='current';
  get bookingTabsVisible(){
   return this.showReferenceSearch&&!this.bookingReferenceSearch.trim()&&!this.route.snapshot.queryParamMap.get('bookingId');
  }
+ futureCompletedBooking(booking:any,now=Date.now()):boolean{
+  return booking.status==='completed'&&Date.parse(booking.endAt)>now;
+ }
  private isBookingHistory(booking:any,now:number):boolean{
+  if(this.futureCompletedBooking(booking,now))return false;
   return ['completed','cancelled','canceled','rejected','refused'].includes(String(booking.status).toLowerCase())||
    Date.parse(booking.endAt)<=now;
  }
@@ -75,7 +136,7 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
   const groups=this.bookingGroups;
   return this.bookingTabsVisible?groups[this.bookingTab]:[...groups.current,...groups.history];
  }
- trackBooking(_index:number,b:any){return this.reviewKey(b);}
+ trackBooking(_index:number,b:any){return [b.assetType,b.assetId,b.id||b.bookingId].join('/');}
  pendingReviews:any[]=[];
  pendingUnavailable=false;
  get reviewsPath(){
@@ -100,9 +161,11 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
   return amount + fee;
  }
  detail(b:any){return assetLink(b,this.owner?'admin/reservations':'my-bookings');}
- async refresh(){const request=++this.request;this.loading=true;this.needsLogin=false;this.error='';this.rows=[];this.clickAndBoat=null;this.reviewRow=null;const ratingsPage=this.kind==='ratings',deadline=Date.now()+15000;
+ async refresh(){const request=++this.request;this.loading=true;this.revenue=null;this.revenueLoading=false;this.revenueError=false;this.needsLogin=false;this.error='';this.rows=[];this.clickAndBoat=null;this.reviewRow=null;const ratingsPage=this.kind==='ratings',deadline=Date.now()+15000;
   const wait=<T>(task:Promise<T>|import('rxjs').Observable<T>):Promise<T>=>firstValueFrom(ratingsPage?from(task).pipe(timeout({first:Math.max(1,deadline-Date.now())})):from(task));
-  try{const user=await wait(this.auth.user()),uid=user.uid,headers=await wait(this.auth.headers());this.uid=uid;
+  try{const user=await wait(this.auth.user()),uid=user.uid,headers=await wait(this.auth.headers());if(this.uid&&this.uid!==uid){this.revenueYear=null;this.revenueYears=[];}
+  this.uid=uid;
+  if(request===this.request&&this.owner&&this.kind==='reservations'&&!this.concierge)void this.loadBookingRevenue(uid,headers,request);
   this.pendingReviews=[];this.pendingUnavailable=false;
   const pending=ratingsPage&&!this.concierge
    ?wait(this.http.get<any[]>(this.owner?`/api/owners/${encodeURIComponent(uid)}/bookings`:'/api/me/bookings',{headers})).catch(()=>null)

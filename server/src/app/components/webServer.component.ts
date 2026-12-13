@@ -251,6 +251,7 @@ export class WebServerComponent {
     this.app.delete('/api/admin/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.adminBookingDelete));
     this.app.post('/api/me/bookings/:type/:assetId/:bookingId/date-change', this.asyncRoute(this.bookings.bookingDateChange));
     this.app.get('/api/customers/:customerId/bookings', this.asyncRoute(this.bookings.customerBookings));
+    this.app.get('/api/owners/:ownerId/booking-revenue', this.asyncRoute(this.bookings.ownerBookingRevenue));
     this.app.get('/api/owners/:ownerId/bookings', this.asyncRoute(this.bookings.ownerBookings));
 
     this.app.get('/api/stripe/connect/test/callback', this.asyncRoute(this.owners.oauthCallback));

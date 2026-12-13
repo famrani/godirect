@@ -60,6 +60,22 @@
     </div>
   </article>
 </div>
+<section *ngIf="owner && kind==='reservations' && !concierge && uid && !needsLogin" class="booking-revenue" aria-labelledby="booking-revenue-title">
+  <h2 id="booking-revenue-title">{{fr('Net revenue','Revenus nets')}}<ng-container *ngIf="revenue as report"> · {{report.year}}</ng-container></h2>
+  <label *ngIf="revenueYears.length">{{fr('Year','Année')}}
+    <select [ngModel]="revenueYear" (ngModelChange)="changeRevenueYear($event)">
+      <option *ngFor="let year of revenueYears" [ngValue]="year">{{year}}</option>
+    </select>
+  </label>
+  <p *ngIf="revenueLoading" role="status">{{fr('Loading Stripe transfers…','Chargement des transferts Stripe…')}}</p>
+  <p *ngIf="revenueError" role="alert">{{fr('Could not load revenue. Use Refresh to try again.','Impossible de charger les revenus. Clique sur Actualiser pour réessayer.')}}</p>
+  <ng-container *ngIf="revenue as report">
+    <strong class="booking-revenue-total" *ngFor="let total of revenueTotals">{{revenueMajor(total[1],total[0]) | currency:total[0]}}</strong>
+    <p *ngIf="!report.rows.length">{{fr('No confirmed transfers for the selected year.','Aucun transfert confirmé pour l’année sélectionnée.')}}</p>
+    <p>{{fr('Net GoDirect transfers to Stripe Connect, across all your listings.','Transferts nets GoDirect vers Stripe Connect, tous vos biens confondus.')}} <strong *ngIf="report.test">{{fr('Stripe test mode','Mode test Stripe')}}</strong></p>
+    <button type="button" (click)="downloadBookingRevenue()" [disabled]="!report.rows.length">{{fr('Download summary (CSV)','Télécharger le récapitulatif (CSV)')}}</button>
+  </ng-container>
+</section>
 <label *ngIf="showReferenceSearch && uid && !needsLogin">
   {{fr('Find by booking reference','Retrouver une réservation par son numéro')}}
   <input type="search" [(ngModel)]="bookingReferenceSearch" placeholder="GD-12345678" autocomplete="off" spellcheck="false">
@@ -81,7 +97,7 @@
 </div><p class="booking-customer" *ngIf="owner && kind==='reservations'"><strong>{{fr('Customer','Locataire')}} :</strong> {{b.customerName?.trim() || fr('Name not provided','Nom non renseigné')}}</p><ng-container *ngIf="kind!=='ratings'"><dl *ngIf="kind==='bookings'||kind==='reservations'; else otherRecordStatus" class="reservation-card-details">
   <div><dt>{{fr('Start date','Date de début')}}</dt><dd>{{reservationDate(b.startAt || b.outingDate)}}</dd></div>
   <div><dt>{{fr('End date','Date de fin')}}</dt><dd>{{reservationDate(b.endAt)}}</dd></div>
-  <div><dt>{{fr('Reservation','Réservation')}}</dt><dd>{{reservationStateLabel(b.status)}}</dd></div>
+  <div><dt>{{fr('Reservation','Réservation')}}</dt><dd>{{futureCompletedBooking(b)?fr('Status to verify','Statut à vérifier'):reservationStateLabel(b.status)}}</dd></div>
   <div><dt>{{fr('Payment','Paiement')}}</dt><dd>{{reservationPaymentLabel(b)}}</dd></div>
 </dl>
 <div class="review-card" *ngIf="kind!=='payments' && (b.reviewSubmitted || b.reviewLocked)">

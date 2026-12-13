@@ -139,3 +139,14 @@
   .compact-booking .reservation-card-details { grid-column: 2; grid-row: 1; }
   .compact-booking .reservation-open { grid-column: 3; grid-row: 1; justify-self: end; }
 }
+
+.booking-revenue {
+  margin-block: 1.25rem;
+  padding: clamp(1rem, 3vw, 1.6rem);
+  border: 1px solid #d5e6dc;
+  border-radius: 12px;
+  background: #edf5ef;
+}
+.booking-revenue h2 { margin: 0 0 .45rem; font-size: 1rem; }
+.booking-revenue-total { display: block; font-size: clamp(1.65rem, 4vw, 2.45rem); }
+.booking-revenue p { margin-block: .45rem .8rem; }

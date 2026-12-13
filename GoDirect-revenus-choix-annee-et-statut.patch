@@ -1,0 +1,115 @@
+diff --git a/app/src/app/workspace/workspace.component.html b/app/src/app/workspace/workspace.component.html
+index 34e28f1..582c043 100644
+--- a/app/src/app/workspace/workspace.component.html
++++ b/app/src/app/workspace/workspace.component.html
+@@ -64,2 +64,7 @@
+   <h2 id="booking-revenue-title">{{fr('Net revenue','Revenus nets')}}<ng-container *ngIf="revenue as report"> · {{report.year}}</ng-container></h2>
++  <label *ngIf="revenueYears.length">{{fr('Year','Année')}}
++    <select [ngModel]="revenueYear" (ngModelChange)="changeRevenueYear($event)">
++      <option *ngFor="let year of revenueYears" [ngValue]="year">{{year}}</option>
++    </select>
++  </label>
+   <p *ngIf="revenueLoading" role="status">{{fr('Loading Stripe transfers…','Chargement des transferts Stripe…')}}</p>
+@@ -68,3 +73,3 @@
+     <strong class="booking-revenue-total" *ngFor="let total of revenueTotals">{{revenueMajor(total[1],total[0]) | currency:total[0]}}</strong>
+-    <p *ngIf="!report.rows.length">{{fr('No confirmed transfers this year.','Aucun transfert confirmé cette année.')}}</p>
++    <p *ngIf="!report.rows.length">{{fr('No confirmed transfers for the selected year.','Aucun transfert confirmé pour l’année sélectionnée.')}}</p>
+     <p>{{fr('Net GoDirect transfers to Stripe Connect, across all your listings.','Transferts nets GoDirect vers Stripe Connect, tous vos biens confondus.')}} <strong *ngIf="report.test">{{fr('Stripe test mode','Mode test Stripe')}}</strong></p>
+@@ -94,3 +99,3 @@
+   <div><dt>{{fr('End date','Date de fin')}}</dt><dd>{{reservationDate(b.endAt)}}</dd></div>
+-  <div><dt>{{fr('Reservation','Réservation')}}</dt><dd>{{reservationStateLabel(b.status)}}</dd></div>
++  <div><dt>{{fr('Reservation','Réservation')}}</dt><dd>{{futureCompletedBooking(b)?fr('Status to verify','Statut à vérifier'):reservationStateLabel(b.status)}}</dd></div>
+   <div><dt>{{fr('Payment','Paiement')}}</dt><dd>{{reservationPaymentLabel(b)}}</dd></div>
+diff --git a/app/src/app/workspace/workspace.component.ts b/app/src/app/workspace/workspace.component.ts
+index 959e3ce..bd24925 100644
+--- a/app/src/app/workspace/workspace.component.ts
++++ b/app/src/app/workspace/workspace.component.ts
+@@ -53,3 +53,6 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
+  get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>(!this.showReferenceSearch||matchesBookingReference(b.bookingId||b.id,this.bookingReferenceSearch))&&(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
+- revenue:{year:number;test:boolean;totals:Record<string,number>;rows:{bookingId:string;assetName:string;transferredAt:string;currency:string;netMinor:number}[]}|null=null;
++ revenue:{year:number;years:number[];test:boolean;totals:Record<string,number>;rows:{bookingId:string;assetName:string;transferredAt:string;currency:string;netMinor:number}[]}|null=null;
++ revenueYear:number|null=null;
++ revenueYears:number[]=[];
++ private revenueSequence=0;
+  revenueLoading=false;
+@@ -57,11 +60,30 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
+  private async loadBookingRevenue(uid:string,headers:Awaited<ReturnType<ReservationAuthService['headers']>>,request:number){
+-  this.revenueLoading=true;
++  const sequence=++this.revenueSequence;
++  this.revenue=null;this.revenueError=false;this.revenueLoading=true;
++  const params:Record<string,string>={};
++  if(this.revenueYear!==null)params.year=String(this.revenueYear);
+   try{
+    const report=await firstValueFrom(this.http.get<NonNullable<WorkspaceComponent['revenue']>>(
+-    '/api/owners/'+encodeURIComponent(uid)+'/booking-revenue',{headers}).pipe(timeout(30000)));
+-   if(request===this.request&&this.access.authenticatedUid===uid)this.revenue=report;
++    '/api/owners/'+encodeURIComponent(uid)+'/booking-revenue',{headers,params}).pipe(timeout(30000)));
++   if(request===this.request&&sequence===this.revenueSequence&&this.access.authenticatedUid===uid){
++    this.revenue=report;
++    this.revenueYear=report.year;
++    this.revenueYears=report.years;
++   }
+   }catch{
+-   if(request===this.request)this.revenueError=true;
++   if(request===this.request&&sequence===this.revenueSequence)this.revenueError=true;
+   }finally{
+-   if(request===this.request){this.revenueLoading=false;this.changeDetector.markForCheck();}
++   if(request===this.request&&sequence===this.revenueSequence){this.revenueLoading=false;this.changeDetector.markForCheck();}
++  }
++ }
++ async changeRevenueYear(year:number){
++  const request=this.request,uid=this.uid;
++  if(!this.revenueYears.includes(year)||this.access.authenticatedUid!==uid)return;
++  this.revenueYear=year;
++  try{
++   const headers=await this.auth.headers();
++   if(request===this.request&&this.revenueYear===year&&this.access.authenticatedUid===uid)
++    await this.loadBookingRevenue(uid,headers,request);
++  }catch{
++   if(request===this.request&&this.revenueYear===year){this.revenue=null;this.revenueError=true;this.changeDetector.markForCheck();}
+   }
+@@ -75,3 +97,3 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
+   const report=this.revenue;
+-  if(!report?.rows.length||this.access.authenticatedUid!==this.uid)return;
++  if(!report?.rows.length||report.year!==this.revenueYear||this.access.authenticatedUid!==this.uid)return;
+   const cell=(value:string)=>'"'+(/^[\s]*[=+@-]|^[\t\r\n]/.test(value)?"'":"")+value.replace(/"/g,'""')+'"';
+@@ -92,3 +114,7 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
+  }
++ futureCompletedBooking(booking:any,now=Date.now()):boolean{
++  return booking.status==='completed'&&Date.parse(booking.endAt)>now;
++ }
+  private isBookingHistory(booking:any,now:number):boolean{
++  if(this.futureCompletedBooking(booking,now))return false;
+   return ['completed','cancelled','canceled','rejected','refused'].includes(String(booking.status).toLowerCase())||
+@@ -139,3 +165,4 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
+   const wait=<T>(task:Promise<T>|import('rxjs').Observable<T>):Promise<T>=>firstValueFrom(ratingsPage?from(task).pipe(timeout({first:Math.max(1,deadline-Date.now())})):from(task));
+-  try{const user=await wait(this.auth.user()),uid=user.uid,headers=await wait(this.auth.headers());this.uid=uid;
++  try{const user=await wait(this.auth.user()),uid=user.uid,headers=await wait(this.auth.headers());if(this.uid&&this.uid!==uid){this.revenueYear=null;this.revenueYears=[];}
++  this.uid=uid;
+   if(request===this.request&&this.owner&&this.kind==='reservations'&&!this.concierge)void this.loadBookingRevenue(uid,headers,request);
+diff --git a/server/src/app/services/bookings.service.ts b/server/src/app/services/bookings.service.ts
+index 581688f..fe15d72 100644
+--- a/server/src/app/services/bookings.service.ts
++++ b/server/src/app/services/bookings.service.ts
+@@ -309,3 +309,8 @@ export class BookingsService {
+     const yearOf=(ms:number)=>Number(new Intl.DateTimeFormat('fr-FR',{year:'numeric',timeZone:'Europe/Paris'}).format(ms));
+-    const year=yearOf(Date.now());
++    const currentYear=yearOf(Date.now());
++    const rawYear=req.query.year;
++    if(rawYear!==undefined&&(typeof rawYear!=='string'||!/^\d{4}$/.test(rawYear)||Number(rawYear)<1970||Number(rawYear)>currentYear))
++      return res.status(400).json({error:'invalid_revenue_year'});
++    const year=rawYear===undefined?currentYear:Number(rawYear);
++    const years=new Set([currentYear,year]);
+     const bookings=await this.bookingsForIndex('bookingsByOwner',ownerId);
+@@ -332,3 +337,5 @@ export class BookingsService {
+         const timestamp=transfer.created*1000;
+-        if(yearOf(timestamp)!==year)return null;
++        const transferYear=yearOf(timestamp);
++        if(transferYear<=currentYear)years.add(transferYear);
++        if(transferYear!==year)return null;
+         return {bookingId:String(candidate.booking.id),assetName:String(candidate.booking.assetName||candidate.booking.assetId),
+@@ -341,3 +348,3 @@ export class BookingsService {
+     for(const row of rows)totals[row.currency]=(totals[row.currency]||0)+row.netMinor;
+-    return res.json({year,test:!live,totals,rows:rows.sort((a,b)=>b.transferredAt.localeCompare(a.transferredAt))});
++    return res.json({year,years:[...years].sort((a,b)=>b-a),test:!live,totals,rows:rows.sort((a,b)=>b.transferredAt.localeCompare(a.transferredAt))});
+   };

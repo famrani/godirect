@@ -298,6 +298,56 @@ export class BookingsService {
     const [owner,client]=await Promise.all(['owner','client'].map(author=>this.firebase.db.ref(key+author).once('value')));
     return {...view,...stayReviewState(b,role,owner.val(),client.val())};
   }
+  ownerBookingRevenue=async(req:Request,res:Response)=>{
+    res.setHeader('Cache-Control','private, no-store');
+    const user=await this.authenticatedCustomer(req,res);if(!user)return;
+    const ownerId=String(req.params.ownerId);
+    if(user.uid!==ownerId)return res.status(403).json({error:'owner_required'});
+    if(!this.stripe)return res.status(503).json({error:'booking_revenue_unavailable'});
+    const stripe=this.stripe;
+    const live=bookingFeeStripeMode()==='live';
+    const yearOf=(ms:number)=>Number(new Intl.DateTimeFormat('fr-FR',{year:'numeric',timeZone:'Europe/Paris'}).format(ms));
+    const currentYear=yearOf(Date.now());
+    const rawYear=req.query.year;
+    if(rawYear!==undefined&&(typeof rawYear!=='string'||!/^\d{4}$/.test(rawYear)||Number(rawYear)<1970||Number(rawYear)>currentYear))
+      return res.status(400).json({error:'invalid_revenue_year'});
+    const year=rawYear===undefined?currentYear:Number(rawYear);
+    const years=new Set([currentYear,year]);
+    const bookings=await this.bookingsForIndex('bookingsByOwner',ownerId);
+    const candidates=bookings.filter(b=>b.ownerId===ownerId&&(!b.stripeMode||(b.stripeMode==='live')===live))
+      .flatMap(b=>{
+        const offer=b.acceptedOffer, checkout=b.platformRental?.checkout;
+        if(offer?.state==='transferred'&&offer.transferId&&offer.paidIntentId&&offer.payoutAccount)
+          return [{booking:b,id:offer.transferId,destination:offer.payoutAccount,group:'gd-offer-'+offer.paidIntentId}];
+        if(b.platformRental?.state==='transferred'&&b.platformRental.transferId&&checkout?.accountId&&checkout.attempt)
+          return [{booking:b,id:b.platformRental.transferId,destination:checkout.accountId,group:'gd_rental_'+checkout.attempt}];
+        return [];
+      });
+    const rows:{bookingId:string;assetName:string;transferredAt:string;currency:string;netMinor:number}[]=[];
+    const seen=new Set<string>();
+    for(let i=0;i<candidates.length;i+=5){
+      const results=await Promise.all(candidates.slice(i,i+5).map(async candidate=>{
+        if(seen.has(candidate.id))return null;
+        seen.add(candidate.id);
+        const transfer=await stripe.transfers.retrieve(candidate.id);
+        if(transfer.destination!==candidate.destination||transfer.transfer_group!==candidate.group||
+           transfer.livemode!==live||!Number.isSafeInteger(transfer.amount)||!Number.isSafeInteger(transfer.amount_reversed)||
+           transfer.amount_reversed<0||transfer.amount_reversed>transfer.amount||!/^[a-z]{3}$/.test(transfer.currency))
+          throw new Error('booking_revenue_transfer_mismatch');
+        const timestamp=transfer.created*1000;
+        const transferYear=yearOf(timestamp);
+        if(transferYear<=currentYear)years.add(transferYear);
+        if(transferYear!==year)return null;
+        return {bookingId:String(candidate.booking.id),assetName:String(candidate.booking.assetName||candidate.booking.assetId),
+          transferredAt:new Date(timestamp).toISOString(),currency:transfer.currency.toUpperCase(),
+          netMinor:transfer.amount-transfer.amount_reversed};
+      }));
+      for(const row of results)if(row)rows.push(row);
+    }
+    const totals:Record<string,number>={};
+    for(const row of rows)totals[row.currency]=(totals[row.currency]||0)+row.netMinor;
+    return res.json({year,years:[...years].sort((a,b)=>b-a),test:!live,totals,rows:rows.sort((a,b)=>b.transferredAt.localeCompare(a.transferredAt))});
+  };
   ownerBookings=async(req:Request,res:Response)=>{const user=await this.authenticatedCustomer(req,res);if(!user)return;const id=String(req.params.ownerId);if(id!==user.uid)return res.status(403).json({error:'owner_required'});const [rows,assets]=await Promise.all([this.bookingsForIndex('bookingsByOwner',id),this.firebase.db.ref('assets').once('value').then(s=>s.val())]);return res.json(await Promise.all(rows.filter(b=>{const a=assets?.[b.assetType]?.[b.assetId];return b.ownerId===id&&a?.ownerId===id&&!a.deletedAt;}).map(b=>this.reviewableBooking(b,'owner'))));};
   // R21: Firebase ID token is verified server-side. Never trust an ownerId from the request.
   private async ownedBooking(req:Request,res:Response):Promise<{asset:any;booking:any;path:string}|null> {
