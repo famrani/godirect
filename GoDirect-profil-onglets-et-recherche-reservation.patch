@@ -1,0 +1,140 @@
+diff --git a/app/src/app/services/booking-reference.ts b/app/src/app/services/booking-reference.ts
+index efd3cee..df28c24 100644
+--- a/app/src/app/services/booking-reference.ts
++++ b/app/src/app/services/booking-reference.ts
+@@ -5,8 +5,12 @@ export function bookingReference(id: unknown): string {
+ 
++export function bookingReferenceQuery(search: string): string {
++  return search.trim().toLowerCase().replace(/^gd(?:\s*[-–—]\s*|\s+|$)/, '');
++}
++
+ export function matchesBookingReference(id: unknown, search: string): boolean {
+-  const value=search.trim().toLowerCase();
++  const value=bookingReferenceQuery(search);
+   if(!value)return true;
+-  const reference=bookingReference(id).toLowerCase();
+-  return !!reference&&(value===reference||value===reference.slice(3)||
+-    (typeof id==='string'&&value===id.toLowerCase()));
++  if(typeof id!=='string'||!id)return false;
++  return bookingReference(id).slice(3).toLowerCase().startsWith(value)||
++    id.toLowerCase()===search.trim().toLowerCase();
+ }
+diff --git a/app/src/app/workspace/workspace.component.html b/app/src/app/workspace/workspace.component.html
+index 0fcc58d..5145323 100644
+--- a/app/src/app/workspace/workspace.component.html
++++ b/app/src/app/workspace/workspace.component.html
+@@ -14,4 +14,34 @@
+ <ng-container *ngIf="access.authenticatedUid===uid">
+-<app-owner-identity *ngIf="uid && kind==='profile' && access.isOwner && access.viewMode==='owner'" context="profile" [profilePhone]="profile.phone || ''"></app-owner-identity>
+-<form *ngIf="kind==='profile'&&!loading" (ngSubmit)="save()"><app-profile-roles [refreshKey]="uid"></app-profile-roles>
++<ng-container *ngIf="kind==='profile' && uid && !loading">
++  <nav class="profile-sections" [attr.aria-label]="fr('Profile sections','Rubriques du profil')">
++    <button type="button" [attr.aria-pressed]="profileSection==='verification'" (click)="profileSection='verification'">{{fr('Verifications','Vérifications')}}</button>
++    <button type="button" [attr.aria-pressed]="profileSection==='personal'" (click)="profileSection='personal'">{{fr('Personal information','Informations personnelles')}}</button>
++    <button type="button" [attr.aria-pressed]="profileSection==='payments'" (click)="profileSection='payments'">{{fr('Payments','Paiements')}}</button>
++  </nav>
++  <section class="profile-panel" *ngIf="profileSection==='verification'">
++    <h2>{{fr('Verification status','État des vérifications')}}</h2>
++    <p *ngIf="profile.email">{{profile.email}} · {{verifiedEmail===null ? fr('Verification status unavailable','Statut de vérification indisponible') : emailVerified ? fr('Email verified','E-mail vérifié') : fr('Email not verified','E-mail non vérifié')}}</p>
++    <p *ngIf="phoneVerified" class="profile-verified">✓ {{fr('Phone verified','Téléphone vérifié')}}</p>
++    <ng-container *ngIf="phoneVerificationOptional===false && verifiedPhone!==null && !phoneVerified">
++      <p *ngIf="!profile.phone || phoneEditPending; else verifySavedPhone">
++        {{fr('Save your number in Personal information before verifying it.','Enregistre ton numéro dans Informations personnelles avant de le vérifier.')}}
++      </p>
++      <ng-template #verifySavedPhone>
++        <a *ngIf="access.onOwnerSite;else verifyOnPlatform" class="profile-phone-action" href="/api/customer-entry/start?mode=verify&amp;returnUrl=%2Faccount%2Fprofile">{{fr('Verify by SMS','Vérifier par SMS')}}</a>
++        <ng-template #verifyOnPlatform><a class="profile-phone-action" routerLink="/account/verify-phone" [queryParams]="phoneVerificationQuery">{{fr('Verify by SMS','Vérifier par SMS')}}</a></ng-template>
++      </ng-template>
++    </ng-container>
++    <app-owner-identity *ngIf="uid && kind==='profile' && access.isOwner && access.viewMode==='owner'" context="profile" [profilePhone]="profile.phone || ''"></app-owner-identity>
++  </section>
++  <section class="profile-panel" *ngIf="profileSection==='payments'">
++    <h2>{{fr('Payment activity','Activité de paiement')}}</h2>
++    <div class="profile-payment-links">
++      <ng-container *ngIf="access.isOwner && access.viewMode==='owner'; else renterPayments">
++        <a class="profile-phone-action" routerLink="/owner/activity/payments">{{fr('Booking payments','Paiements des réservations')}}</a>
++        <a class="profile-phone-action" routerLink="/owner/payments">{{fr('Manage my Stripe account','Gérer mon compte Stripe')}}</a>
++      </ng-container>
++      <ng-template #renterPayments><a class="profile-phone-action" routerLink="/account/payments">{{fr('View my payments','Voir mes paiements')}}</a></ng-template>
++    </div>
++  </section>
++<form class="profile-panel" [hidden]="profileSection!=='personal'" (ngSubmit)="save()"><app-profile-roles [refreshKey]="uid"></app-profile-roles>
+ <section class="profile-avatar"><h2>{{fr('Profile photo','Photo de profil')}}</h2>
+@@ -25,20 +55,5 @@
+ <p *ngIf="avatarNotice" role="status">{{avatarNotice}}</p></section><label>{{t('firstname')}}<input name="firstname" [(ngModel)]="profile.firstname" maxlength="120"></label><label>{{t('lastname')}}<input name="lastname" [(ngModel)]="profile.lastname" maxlength="120"></label><label for="profile-email">Email<input id="profile-email" type="email" autocomplete="email" [value]="profile.email||''" readonly></label>
+-<p *ngIf="verifiedEmail!==null && profile.email" class="profile-verification-status" aria-live="polite">
+-  <span *ngIf="emailVerified;else unverifiedEmail" class="profile-verified"><span aria-hidden="true">✓</span> {{fr('Email verified','E-mail vérifié')}}</span>
+-  <ng-template #unverifiedEmail><span>{{fr('Email not verified','E-mail non vérifié')}}</span></ng-template>
+-</p>
+-<div class="profile-phone">
+-  <label for="profile-phone">{{t('phone')}}</label>
+-  <div class="profile-phone-row">
+-    <input id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32" aria-describedby="profile-phone-status">
+-    <ng-container *ngIf="uid && verifiedPhone!==null && phoneVerificationOptional===false && !phoneEditPending && !phoneVerified">
+-      <a *ngIf="access.onOwnerSite;else verifyOnPlatform" class="profile-phone-action" href="/api/customer-entry/start?mode=verify&amp;returnUrl=%2Faccount%2Fprofile">{{fr('Verify by SMS','Vérifier par SMS')}}</a>
+-      <ng-template #verifyOnPlatform><a class="profile-phone-action" routerLink="/account/verify-phone" [queryParams]="phoneVerificationQuery">{{fr('Verify by SMS','Vérifier par SMS')}}</a></ng-template>
+-    </ng-container>
+-  </div>
+-  <div id="profile-phone-status" class="profile-phone-status" aria-live="polite">
+-    <span *ngIf="phoneVerificationOptional===false && phoneEditPending">{{fr('Save the new number before verifying it.','Enregistrez le nouveau numéro avant de le vérifier.')}}</span>
+-    <span *ngIf="!phoneEditPending && phoneVerified" class="profile-verified"><span aria-hidden="true">✓</span> {{fr('Phone verified','Téléphone vérifié')}}</span>
+-  </div>
+-</div>
++<label for="profile-phone">{{t('phone')}}
++  <input id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32">
++</label>
+ <label>{{t('address')}}<textarea name="address" [(ngModel)]="profile.address" maxlength="1000"></textarea></label><label>{{fr('Postcode','Code postal')}}<input name="postcode" autocomplete="postal-code" [(ngModel)]="profile.postcode" maxlength="12"></label>
+@@ -46,2 +61,3 @@
+ <p *ngIf="profileValidation" role="status">{{profileValidation}}</p><button [disabled]="loading || !!profileValidation">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
++</ng-container>
+ <section *ngIf="createForClient && uid && !needsLogin && !loading" class="booking-revenue">
+@@ -180,3 +196,3 @@
+ </nav>
+-<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!displayedBookings.length">{{showReferenceSearch&&bookingReferenceSearch.trim() ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : bookingTabsVisible ? (bookingTab==='history' ? fr('No past bookings.','Aucune réservation dans l’historique.') : fr('No current bookings.','Aucune réservation en cours.')) : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" [class.compact-booking]="showReferenceSearch" *ngFor="let b of (kind==='ratings'?[]:displayedBookings); trackBy: trackBooking"><div class="booking-summary">
++<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!displayedBookings.length">{{showReferenceSearch&&hasBookingReferenceQuery ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : bookingTabsVisible ? (bookingTab==='history' ? fr('No past bookings.','Aucune réservation dans l’historique.') : fr('No current bookings.','Aucune réservation en cours.')) : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" [class.compact-booking]="showReferenceSearch" *ngFor="let b of (kind==='ratings'?[]:displayedBookings); trackBy: trackBooking"><div class="booking-summary">
+   <img *ngIf="bookingCover(b) as cover" [src]="cover" alt="" loading="lazy"
+diff --git a/app/src/app/workspace/workspace.component.scss b/app/src/app/workspace/workspace.component.scss
+index 42117ac..4c948bf 100644
+--- a/app/src/app/workspace/workspace.component.scss
++++ b/app/src/app/workspace/workspace.component.scss
+@@ -206 +206,22 @@
+ }
++
++.profile-sections {
++  display: flex;
++  flex-wrap: wrap;
++  gap: .45rem;
++  margin-block: .6rem 1rem;
++}
++.profile-sections button[aria-pressed='true'] {
++  background: #173b36;
++  color: #fff;
++  border-color: #173b36;
++}
++.workspace .profile-panel {
++  max-width: 760px;
++  padding: clamp(1rem, 3vw, 1.5rem);
++  border: 1px solid #dce5df;
++  border-radius: 12px;
++  background: white;
++}
++.profile-panel h2 { margin: 0 0 .75rem; font-size: 1.15rem; }
++.profile-payment-links { display: flex; flex-wrap: wrap; gap: .65rem; }
+diff --git a/app/src/app/workspace/workspace.component.ts b/app/src/app/workspace/workspace.component.ts
+index 2f2f99a..b6c13f6 100644
+--- a/app/src/app/workspace/workspace.component.ts
++++ b/app/src/app/workspace/workspace.component.ts
+@@ -1,2 +1,2 @@
+-import {bookingReference,matchesBookingReference} from '../services/booking-reference';
++import {bookingReference,bookingReferenceQuery,matchesBookingReference} from '../services/booking-reference';
+ import {portfolioCover} from '../services/management-entry.service';
+@@ -50,2 +50,4 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
+  bookingReferenceSearch='';
++ get hasBookingReferenceQuery(){return !!bookingReferenceQuery(this.bookingReferenceSearch);}
++ profileSection:'verification'|'personal'|'payments'='verification';
+  reservationReference(b:any){return bookingReference(b.bookingId||b.id);}
+@@ -297,3 +299,3 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
+  get bookingTabsVisible(){
+-  return this.showReferenceSearch&&!(this.ownerReservations&&(this.reservationStatusFilter||this.periodStart||this.periodEnd))&&!this.bookingReferenceSearch.trim()&&!this.route.snapshot.queryParamMap.get('bookingId');
++  return this.showReferenceSearch&&!(this.ownerReservations&&(this.reservationStatusFilter||this.periodStart||this.periodEnd))&&!this.hasBookingReferenceQuery&&!this.route.snapshot.queryParamMap.get('bookingId');
+  }

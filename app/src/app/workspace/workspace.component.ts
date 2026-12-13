@@ -1,4 +1,4 @@
-import {bookingReference,matchesBookingReference} from '../services/booking-reference';
+import {bookingReference,bookingReferenceQuery,matchesBookingReference} from '../services/booking-reference';
 import {portfolioCover} from '../services/management-entry.service';
 import {OwnerIdentityComponent} from './owner-identity.component';
 import {assetDomainSlug} from '../services/asset-domain';
@@ -43,14 +43,87 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  owner=false;kind='reservations';assets:any[]=[];rows:any[]=[];selected='';loading=false;error='';saved=false;profile:any={};private sub?:Subscription;private request=0;uid='';
  constructor(private http:HttpClient,private auth:ReservationAuthService,public access:AssetAccessService,public language:LanguageService,private route:ActivatedRoute,private changeDetector:ChangeDetectorRef){}
  t(key:string){return accountHeaderText(this.language.currentLanguage,key);}
- ngOnInit(){this.sub=combineLatest([this.route.paramMap,this.route.queryParamMap]).subscribe(()=>{this.owner=this.route.snapshot.data['owner']===true;this.kind=this.route.snapshot.data['kind']||this.route.snapshot.paramMap.get('section')||'reservations';if(!['profile','reservations','bookings','payments','ratings'].includes(this.kind))this.kind='reservations';const q=this.route.snapshot.queryParamMap;this.selected=q.get('type')&&q.get('id')?`${q.get('type')}/${q.get('id')}`:'';void this.refresh();});}
+ ngOnInit(){this.sub=combineLatest([this.route.paramMap,this.route.queryParamMap]).subscribe(()=>{this.owner=this.route.snapshot.data['owner']===true;this.kind=this.route.snapshot.data['kind']||this.route.snapshot.paramMap.get('section')||'reservations';if(!['profile','reservations','bookings','payments','ratings'].includes(this.kind))this.kind='reservations';const q=this.route.snapshot.queryParamMap;this.setEntryAsset('');this.selected=q.get('type')&&q.get('id')?`${q.get('type')}/${q.get('id')}`:'';void this.refresh();});}
  ngOnDestroy(){this.request++;this.sub?.unsubscribe();this.rows=[];this.assets=[];}
  path(a:any,tail='home'){return assetLink(a,tail);}
  get concierge(){return this.route?.snapshot?.data?.['concierge']===true;}
  bookingReferenceSearch='';
+ get hasBookingReferenceQuery(){return !!bookingReferenceQuery(this.bookingReferenceSearch);}
+ profileSection:'verification'|'personal'|'payments'='verification';
  reservationReference(b:any){return bookingReference(b.bookingId||b.id);}
  get showReferenceSearch(){return ['reservations','bookings'].includes(this.kind);}
- get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>(!this.showReferenceSearch||matchesBookingReference(b.bookingId||b.id,this.bookingReferenceSearch))&&(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
+ get ownerReservations(){return this.owner&&this.kind==='reservations';}
+ get createForClient(){return this.ownerReservations&&!this.concierge&&this.route.snapshot.queryParamMap.get('create')==='1';}
+ assetTypeFilter='';
+ reservationStatusFilter='';
+ periodStart='';
+ periodEnd='';
+ entryAsset='';
+ entrySource='';
+ externalSourceName='';
+ readonly bookingDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'});
+ get filterAssets(){return this.assets.filter(a=>!this.assetTypeFilter||a.assetType===this.assetTypeFilter);}
+ get assetTypes():string[]{return [...new Set<string>(this.assets.map(a=>a.assetType))];}
+ assetTypeLabel(type:string){
+  const labels:Record<string,[string,string]>={boat:['Boat','Bateau'],property:['Accommodation','Logement'],car:['Car','Voiture'],parking:['Parking','Parking'],pool:['Pool','Piscine']};
+  return labels[type]?this.fr(...labels[type]):type;
+ }
+ get entryType(){return this.entryAsset.split('/')[0];}
+ get entryId(){return this.entryAsset.slice(this.entryType.length+1);}
+ get sources(){
+  if(this.entryType==='boat')return ['godirect','clickandboat','samboat'];
+  if(this.entryType==='property')return ['godirect','airbnb','booking','other'];
+  return this.entryAsset?['godirect']:[];
+ }
+ sourceLabel(source:string){
+  return ({godirect:'GoDirect',clickandboat:'Click&Boat',samboat:'SamBoat',airbnb:'Airbnb',booking:'Booking.com',other:this.fr('Other','Autre')} as Record<string,string>)[source]||source;
+ }
+ bookingSource(b:any){
+  const external=b.airbnb||b.externalBooking;
+  return external?.sourceName||this.sourceLabel(external?.source||(external?'airbnb':b.clickAndBoat?'clickandboat':'godirect'));
+ }
+ setEntryAsset(value:string){
+  this.entryAsset=value;this.entrySource='';this.airbnbOpen=false;this.clickBoatOpen=false;
+  this.clickBoatLink='';this.airbnbSaved=false;
+  this.airbnbForm={assetId:'',reference:'',name:'',start:'',end:''};
+  this.airbnbFields.forEach(field=>field.amount=0);
+  this.clickBoatForm={assetId:'',reference:'',name:'',email:'',start:'',end:'',commission:26,
+   service:0,security:0,professionalWarranty:false,paymentMode:'online'};
+  this.clickBoatLines.forEach(line=>{line.amount=0;line.channel=line.category==='boat'?'clickandboat':'owner';});
+ }
+ setEntrySource(source:string){
+  if(!this.sources.includes(source))return;
+  this.entrySource=source;this.airbnbOpen=false;this.clickBoatOpen=false;this.externalSourceName='';
+  this.clickBoatLink='';this.airbnbSaved=false;
+  if(source==='clickandboat')this.openClickBoat();
+  else if(source!=='godirect'){
+   this.airbnbForm={assetId:'',reference:'',name:'',start:'',end:''};
+   this.airbnbFields.forEach(field=>field.amount=0);
+   this.openAirbnb();
+  }
+ }
+ setAssetTypeFilter(type:string){this.assetTypeFilter=type;this.selected='';}
+ get reservationFilterCount(){
+  return [this.assetTypeFilter,this.selected,this.periodStart||this.periodEnd,this.reservationStatusFilter].filter(Boolean).length;
+ }
+ resetReservationFilters(){
+  this.assetTypeFilter='';this.selected='';this.periodStart='';this.periodEnd='';
+  this.reservationStatusFilter='';this.bookingReferenceSearch='';
+ }
+ bookingMatchesFilters(b:any){
+  if(!this.ownerReservations)return true;
+  if(this.assetTypeFilter&&b.assetType!==this.assetTypeFilter)return false;
+  const raw=String(b.status||'').toLowerCase();
+  const status=raw==='canceled'?'cancelled':raw==='refused'?'rejected':raw;
+  if(this.reservationStatusFilter&&this.reservationStatusFilter!==status)return false;
+  if(!this.periodStart&&!this.periodEnd)return true;
+  if(this.periodStart&&this.periodEnd&&this.periodStart>this.periodEnd)return false;
+  const start=Date.parse(b.startAt||b.outingDate),end=Date.parse(b.endAt);
+  if(!Number.isFinite(start))return false;
+  const first=this.bookingDay.format(start),last=this.bookingDay.format(end>start?end-1:start);
+  return (!this.periodStart||last>=this.periodStart)&&(!this.periodEnd||first<=this.periodEnd);
+ }
+ get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>this.bookingMatchesFilters(b)&&(!this.showReferenceSearch||matchesBookingReference(b.bookingId||b.id,this.bookingReferenceSearch))&&(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
  revenue:{year:number;years:number[];test:boolean;totals:Record<string,number>;rows:{bookingId:string;assetName:string;transferredAt:string;currency:string;netMinor:number}[]}|null=null;
  revenueYear:number|null=null;
  revenueYears:number[]=[];
@@ -108,9 +181,123 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
+ airbnbOpen=false;
+ airbnbSaving=false;
+ airbnbError='';
+ airbnbSaved=false;
+ airbnbForm={assetId:'',reference:'',name:'',start:'',end:''};
+ readonly airbnbFields=[
+  {key:'accommodationMinor',en:'Accommodation',fr:'Hébergement',amount:0},
+  {key:'cleaningMinor',en:'Cleaning',fr:'Ménage',amount:0},
+  {key:'taxesMinor',en:'Tourist tax and other taxes',fr:'Taxe de séjour et autres taxes',amount:0},
+  {key:'extrasMinor',en:'Extras',fr:'Suppléments',amount:0},
+  {key:'guestFeeMinor',en:'Guest service fee',fr:'Frais de service côté voyageur',amount:0},
+  {key:'payoutMinor',en:'Net payout shown by the platform',fr:'Versement net indiqué par la plateforme',amount:0}
+ ];
+ get airbnbTotal(){
+  return this.airbnbFields.filter(field=>field.key!=='payoutMinor')
+   .reduce((total,field)=>total+this.clickBoatMinor(field.amount),0)/100;
+ }
+ openAirbnb(){
+  this.airbnbForm.assetId=this.entryId;
+  this.airbnbError='';this.airbnbSaved=false;this.airbnbOpen=true;
+ }
+ async saveAirbnb(){
+  if(!this.owner||this.concierge||!this.uid||this.airbnbSaving)return;
+  const uid=this.uid,f=this.airbnbForm;
+  const start=new Date(f.start),end=new Date(f.end);
+  if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start){
+   this.airbnbError=this.fr('Choose a valid stay period.','Choisis une période de séjour valide.');
+   return;
+  }
+  this.airbnbSaving=true;this.airbnbError='';
+  try{
+   const headers=await this.auth.headers();
+   if(this.access.authenticatedUid!==uid)return;
+   await firstValueFrom(this.http.post('/api/owners/'+encodeURIComponent(uid)+'/airbnb-bookings',{
+    assetId:f.assetId,source:this.entrySource,sourceName:this.entrySource==='other'?this.externalSourceName.trim():undefined,
+    reference:f.reference,name:f.name,startAt:start.toISOString(),endAt:end.toISOString(),
+    ...Object.fromEntries(this.airbnbFields.map(field=>[field.key,this.clickBoatMinor(field.amount)]))
+   },{headers}));
+   if(this.access.authenticatedUid!==uid)return;
+   this.airbnbOpen=false;this.airbnbSaved=true;
+   this.airbnbForm={assetId:f.assetId,reference:'',name:'',start:'',end:''};
+   this.airbnbFields.forEach(field=>field.amount=0);
+   await this.refresh();
+  }catch(error:any){
+   const code=error?.error?.error;
+   this.airbnbError=code==='asset_unavailable'
+    ?this.fr('The listing is unavailable for those dates.','Le bien est indisponible sur cette période.')
+    :code==='external_booking_duplicate'
+    ?this.fr('This platform reference already exists for this listing.','Cette référence existe déjà pour ce bien sur cette plateforme.')
+    :this.fr('Could not save this booking. Check the amounts and dates.','Impossible d’enregistrer la réservation. Vérifie les montants et les dates.');
+  }finally{this.airbnbSaving=false;this.changeDetector.markForCheck();}
+ }
+ clickBoatOpen=false;
+ clickBoatSaving=false;
+ clickBoatError='';
+ clickBoatLink='';
+ clickBoatForm={assetId:'',reference:'',name:'',email:'',start:'',end:'',commission:26,
+  service:0,security:0,professionalWarranty:false,paymentMode:'online'};
+ clickBoatLines=[
+  {category:'boat',fr:'Bateau',en:'Boat'},
+  {category:'fuel',fr:'Gazole',en:'Fuel'},
+  {category:'skipper',fr:'Skipper',en:'Skipper'},
+  {category:'hostess',fr:'Hôtesse',en:'Hostess'},
+  {category:'port',fr:'Port',en:'Port'},
+  {category:'extras',fr:'Extras',en:'Extras'},
+  {category:'tip',fr:'Pourboire',en:'Tip'}
+ ].map(line=>({...line,amount:0,channel:line.category==='boat'?'clickandboat':'owner'}));
+ private clickBoatMinor(amount:number):number{return Math.round(Number(amount)*100);}
+ get clickBoatTotals(){
+  const platform=this.clickBoatLines.filter(line=>line.channel==='clickandboat').reduce((n,line)=>n+this.clickBoatMinor(line.amount),0);
+  const direct=this.clickBoatLines.filter(line=>line.channel==='owner').reduce((n,line)=>n+this.clickBoatMinor(line.amount),0);
+  const service=this.clickBoatMinor(this.clickBoatForm.service);
+  const commission=Math.round(platform*Math.round(this.clickBoatForm.commission*100)/10000);
+  return {platformPaid:platform+service,commission,platformNet:platform-commission,direct,total:platform+service+direct};
+ }
+ openClickBoat(){
+  this.clickBoatForm.assetId=this.entryId;
+  this.clickBoatError='';this.clickBoatLink='';this.clickBoatOpen=true;
+ }
+ async saveClickBoat(){
+  if(!this.owner||this.concierge||this.clickBoatSaving)return;
+  const uid=this.uid,f=this.clickBoatForm;
+  const start=new Date(f.start),end=new Date(f.end);
+  if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start){
+   this.clickBoatError=this.fr('Choose a valid rental period.','Choisis une période de location valide.');return;
+  }
+  this.clickBoatSaving=true;this.clickBoatError='';
+  try{
+   const headers=await this.auth.headers();
+   if(this.access.authenticatedUid!==uid)return;
+   const result=await firstValueFrom(this.http.post<{id:string;assetId:string}>(
+    '/api/owners/'+encodeURIComponent(uid)+'/click-and-boat-bookings',{
+     assetId:f.assetId,reference:f.reference,name:f.name,email:f.email,startAt:start.toISOString(),endAt:end.toISOString(),
+     commissionBasisPoints:Math.round(f.commission*100),serviceFeeMinor:this.clickBoatMinor(f.service),
+     securityMinor:this.clickBoatMinor(f.security),professionalWarranty:f.professionalWarranty,paymentMode:f.paymentMode,
+     lines:this.clickBoatLines.map(line=>({category:line.category,channel:line.channel,minor:this.clickBoatMinor(line.amount)}))
+    },{headers}));
+   if(this.access.authenticatedUid!==uid)return;
+   this.clickBoatLink=new URL('/boat/'+encodeURIComponent(result.assetId)+'/my-bookings?bookingId='+encodeURIComponent(result.id),location.origin).href;
+   this.clickBoatOpen=false;
+   this.clickBoatForm={...this.clickBoatForm,reference:'',name:'',email:'',start:'',end:'',service:0,security:0,professionalWarranty:false};
+   this.clickBoatLines.forEach(line=>line.amount=0);
+   await this.refresh();
+  }catch(error:any){
+   const code=error?.error?.error;
+   this.clickBoatError=code==='verified_renter_account_required'
+    ?this.fr('The renter needs a verified GoDirect account with this email.','Le locataire doit avoir un compte GoDirect vérifié avec cette adresse.')
+    :code==='asset_unavailable'
+    ?this.fr('The boat is unavailable for those dates.','Le bateau est indisponible sur cette période.')
+    :code==='external_booking_duplicate'
+    ?this.fr('This Click&Boat reference already exists for the boat.','Cette référence Click&Boat existe déjà pour ce bateau.')
+    :this.fr('Could not save this booking. Check the amounts and rental dates.','Impossible d’enregistrer la réservation. Vérifie les montants et les dates.');
+  }finally{this.clickBoatSaving=false;this.changeDetector.markForCheck();}
+ }
  bookingTab:'current'|'history'='current';
  get bookingTabsVisible(){
-  return this.showReferenceSearch&&!this.bookingReferenceSearch.trim()&&!this.route.snapshot.queryParamMap.get('bookingId');
+  return this.showReferenceSearch&&!(this.ownerReservations&&(this.reservationStatusFilter||this.periodStart||this.periodEnd))&&!this.hasBookingReferenceQuery&&!this.route.snapshot.queryParamMap.get('bookingId');
  }
  futureCompletedBooking(booking:any,now=Date.now()):boolean{
   return booking.status==='completed'&&Date.parse(booking.endAt)>now;
@@ -155,6 +342,8 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
    this.assetCover(this.assets.find(a=>a.assetType===b.assetType && a.id===b.assetId));
  }
  bookingPrice(b:any):number|null {
+  if(b.airbnb||b.externalBooking)return (b.airbnb||b.externalBooking).payoutMinor/100;
+  if(b.clickAndBoat)return (this.owner?b.clickAndBoat.platformNetMinor+b.clickAndBoat.directMinor:b.clickAndBoat.totalMinor)/100;
   const amount = b.rentalAmount ?? b.pricing?.rentalAmount ?? b.totalAmount;
   if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
   const fee = !this.owner && b.platformBookingFee && Number.isFinite(b.bookingDeposit) ? b.bookingDeposit : 0;
@@ -178,6 +367,10 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
    void this.refreshPhonePolicy(uid,headers,request);
    const p=await wait(this.http.get<any>('/api/me/profile',{headers}));if(request!==this.request||(await wait(this.auth.user())).uid!==uid)return;this.profile=p;this.savedPhone=this.normalizePhone(p.phone);this.avatar={photo:'',googleAvailable:false};this.avatarUnavailable=false;await this.loadAvatar(uid,headers,request).catch(()=>{if(request===this.request)this.avatarUnavailable=true;});}
   else if(this.owner){const list=await wait(this.http.get<any[]>(this.concierge?'/api/concierge/assets':'/api/owner/listings',{headers}));if(request!==this.request||(await wait(this.auth.user())).uid!==uid)return;this.assets=this.concierge?list.filter(a=>!a.deletedAt&&a.permissions?.bookings):ownedAssets(list,uid);if(this.selected&&!this.assets.some(a=>`${a.assetType}/${a.id}`===this.selected))this.selected='';
+   if(this.createForClient&&!this.entryAsset){
+    const preferred=this.selected||(this.assets.length===1?this.assets[0].assetType+'/'+this.assets[0].id:'');
+    if(preferred)this.setEntryAsset(preferred);
+   }
    if(ratingsPage){
     if(this.assets.length===1)this.selected=this.assets[0].assetType+'/'+this.assets[0].id;
     const targets=this.assets.filter(a=>!this.selected||this.selected===a.assetType+'/'+a.id);
@@ -278,6 +471,7 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
   return label?this.fr(...label):this.fr('Unknown','Non renseigné');
  }
  reservationPaymentLabel(b:any):string{
+  if(b.airbnb||b.externalBooking)return this.bookingSource(b);
   const refund=b.cancellation?.status;
   if(refund==='refund_pending')return this.fr('Refund pending','Remboursement en cours');
   if(refund==='refund_failed')return this.fr('Refund failed','Remboursement échoué');

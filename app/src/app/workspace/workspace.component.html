@@ -1,6 +1,10 @@
-<app-platform-layout><main class="workspace"><header><div><p>{{t(owner?'bookingManagement':'account')}}</p><h1>{{t(kind==='bookings'?'customerBookings':kind)}}</h1></div><button type="button" (click)="refresh()" [disabled]="loading">{{t('refresh')}}</button></header>
-<nav class="review-access" *ngIf="access.isAuthenticated && !concierge && !access.isPlatformAdmin">
- <a *ngIf="kind!=='ratings'" [routerLink]="reviewsPath" [queryParams]="reviewFilter">★ {{fr('My reviews','Mes avis')}}</a>
+<app-platform-layout><main class="workspace" [class.booking-workspace]="showReferenceSearch && !createForClient"><header><div><p *ngIf="!showReferenceSearch">{{t(owner?'bookingManagement':'account')}}</p><h1>{{createForClient ? fr('Book for a customer','Réserver pour un client') : t(kind==='bookings'?'customerBookings':kind)}}</h1></div><div class="workspace-header-actions">
+<label class="booking-reference-search" *ngIf="showReferenceSearch && !createForClient && uid && !needsLogin">
+  {{fr('Booking reference','Numéro de réservation')}}
+  <input type="search" [(ngModel)]="bookingReferenceSearch" placeholder="GD-12345678" autocomplete="off" spellcheck="false">
+</label>
+<button type="button" (click)="refresh()" [disabled]="loading">{{t('refresh')}}</button></div></header>
+<nav class="review-access" *ngIf="kind==='ratings' && access.isAuthenticated && !concierge && !access.isPlatformAdmin">
  <a *ngIf="kind==='ratings'" [routerLink]="owner?'/owner/activity/reservations':'/account/bookings'" [queryParams]="reviewFilter">{{fr('My bookings','Mes réservations')}}</a>
 </nav>
 <ng-container *ngIf="!owner && kind==='bookings'"><p>{{bookingScopeLabel}}</p></ng-container>
@@ -8,8 +12,38 @@
 <p *ngIf="error" role="alert">{{error}}</p><p *ngIf="loading" role="status">{{kind==='ratings'?fr('Loading reviews…','Chargement des avis…'):'…'}}</p>
 
 <ng-container *ngIf="access.authenticatedUid===uid">
-<app-owner-identity *ngIf="uid && kind==='profile' && access.isOwner && access.viewMode==='owner'" context="profile" [profilePhone]="profile.phone || ''"></app-owner-identity>
-<form *ngIf="kind==='profile'&&!loading" (ngSubmit)="save()"><app-profile-roles [refreshKey]="uid"></app-profile-roles>
+<ng-container *ngIf="kind==='profile' && uid && !loading">
+  <nav class="profile-sections" [attr.aria-label]="fr('Profile sections','Rubriques du profil')">
+    <button type="button" [attr.aria-pressed]="profileSection==='verification'" (click)="profileSection='verification'">{{fr('Verifications','Vérifications')}}</button>
+    <button type="button" [attr.aria-pressed]="profileSection==='personal'" (click)="profileSection='personal'">{{fr('Personal information','Informations personnelles')}}</button>
+    <button type="button" [attr.aria-pressed]="profileSection==='payments'" (click)="profileSection='payments'">{{fr('Payments','Paiements')}}</button>
+  </nav>
+  <section class="profile-panel" *ngIf="profileSection==='verification'">
+    <h2>{{fr('Verification status','État des vérifications')}}</h2>
+    <p *ngIf="profile.email">{{profile.email}} · {{verifiedEmail===null ? fr('Verification status unavailable','Statut de vérification indisponible') : emailVerified ? fr('Email verified','E-mail vérifié') : fr('Email not verified','E-mail non vérifié')}}</p>
+    <p *ngIf="phoneVerified" class="profile-verified">✓ {{fr('Phone verified','Téléphone vérifié')}}</p>
+    <ng-container *ngIf="phoneVerificationOptional===false && verifiedPhone!==null && !phoneVerified">
+      <p *ngIf="!profile.phone || phoneEditPending; else verifySavedPhone">
+        {{fr('Save your number in Personal information before verifying it.','Enregistre ton numéro dans Informations personnelles avant de le vérifier.')}}
+      </p>
+      <ng-template #verifySavedPhone>
+        <a *ngIf="access.onOwnerSite;else verifyOnPlatform" class="profile-phone-action" href="/api/customer-entry/start?mode=verify&amp;returnUrl=%2Faccount%2Fprofile">{{fr('Verify by SMS','Vérifier par SMS')}}</a>
+        <ng-template #verifyOnPlatform><a class="profile-phone-action" routerLink="/account/verify-phone" [queryParams]="phoneVerificationQuery">{{fr('Verify by SMS','Vérifier par SMS')}}</a></ng-template>
+      </ng-template>
+    </ng-container>
+    <app-owner-identity *ngIf="uid && kind==='profile' && access.isOwner && access.viewMode==='owner'" context="profile" [profilePhone]="profile.phone || ''"></app-owner-identity>
+  </section>
+  <section class="profile-panel" *ngIf="profileSection==='payments'">
+    <h2>{{fr('Payment activity','Activité de paiement')}}</h2>
+    <div class="profile-payment-links">
+      <ng-container *ngIf="access.isOwner && access.viewMode==='owner'; else renterPayments">
+        <a class="profile-phone-action" routerLink="/owner/activity/payments">{{fr('Booking payments','Paiements des réservations')}}</a>
+        <a class="profile-phone-action" routerLink="/owner/payments">{{fr('Manage my Stripe account','Gérer mon compte Stripe')}}</a>
+      </ng-container>
+      <ng-template #renterPayments><a class="profile-phone-action" routerLink="/account/payments">{{fr('View my payments','Voir mes paiements')}}</a></ng-template>
+    </div>
+  </section>
+<form class="profile-panel" [hidden]="profileSection!=='personal'" (ngSubmit)="save()"><app-profile-roles [refreshKey]="uid"></app-profile-roles>
 <section class="profile-avatar"><h2>{{fr('Profile photo','Photo de profil')}}</h2>
 <img *ngIf="avatar.photo; else initials" [src]="avatar.photo" alt="" referrerpolicy="no-referrer">
 <ng-template #initials><span class="avatar-initials" aria-hidden="true">{{(profile.firstname||'?').slice(0,1)}}{{(profile.lastname||'').slice(0,1)}}</span></ng-template>
@@ -19,29 +53,85 @@
 <p *ngIf="avatarUnavailable" role="alert">{{fr('Profile photos are unavailable right now.','La photo de profil est indisponible pour le moment.')}}</p>
 <p *ngIf="!avatarUnavailable&&!avatar.googleAvailable">{{fr('Google import requires a linked Google account with a profile photo.','Pour importer une photo, ton compte GoDirect doit être lié à un compte Google qui possède une photo de profil.')}}</p>
 <p *ngIf="avatarNotice" role="status">{{avatarNotice}}</p></section><label>{{t('firstname')}}<input name="firstname" [(ngModel)]="profile.firstname" maxlength="120"></label><label>{{t('lastname')}}<input name="lastname" [(ngModel)]="profile.lastname" maxlength="120"></label><label for="profile-email">Email<input id="profile-email" type="email" autocomplete="email" [value]="profile.email||''" readonly></label>
-<p *ngIf="verifiedEmail!==null && profile.email" class="profile-verification-status" aria-live="polite">
-  <span *ngIf="emailVerified;else unverifiedEmail" class="profile-verified"><span aria-hidden="true">✓</span> {{fr('Email verified','E-mail vérifié')}}</span>
-  <ng-template #unverifiedEmail><span>{{fr('Email not verified','E-mail non vérifié')}}</span></ng-template>
-</p>
-<div class="profile-phone">
-  <label for="profile-phone">{{t('phone')}}</label>
-  <div class="profile-phone-row">
-    <input id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32" aria-describedby="profile-phone-status">
-    <ng-container *ngIf="uid && verifiedPhone!==null && phoneVerificationOptional===false && !phoneEditPending && !phoneVerified">
-      <a *ngIf="access.onOwnerSite;else verifyOnPlatform" class="profile-phone-action" href="/api/customer-entry/start?mode=verify&amp;returnUrl=%2Faccount%2Fprofile">{{fr('Verify by SMS','Vérifier par SMS')}}</a>
-      <ng-template #verifyOnPlatform><a class="profile-phone-action" routerLink="/account/verify-phone" [queryParams]="phoneVerificationQuery">{{fr('Verify by SMS','Vérifier par SMS')}}</a></ng-template>
-    </ng-container>
-  </div>
-  <div id="profile-phone-status" class="profile-phone-status" aria-live="polite">
-    <span *ngIf="phoneVerificationOptional===false && phoneEditPending">{{fr('Save the new number before verifying it.','Enregistrez le nouveau numéro avant de le vérifier.')}}</span>
-    <span *ngIf="!phoneEditPending && phoneVerified" class="profile-verified"><span aria-hidden="true">✓</span> {{fr('Phone verified','Téléphone vérifié')}}</span>
-  </div>
-</div>
+<label for="profile-phone">{{t('phone')}}
+  <input id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32">
+</label>
 <label>{{t('address')}}<textarea name="address" [(ngModel)]="profile.address" maxlength="1000"></textarea></label><label>{{fr('Postcode','Code postal')}}<input name="postcode" autocomplete="postal-code" [(ngModel)]="profile.postcode" maxlength="12"></label>
 <label>{{fr('City','Ville')}}<input name="city" autocomplete="address-level2" [(ngModel)]="profile.city" maxlength="120"></label>
 <p *ngIf="profileValidation" role="status">{{profileValidation}}</p><button [disabled]="loading || !!profileValidation">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
-<ng-container *ngIf="kind!=='profile'"><label *ngIf="owner">{{t('chooseAsset')}}<select [(ngModel)]="selected" (ngModelChange)="kind==='ratings'?refresh():null"><option value="">{{t('allAssets')}}</option><option *ngFor="let a of assets" [value]="a.assetType+'/'+a.id">{{a.name}} · {{a.assetType}}</option></select></label>
-<div class="assets" *ngIf="owner && kind!=='ratings' && (!showReferenceSearch || selected)">
+</ng-container>
+<section *ngIf="createForClient && uid && !needsLogin && !loading" class="booking-revenue">
+  <a routerLink="/owner/activity/reservations">{{fr('Back to bookings','Retour aux réservations')}}</a>
+  <label>{{fr('Listing','Bien')}}<select [disabled]="clickBoatSaving || airbnbSaving" [ngModel]="entryAsset" (ngModelChange)="setEntryAsset($event)">
+    <option value="">{{fr('Choose a listing','Choisir un bien')}}</option>
+    <option *ngFor="let asset of assets" [value]="asset.assetType+'/'+asset.id">{{asset.name}} · {{assetTypeLabel(asset.assetType)}}</option>
+  </select></label>
+  <label *ngIf="entryAsset">{{fr('Booking source','Origine de la réservation')}}<select [ngModel]="entrySource" (ngModelChange)="setEntrySource($event)" [disabled]="clickBoatSaving || airbnbSaving">
+    <option value="" disabled>{{fr('Choose a platform','Choisir une plateforme')}}</option>
+    <option *ngFor="let source of sources" [value]="source">{{sourceLabel(source)}}</option>
+  </select></label>
+  <a *ngIf="entrySource==='godirect'" class="card-action" [routerLink]="path({assetType:entryType,id:entryId},'admin/reservations')" [queryParams]="{create:1}">{{fr('Continue with GoDirect','Continuer avec GoDirect')}}</a>
+  <section *ngIf="entrySource==='clickandboat'" class="booking-revenue">
+  <button *ngIf="!clickBoatOpen" type="button" (click)="openClickBoat()">{{fr('Record a Click&Boat booking','Saisir une réservation Click&Boat')}}</button>
+  <div *ngIf="clickBoatLink && !clickBoatOpen">
+    <label>{{fr('Booking link to share with the renter','Lien de réservation à transmettre au locataire')}}<input [value]="clickBoatLink" readonly (focus)="$any($event.target).select()"></label>
+  </div>
+  <form *ngIf="clickBoatOpen" #externalForm="ngForm" (ngSubmit)="saveClickBoat()">
+    <h2>{{fr('Click&Boat booking','Réservation Click&Boat')}}</h2>
+    <label>{{fr('Click&Boat reference','Référence Click&Boat')}}<input name="reference" [(ngModel)]="clickBoatForm.reference" maxlength="80" required></label>
+    <label>{{fr('Renter name','Nom du locataire')}}<input name="renterName" [(ngModel)]="clickBoatForm.name" maxlength="150" required></label>
+    <label>{{fr('Verified GoDirect email','E-mail vérifié du compte GoDirect')}}<input type="email" name="renterEmail" [(ngModel)]="clickBoatForm.email" required></label>
+    <label>{{fr('Start','Début')}}<input type="datetime-local" name="start" [(ngModel)]="clickBoatForm.start" required></label>
+    <label>{{fr('End','Fin')}}<input type="datetime-local" name="end" [(ngModel)]="clickBoatForm.end" required></label>
+    <div class="external-charge" *ngFor="let line of clickBoatLines">
+      <label>{{fr(line.en,line.fr)}} (EUR)<input type="number" min="0" max="1000000" step=".01" [name]="line.category+'Amount'" [(ngModel)]="line.amount" required></label>
+      <label>{{fr('Payment channel','Encaissement')}}<select [name]="line.category+'Channel'" [(ngModel)]="line.channel">
+        <option value="clickandboat">Click&amp;Boat</option><option value="owner">{{fr('Direct to owner','Au propriétaire')}}</option>
+      </select></label>
+    </div>
+    <label>{{fr('Click&Boat commission (%)','Commission Click&Boat (%)')}}<input type="number" min="0" max="100" step=".01" name="commission" [(ngModel)]="clickBoatForm.commission" required></label>
+    <label>{{fr('Service fee charged to renter (EUR)','Frais de service facturés au locataire (EUR)')}}<input type="number" min="0" max="1000000" step=".01" name="service" [(ngModel)]="clickBoatForm.service" required></label>
+    <label>{{fr('Direct balance payment method','Mode de paiement du solde direct')}}<select name="paymentMode" [(ngModel)]="clickBoatForm.paymentMode">
+      <option value="online">{{fr('Card','Carte bancaire')}}</option><option value="cash">{{fr('Cash','Espèces')}}</option>
+    </select></label>
+    <label>{{fr('Card security deposit (EUR)','Caution par carte (EUR)')}}<input type="number" min="0" max="1000000" step=".01" name="security" [(ngModel)]="clickBoatForm.security" required></label>
+    <label *ngIf="clickBoatForm.security>0"><input type="checkbox" name="professionalWarranty" [(ngModel)]="clickBoatForm.professionalWarranty">
+      {{fr('I manage this deposit as the professional owner.','Je gère cette caution en tant que propriétaire professionnel.')}}
+    </label>
+    <dl class="reservation-card-details" *ngIf="clickBoatTotals as totals">
+      <div><dt>{{fr('Paid on Click&Boat','Payé via Click&Boat')}}</dt><dd>{{totals.platformPaid/100 | currency:'EUR'}}</dd></div>
+      <div><dt>{{fr('Click&Boat commission','Commission Click&Boat')}}</dt><dd>{{totals.commission/100 | currency:'EUR'}}</dd></div>
+      <div><dt>{{fr('Expected payout from Click&Boat','Net attendu de Click&Boat')}}</dt><dd>{{totals.platformNet/100 | currency:'EUR'}}</dd></div>
+      <div><dt>{{fr('Direct balance','Solde direct')}}</dt><dd>{{totals.direct/100 | currency:'EUR'}}</dd></div>
+      <div><dt>{{fr('Renter total','Total locataire')}}</dt><dd>{{totals.total/100 | currency:'EUR'}}</dd></div>
+    </dl>
+    <p *ngIf="clickBoatError" role="alert">{{clickBoatError}}</p>
+    <button type="submit" [disabled]="clickBoatSaving || externalForm.invalid || (clickBoatForm.security>0 && !clickBoatForm.professionalWarranty)">{{fr('Save booking','Enregistrer la réservation')}}</button>
+    <button type="button" (click)="clickBoatOpen=false" [disabled]="clickBoatSaving">{{fr('Close','Fermer')}}</button>
+  </form>
+</section>
+<section *ngIf="entrySource && entrySource!=='godirect' && entrySource!=='clickandboat'" class="booking-revenue">
+  <button *ngIf="!airbnbOpen" type="button" (click)="openAirbnb()">{{fr('Enter a booking','Saisir une réservation')}}</button>
+  <p *ngIf="airbnbSaved" role="status">{{fr('External booking saved.','Réservation externe enregistrée.')}}</p>
+  <form *ngIf="airbnbOpen" #airbnbEntry="ngForm" (ngSubmit)="saveAirbnb()">
+    <label *ngIf="entrySource==='other'">{{fr('Platform name','Nom de la plateforme')}}<input name="platformName" [(ngModel)]="externalSourceName" maxlength="80" required></label>
+    <label>{{fr('Platform confirmation code','Code de confirmation de la plateforme')}}<input name="airbnbReference" [(ngModel)]="airbnbForm.reference" maxlength="80" required></label>
+    <label>{{fr('Guest name','Nom du voyageur')}}<input name="airbnbName" [(ngModel)]="airbnbForm.name" maxlength="150" required></label>
+    <label>{{fr('Check-in','Arrivée')}}<input type="datetime-local" name="airbnbStart" [(ngModel)]="airbnbForm.start" required></label>
+    <label>{{fr('Check-out','Départ')}}<input type="datetime-local" name="airbnbEnd" [(ngModel)]="airbnbForm.end" required></label>
+    <label *ngFor="let field of airbnbFields">{{entryType==='boat' && field.key==='accommodationMinor' ? fr('Boat rental','Location du bateau') : fr(field.en,field.fr)}} (EUR)
+      <input type="number" min="0" max="1000000" step=".01" [name]="field.key" [(ngModel)]="field.amount" required>
+    </label>
+    <p>{{fr('Guest total','Total voyageur')}} <strong>{{airbnbTotal | currency:'EUR'}}</strong></p>
+    <p *ngIf="airbnbError" role="alert">{{airbnbError}}</p>
+    <button type="submit" [disabled]="airbnbSaving || airbnbEntry.invalid || (entrySource==='other' && !externalSourceName.trim())">{{fr('Save booking','Enregistrer la réservation')}}</button>
+    <button type="button" (click)="airbnbOpen=false" [disabled]="airbnbSaving">{{fr('Close','Fermer')}}</button>
+  </form>
+</section>
+</section>
+<ng-container *ngIf="kind!=='profile' && !createForClient">
+<label *ngIf="owner && !ownerReservations">{{t('chooseAsset')}}<select [(ngModel)]="selected" (ngModelChange)="kind==='ratings'?refresh():null"><option value="">{{t('allAssets')}}</option><option *ngFor="let a of assets" [value]="a.assetType+'/'+a.id">{{a.name}} · {{a.assetType}}</option></select></label>
+<div class="assets" *ngIf="owner && !ownerReservations && kind!=='ratings' && (!showReferenceSearch || selected)">
   <article class="linked-card" *ngFor="let a of assets" [hidden]="selected&&selected!==a.assetType+'/'+a.id">
     <div class="workspace-asset-card">
       <div class="workspace-asset-photo">
@@ -60,38 +150,58 @@
     </div>
   </article>
 </div>
-<section *ngIf="owner && kind==='reservations' && !concierge && uid && !needsLogin" class="booking-revenue" aria-labelledby="booking-revenue-title">
-  <h2 id="booking-revenue-title">{{fr('Net revenue','Revenus nets')}}<ng-container *ngIf="revenue as report"> · {{report.year}}</ng-container></h2>
-  <label *ngIf="revenueYears.length">{{fr('Year','Année')}}
-    <select [ngModel]="revenueYear" (ngModelChange)="changeRevenueYear($event)">
-      <option *ngFor="let year of revenueYears" [ngValue]="year">{{year}}</option>
-    </select>
-  </label>
-  <p *ngIf="revenueLoading" role="status">{{fr('Loading Stripe transfers…','Chargement des transferts Stripe…')}}</p>
-  <p *ngIf="revenueError" role="alert">{{fr('Could not load revenue. Use Refresh to try again.','Impossible de charger les revenus. Clique sur Actualiser pour réessayer.')}}</p>
-  <ng-container *ngIf="revenue as report">
+<section *ngIf="owner && kind==='reservations' && !concierge && uid && !needsLogin" class="booking-revenue booking-revenue-overview" aria-labelledby="booking-revenue-title">
+  <div>
+    <h2 id="booking-revenue-title">{{fr('Net revenue','Revenus nets')}}<ng-container *ngIf="revenue as report"> · {{report.year}}</ng-container></h2>
     <strong class="booking-revenue-total" *ngFor="let total of revenueTotals">{{revenueMajor(total[1],total[0]) | currency:total[0]}}</strong>
-    <p *ngIf="!report.rows.length">{{fr('No confirmed transfers for the selected year.','Aucun transfert confirmé pour l’année sélectionnée.')}}</p>
-    <p>{{fr('Net GoDirect transfers to Stripe Connect, across all your listings.','Transferts nets GoDirect vers Stripe Connect, tous vos biens confondus.')}} <strong *ngIf="report.test">{{fr('Stripe test mode','Mode test Stripe')}}</strong></p>
-    <button type="button" (click)="downloadBookingRevenue()" [disabled]="!report.rows.length">{{fr('Download summary (CSV)','Télécharger le récapitulatif (CSV)')}}</button>
-  </ng-container>
+    <p *ngIf="revenueLoading" role="status">{{fr('Loading Stripe transfers…','Chargement des transferts Stripe…')}}</p>
+    <p *ngIf="revenueError" role="alert">{{fr('Could not load revenue. Use Refresh to try again.','Impossible de charger les revenus. Clique sur Actualiser pour réessayer.')}}</p>
+    <p *ngIf="revenue && !revenue.rows.length">{{fr('No confirmed transfers for this year.','Aucun transfert confirmé pour cette année.')}}</p>
+    <p *ngIf="revenue">{{fr('Stripe Connect transfers · All listings','Transferts Stripe Connect · Tous les biens')}} <strong *ngIf="revenue.test">{{fr('Stripe test mode','Mode test Stripe')}}</strong></p>
+  </div>
+  <div class="booking-revenue-actions" *ngIf="revenueYears.length || revenue">
+    <label *ngIf="revenueYears.length">{{fr('Year','Année')}}
+      <select [ngModel]="revenueYear" (ngModelChange)="changeRevenueYear($event)">
+        <option *ngFor="let year of revenueYears" [ngValue]="year">{{year}}</option>
+      </select>
+    </label>
+    <button *ngIf="revenue as report" type="button" (click)="downloadBookingRevenue()" [disabled]="!report.rows.length">{{fr('Download summary (CSV)','Télécharger le récapitulatif (CSV)')}}</button>
+  </div>
 </section>
-<label *ngIf="showReferenceSearch && uid && !needsLogin">
-  {{fr('Find by booking reference','Retrouver une réservation par son numéro')}}
-  <input type="search" [(ngModel)]="bookingReferenceSearch" placeholder="GD-12345678" autocomplete="off" spellcheck="false">
-</label>
+  <details *ngIf="ownerReservations && !loading && uid && !needsLogin" class="booking-filters" [open]="!!selected">
+    <summary>{{fr('Filters','Filtres')}} <span *ngIf="reservationFilterCount">· {{reservationFilterCount}}</span></summary>
+    <div class="booking-filter-fields">
+    <label>{{fr('Listing type','Type de bien')}}<select [ngModel]="assetTypeFilter" (ngModelChange)="setAssetTypeFilter($event)">
+      <option value="">{{fr('All types','Tous les types')}}</option>
+      <option *ngFor="let type of assetTypes" [value]="type">{{assetTypeLabel(type)}}</option>
+    </select></label>
+    <label>{{fr('Listing','Bien')}}<select [(ngModel)]="selected">
+      <option value="">{{t('allAssets')}}</option>
+      <option *ngFor="let asset of filterAssets" [value]="asset.assetType+'/'+asset.id">{{asset.name}}</option>
+    </select></label>
+    <label>{{fr('From','Du')}}<input type="date" [(ngModel)]="periodStart" [attr.max]="periodEnd || null"></label>
+    <label>{{fr('To','Au')}}<input type="date" [(ngModel)]="periodEnd" [attr.min]="periodStart || null"></label>
+    <label>{{fr('Booking status','Statut de réservation')}}<select [(ngModel)]="reservationStatusFilter">
+      <option value="">{{fr('All statuses','Tous les statuts')}}</option>
+      <option *ngFor="let status of ['pending','confirmed','completed','cancelled','rejected']" [value]="status">{{reservationStateLabel(status)}}</option>
+    </select></label>
+    <button type="button" (click)="resetReservationFilters()">{{fr('Reset filters','Réinitialiser les filtres')}}</button>
+    <p *ngIf="periodStart && periodEnd && periodStart>periodEnd" role="alert">{{fr('The end date must be on or after the start date.','La date de fin doit être égale ou postérieure à la date de début.')}}</p>
+  </div>
+  </details>
+
 <nav *ngIf="bookingTabsVisible && uid && !needsLogin" class="booking-tabs" [attr.aria-label]="fr('Filter bookings','Filtrer les réservations')">
   <button type="button" [attr.aria-pressed]="bookingTab==='current'" (click)="bookingTab='current'">{{fr('Current','En cours')}}</button>
   <button type="button" [attr.aria-pressed]="bookingTab==='history'" (click)="bookingTab='history'">{{fr('History','Historique')}}</button>
 </nav>
-<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!displayedBookings.length">{{showReferenceSearch&&bookingReferenceSearch.trim() ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : bookingTabsVisible ? (bookingTab==='history' ? fr('No past bookings.','Aucune réservation dans l’historique.') : fr('No current bookings.','Aucune réservation en cours.')) : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" [class.compact-booking]="showReferenceSearch" *ngFor="let b of (kind==='ratings'?[]:displayedBookings); trackBy: trackBooking"><div class="booking-summary">
+<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!displayedBookings.length">{{showReferenceSearch&&hasBookingReferenceQuery ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : bookingTabsVisible ? (bookingTab==='history' ? fr('No past bookings.','Aucune réservation dans l’historique.') : fr('No current bookings.','Aucune réservation en cours.')) : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" [class.compact-booking]="showReferenceSearch" *ngFor="let b of (kind==='ratings'?[]:displayedBookings); trackBy: trackBooking"><div class="booking-summary">
   <img *ngIf="bookingCover(b) as cover" [src]="cover" alt="" loading="lazy"
     decoding="async" (error)="$any($event.target).hidden=true">
   <div>
-    <h2>{{bookingAssetName(b)}}</h2><p *ngIf="showReferenceSearch && reservationReference(b) as reference">{{fr('Booking reference','Numéro de réservation')}} <strong>{{reference}}</strong></p>
+    <h2>{{bookingAssetName(b)}}</h2><p *ngIf="(b.airbnb || b.externalBooking) as external">{{bookingSource(b)}} · {{external.reference}}</p><p *ngIf="b.clickAndBoat">Click&amp;Boat · {{b.clickAndBoat.reference}}</p><p *ngIf="showReferenceSearch && reservationReference(b) as reference">{{fr('Booking reference','Numéro de réservation')}} <strong>{{reference}}</strong></p>
     <p *ngIf="kind!=='payments' && bookingPrice(b) !== null" class="booking-price">
       <strong>{{bookingPrice(b) | currency:(b.currency || 'EUR').toUpperCase()}}</strong>
-      <span>{{!owner && b.platformBookingFee ? fr('including booking fee','frais de réservation inclus') : fr('rental price','prix de la location')}}</span>
+      <span>{{(b.airbnb || b.externalBooking) ? fr('Recorded net host payout','Versement net saisi') : b.clickAndBoat ? (owner ? fr('Expected amount before direct payment fees','Montant prévu avant frais de paiement direct') : fr('Total renter price','Total locataire')) : !owner && b.platformBookingFee ? fr('including booking fee','frais de réservation inclus') : fr('rental price','prix de la location')}}</span>
     </p>
   </div>
 </div><p class="booking-customer" *ngIf="owner && kind==='reservations'"><strong>{{fr('Customer','Locataire')}} :</strong> {{b.customerName?.trim() || fr('Name not provided','Nom non renseigné')}}</p><ng-container *ngIf="kind!=='ratings'"><dl *ngIf="kind==='bookings'||kind==='reservations'; else otherRecordStatus" class="reservation-card-details">
@@ -108,7 +218,7 @@
   <p class="review-comment" *ngIf="received.comments">{{received.comments}}</p>
  </ng-container>
 </div>
-<ng-template #otherRecordStatus><p>{{reservationDate(b.startAt || b.outingDate)}}</p><p>{{b.status}}</p></ng-template><button class="card-action" *ngIf="canReview(b)" (click)="openReview(b)">{{owner?fr('Review this customer','Évaluer ce client'):fr('Leave a review','Laisser un avis')}}</button><div class="card-action" *ngIf="reviewRow===b"><label>{{fr('Rating out of 5','Note sur 5')}}<select [(ngModel)]="stars"><option [ngValue]="null" disabled>{{fr('Select a rating','Choisir une note')}}</option><option *ngFor="let score of reviewScores" [ngValue]="score">{{score}} / 5</option></select></label><label>{{fr('Comment (optional)','Commentaire (facultatif)')}}<textarea maxlength="2000" [(ngModel)]="comment"></textarea></label><button [disabled]="reviewBusy||stars===null" (click)="submitReview(b)">{{fr('Save my review','Enregistrer mon avis')}}</button></div><p *ngIf="kind==='payments'">{{b.totalAmount||b.rentalAmount||0}} {{b.currency||'EUR'}} · {{b.paymentStatus||b.status}}</p><app-message-link class="card-action" [bookingMenu]="true" [bookingManager]="owner" [conciergeMenu]="concierge"
+<ng-template #otherRecordStatus><p>{{reservationDate(b.startAt || b.outingDate)}}</p><p>{{b.status}}</p></ng-template><button class="card-action" *ngIf="canReview(b)" (click)="openReview(b)">{{owner?fr('Review this customer','Évaluer ce client'):fr('Leave a review','Laisser un avis')}}</button><div class="card-action" *ngIf="reviewRow===b"><label>{{fr('Rating out of 5','Note sur 5')}}<select [(ngModel)]="stars"><option [ngValue]="null" disabled>{{fr('Select a rating','Choisir une note')}}</option><option *ngFor="let score of reviewScores" [ngValue]="score">{{score}} / 5</option></select></label><label>{{fr('Comment (optional)','Commentaire (facultatif)')}}<textarea maxlength="2000" [(ngModel)]="comment"></textarea></label><button [disabled]="reviewBusy||stars===null" (click)="submitReview(b)">{{fr('Save my review','Enregistrer mon avis')}}</button></div><p *ngIf="kind==='payments'">{{b.totalAmount||b.rentalAmount||0}} {{b.currency||'EUR'}} · {{b.paymentStatus||b.status}}</p><app-message-link *ngIf="!b.airbnb && !b.externalBooking" class="card-action" [bookingMenu]="true" [bookingManager]="owner" [conciergeMenu]="concierge"
   [threadId]="b.messageThreadId||''" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id||b.bookingId"></app-message-link><a class="card-destination reservation-open" [routerLink]="detail(b)" [queryParams]="{bookingId:b.id||b.bookingId}"
   [attr.aria-label]="fr('Open reservation','Ouvrir la réservation')+' · '+bookingAssetName(b)+(reservationReference(b)?' · '+reservationReference(b):'')">{{fr('Open reservation','Ouvrir la réservation')}}</a></ng-container></article></ng-container>
 <section class="review-group received" *ngIf="owner && kind==='ratings' && !loading && !error && clickAndBoat as external" aria-labelledby="owner-clickandboat-title">

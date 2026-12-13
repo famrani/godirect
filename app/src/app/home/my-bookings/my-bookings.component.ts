@@ -147,9 +147,15 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   depositDone(b:any){return Number(b.bookingDeposit)===0||b.workflow?.depositPaid===true;}
   warrantyDone(b:any){return Number(b.securityDeposit)===0||b.workflow?.warrantyProvided===true;}
   balanceDone(b:any){return Number(b.balanceAmount)===0||b.workflow?.balancePaid===true;}
-  financialLocked(b:any){return !!(b.cashSettlement||b.financialChangesLocked||b.paymentCheckoutStartedAt||b.financialReviewRequired||b.workflow?.depositPaid||b.workflow?.warrantyProvided||b.workflow?.balancePaid);}
-  warrantyLabel(b:any){if(Number(b.securityDeposit)===0)return 'Non requise';if(b.paymentMode==='cash'&&!b.platformBookingFee)return b.cashSettlement?.warrantyReturnedAt?'Restituée en espèces':b.cashSettlement?.warrantyMinor?'Reçue en espèces':'À remettre en espèces';if(b.warrantyStatus==='paid'||b.workflow?.warrantyProvidedProof?.kind==='security_payment')return 'Caution payée';return this.warrantyDone(b)?'Carte enregistrée — aucun montant bloqué':'Carte à enregistrer — aucun débit ni blocage';}
-  canPay(b:any,kind:PaymentKind){if(kind==='security_deposit'&&b?.securityDepositProposal?.status==='pending')return false;if(kind==='booking_deposit'&&this.pendingPayment?.bookingId===b?.id&&this.pendingPayment?.kind===kind)return false;if(b?.acceptedOffer&&kind==='balance')return false;if(b?.platformBookingFee&&kind==='balance'&&(b.paymentMode==='cash'||!['confirmed','completed'].includes(b.status)))return false;if(b?.platformRental&&kind!=='security_deposit'&&!(b.platformRental.handoverV1&&kind==='booking_deposit'))return false;return ['booking_deposit','balance','security_deposit'].includes(kind)&&!this.admin&&(this.active(b)||(b?.status==='completed'&&kind==='balance'))&&!b.financialReviewRequired&&!this.paymentBlocked(b)&&(b.platformBookingFee||b.paymentMode!=='cash'||kind==='balance'&&!!b.cashSettlement&&!b.cashSettlement.rentReturnedAt)&&this.money(b,kind)>0&&(kind==='booking_deposit'?!this.depositDone(b):kind==='balance'?!this.balanceDone(b):!this.warrantyDone(b));}
+  financialLocked(b:any){return !!(b.clickAndBoat||b.cashSettlement||b.financialChangesLocked||b.paymentCheckoutStartedAt||b.financialReviewRequired||b.workflow?.depositPaid||b.workflow?.warrantyProvided||b.workflow?.balancePaid);}
+  warrantyLabel(b:any){if(Number(b.securityDeposit)===0)return 'Non requise';if(b.paymentMode==='cash'&&!b.platformBookingFee&&!b.clickAndBoat)return b.cashSettlement?.warrantyReturnedAt?'Restituée en espèces':b.cashSettlement?.warrantyMinor?'Reçue en espèces':'À remettre en espèces';if(b.warrantyStatus==='paid'||b.workflow?.warrantyProvidedProof?.kind==='security_payment')return 'Caution payée';return this.warrantyDone(b)?'Carte enregistrée — aucun montant bloqué':'Carte à enregistrer — aucun débit ni blocage';}
+  canPay(b:any,kind:PaymentKind){if(kind==='security_deposit'&&b?.securityDepositProposal?.status==='pending')return false;if(kind==='booking_deposit'&&this.pendingPayment?.bookingId===b?.id&&this.pendingPayment?.kind===kind)return false;if(b?.acceptedOffer&&kind==='balance')return false;if(b?.platformBookingFee&&kind==='balance'&&(b.paymentMode==='cash'||!['confirmed','completed'].includes(b.status)))return false;if(b?.platformRental&&kind!=='security_deposit'&&!(b.platformRental.handoverV1&&kind==='booking_deposit'))return false;return ['booking_deposit','balance','security_deposit'].includes(kind)&&!this.admin&&(this.active(b)||(b?.status==='completed'&&kind==='balance'))&&!b.financialReviewRequired&&!this.paymentBlocked(b)&&(b.platformBookingFee||b.paymentMode!=='cash'||b.clickAndBoat&&kind==='security_deposit'||kind==='balance'&&!!b.cashSettlement&&!b.cashSettlement.rentReturnedAt)&&this.money(b,kind)>0&&(kind==='booking_deposit'?!this.depositDone(b):kind==='balance'?!this.balanceDone(b):!this.warrantyDone(b));}
+  clickBoatLineLabel(category:string){
+    const labels:Record<string,[string,string]>={boat:['Bateau','Boat'],fuel:['Gazole','Fuel'],skipper:['Skipper','Skipper'],
+      hostess:['Hôtesse','Hostess'],port:['Port','Port'],extras:['Extras','Extras'],tip:['Pourboire','Tip']};
+    const copy=labels[category];
+    return copy?this.reviewLabel(...copy):category;
+  }
   money(b:any,kind:PaymentKind){return Number(kind==='booking_deposit'?b.bookingDeposit:kind==='balance'?b.balanceAmount:b.securityDeposit)||0;}
   rentalAuthorizationOpen(b:any) {
     const start=Date.parse(b.startAt), now=Date.now();
@@ -397,7 +403,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   }
   canProposeDates(b:any):boolean{
     return this.hasDateChangeParties(b)&&(!this.admin||b.ownerHandoverAccess===true)&&this.active(b)&&
-      Date.parse(b.startAt)>Date.now()&&!b.platformRental&&!b.cashSettlement?.receivedAt&&
+      Date.parse(b.startAt)>Date.now()&&!b.platformRental&&!b.clickAndBoat&&!b.cashSettlement?.receivedAt&&
       !b.acceptedOffer?.handoverAt&&!['transferring','transferred'].includes(b.acceptedOffer?.state)&&
       !this.cancellationLocked(b)&&b.cancellationRequestStatus!=='pending';
   }

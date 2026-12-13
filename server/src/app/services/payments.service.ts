@@ -45,11 +45,11 @@ export class PaymentsService {
     }
     if(p.kind==='security_deposit'&&b.securityDepositProposal?.status==='pending')return res.status(409).json({error:'security_deposit_proposal_pending'});
     const platform=b.platformBookingFee===true&&(p.kind==='booking_deposit'||p.kind==='security_deposit');
-    if(b.platformBookingFee&&p.kind==='security_payment')return res.status(409).json({error:'security_payment_disabled'});
+    if((b.platformBookingFee||b.clickAndBoat)&&p.kind==='security_payment')return res.status(409).json({error:'security_payment_disabled'});
     if(b.platformBookingFee&&p.kind==='balance'&&(b.paymentMode==='cash'||!['confirmed','completed'].includes(b.status)))return res.status(409).json({error:'balance_payment_not_available'});
     if(platform&&!process.env.STRIPE_PLATFORM_BOOKING_WEBHOOK_SECRET)return res.status(503).json({error:'platform_booking_webhook_not_configured'});
     if(b.platformRental&&p.kind!=='security_deposit'&&!(b.platformRental.handoverV1&&p.kind==='booking_deposit'))return res.status(409).json({error:'platform_rental_authorization_required'});
-    if(!platform&&b.paymentMode==='cash'&&(p.kind!=='balance'||!b.cashSettlement||b.cashSettlement.rentReturnedAt))return res.status(409).json({error:'cash_handover_required'});
+    if(!platform&&b.paymentMode==='cash'&&!(b.clickAndBoat&&p.kind==='security_deposit')&&(p.kind!=='balance'||!b.cashSettlement||b.cashSettlement.rentReturnedAt))return res.status(409).json({error:'cash_handover_required'});
     if(cancellationBlocksPayment(b))return res.status(409).json({error:'cancellation_in_progress'});
     if(b.financialReviewRequired)return res.status(409).json({error:'legacy_payment_review_required'});
     if((['cancelled','rejected'].includes(b.status)||(b.status==='completed'&&p.kind!=='balance')))return res.status(409).json({error:'booking_closed'});
@@ -113,7 +113,7 @@ export class PaymentsService {
       if(current?.platformBookingFee!==b.platformBookingFee||!!current.acceptedOffer!==!!b.acceptedOffer)return;
       if(current?.platformBookingFee&&p.kind==='balance'&&!['confirmed','completed'].includes(current.status))return;
       if(current?.platformRental&&p.kind!=='security_deposit'&&!(current.platformRental.handoverV1&&p.kind==='booking_deposit'))return;
-      if(cancellationBlocksPayment(current)||!platform&&current?.paymentMode==='cash'&&(p.kind!=='balance'||!current.cashSettlement||current.cashSettlement.rentReturnedAt))return;
+      if(cancellationBlocksPayment(current)||!platform&&current?.paymentMode==='cash'&&!(current.clickAndBoat&&p.kind==='security_deposit')&&(p.kind!=='balance'||!current.cashSettlement||current.cashSettlement.rentReturnedAt))return;
       if(!current||(current.stripeMode&&current.stripeMode!==stripeMode)||(!platform&&current.stripeConnectedAccountId&&current.stripeConnectedAccountId!==accountId)||![current.customerId,current.userId,current.customerUid].includes(uid)||(['cancelled','rejected'].includes(current.status)||(current.status==='completed'&&p.kind!=='balance'))||current.workflow?.[proof])return;
       if(['rentalAmount','bookingDeposit','balanceAmount','securityDeposit','balanceAmount','currency','startAt','endAt','ownerId'].some(k=>current[k]!==b[k]))return;
       return {...current,checkoutOperations:{...(current.checkoutOperations||{}),[operation]:true},...(p.kind==='security_deposit'?{securityDepositCheckoutStartedAt:current.securityDepositCheckoutStartedAt||new Date().toISOString()}:{}),stripeMode,...(!platform?{stripeConnectedAccountId:accountId}:{}),paymentCheckoutStartedAt:current.paymentCheckoutStartedAt||new Date().toISOString()};

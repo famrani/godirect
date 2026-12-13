@@ -3,6 +3,7 @@ import type Stripe from 'stripe';
 import {randomUUID} from 'node:crypto';
 import {handoverCode,offerHandoverCodeAvailable,confirmOfferHandover,offerFastTrackEnabled,offerSettlementAmounts} from './booking-offer.js';
 import {bookingFee,bookingFeeStripeMode} from './booking-fee-policy.js';
+import {legacySearchInterval} from './asset-search.service.js';
 import {stripeTestNamespace} from './owner-stripe-mode.js';
 import {platformRentalPilot} from './platform-rental-payment.js';
 import {renterReviewCards,ratingSummary,stayReviewState} from './workspace-feedback.js';
@@ -283,6 +284,10 @@ export class BookingsService {
       const profile=(await this.firebase.db.ref(`backendusers/${b.customerId}`).once('value')).val();
       view.customerName=notificationName(profile);
     }
+    if(role==='client'&&view.clickAndBoat){
+      const {reference,lines,serviceFeeMinor,platformPaidMinor,directMinor,totalMinor}=view.clickAndBoat;
+      view.clickAndBoat={reference,lines,serviceFeeMinor,platformPaidMinor,directMinor,totalMinor};
+    }
     if(b.acceptedOffer)view.offerFastTrack=offerFastTrackEnabled(b);
     const savedName = typeof b.assetName === 'string' ? b.assetName.trim() : '';
     const asset = await findAsset(this.firebase, b.assetId, b.assetType);
@@ -347,6 +352,140 @@ export class BookingsService {
     const totals:Record<string,number>={};
     for(const row of rows)totals[row.currency]=(totals[row.currency]||0)+row.netMinor;
     return res.json({year,years:[...years].sort((a,b)=>b-a),test:!live,totals,rows:rows.sort((a,b)=>b.transferredAt.localeCompare(a.transferredAt))});
+  };
+  createAirbnbBooking=async(req:Request,res:Response)=>{
+    const actor=await this.authenticatedCustomer(req,res);if(!actor)return;
+    const ownerId=String(req.params.ownerId);
+    if(actor.uid!==ownerId)return res.status(403).json({error:'owner_required'});
+    const minor=z.number().int().min(0).max(100000000);
+    const parsed=z.object({
+      source:z.enum(['airbnb','booking','other','samboat']).default('airbnb'),
+      sourceName:z.string().trim().max(80).optional(),assetId:z.string().regex(/^[-\w]{1,128}$/),reference:z.string().trim().min(1).max(80),
+      name:z.string().trim().min(1).max(150),startAt:z.string().datetime({offset:true}),endAt:z.string().datetime({offset:true}),
+      accommodationMinor:minor,cleaningMinor:minor,taxesMinor:minor,extrasMinor:minor,guestFeeMinor:minor,payoutMinor:minor
+    }).safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({error:'invalid_external_booking'});
+    const p=parsed.data,start=Date.parse(p.startAt),end=Date.parse(p.endAt),now=Date.now();
+    const type=p.source==='samboat'?'boat':'property';
+    if(p.source==='other'&&!p.sourceName)return res.status(400).json({error:'invalid_external_booking'});
+    const total=p.accommodationMinor+p.cleaningMinor+p.taxesMinor+p.extrasMinor+p.guestFeeMinor;
+    if(!(start<end)||total<=0||p.payoutMinor>total)return res.status(400).json({error:'invalid_external_booking'});
+    if(!await matchesSite(this.firebase,String(req.headers.host||''),type,p.assetId))
+      return res.status(404).json({error:'asset_not_found'});
+    const id=this.firebase.db.ref('bookings').push().key;
+    if(!id)throw new Error('booking_key_unavailable');
+    const createdAt=new Date(now).toISOString(),bookingPath=this.bookingPath(type,p.assetId,id);
+    let error='asset_not_found';
+    const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+      error='asset_not_found';
+      const asset=root.assets?.[type]?.[p.assetId];
+      if(!asset||asset.deletedAt||asset.ownerId!==ownerId)return;
+      const rows=root.bookings?.[type]?.[p.assetId]||{};
+      error='external_booking_duplicate';
+      if(Object.values<any>(rows).some(b=>{
+        const external=b.airbnb||b.externalBooking;
+        return external?.reference?.toLowerCase()===p.reference.toLowerCase()&&
+          (external.source||'airbnb')===p.source&&(p.source!=='other'||external.sourceName?.toLowerCase()===p.sourceName?.toLowerCase());
+      }))return;
+      error='asset_unavailable';
+      const legacy=type==='boat'?Object.values<any>(root.bnBookings||{}).filter(b=>
+        b&&String(b.assetId||b.boatId||'alegria')===p.assetId&&(!b.ownerId||b.ownerId===ownerId)
+      ).map(legacySearchInterval):[];
+      if(blocked(asset,p.startAt,p.endAt)||[...Object.values<any>(rows),...legacy].some(b=>
+        !['cancelled','canceled','rejected','refused'].includes(String(b.status).toLowerCase())&&
+        Date.parse(b.startAt)<end&&Date.parse(b.endAt)>start))return;
+      const booking={id,assetType:type,assetId:p.assetId,assetName:String(asset.name||p.assetId),ownerId,
+        customerId:'external',customerName:p.name,customerEmail:'',startAt:new Date(start).toISOString(),endAt:new Date(end).toISOString(),
+        status:end<=now?'completed':'confirmed',paymentStatus:'external',currency:'EUR',createdAt,updatedAt:createdAt,paymentMode:'online',
+        platformBookingFee:false,rentalAmount:0,balanceAmount:0,bookingDeposit:0,securityDeposit:0,workflow:initialWorkflow('admin'),
+        pricing:{currency:'EUR',rentalAmount:0,bookingDeposit:0,securityDeposit:0},
+        [p.source==='airbnb'?'airbnb':'externalBooking']:{source:p.source,...(p.source==='other'?{sourceName:p.sourceName}:{}),reference:p.reference,accommodationMinor:p.accommodationMinor,cleaningMinor:p.cleaningMinor,
+          taxesMinor:p.taxesMinor,extrasMinor:p.extrasMinor,guestFeeMinor:p.guestFeeMinor,payoutMinor:p.payoutMinor,totalMinor:total}};
+      root.bookings??={};root.bookings[type]??={};root.bookings[type][p.assetId]={...rows,[id]:booking};
+      for(const [key,value] of Object.entries(bookingIndexPaths(booking,bookingPath))){
+        if(key.startsWith('bookingsByCustomer/'))continue;
+        const parts=key.split('/'),field=parts.pop()!;
+        parts.reduce((node,part)=>node[part]??={},root)[field]=value;
+      }
+      return root;
+    });
+    if(!result.committed)return res.status(error==='asset_not_found'?404:409).json({error});
+    return res.status(201).json({id,assetId:p.assetId});
+  };
+  createClickAndBoatBooking=async(req:Request,res:Response)=>{
+    const actor=await this.authenticatedCustomer(req,res);if(!actor)return;
+    const ownerId=String(req.params.ownerId);
+    if(actor.uid!==ownerId)return res.status(403).json({error:'owner_required'});
+    const categories=['boat','fuel','skipper','hostess','port','extras','tip'] as const;
+    const parsed=z.object({
+      assetId:z.string().regex(/^[-\w]{1,128}$/),reference:z.string().trim().min(1).max(80),
+      name:z.string().trim().min(1).max(150),email:z.string().trim().email().max(254),
+      startAt:z.string().datetime({offset:true}),endAt:z.string().datetime({offset:true}),
+      commissionBasisPoints:z.number().int().min(0).max(10000),serviceFeeMinor:z.number().int().min(0).max(100000000),
+      securityMinor:z.number().int().min(0).max(100000000),professionalWarranty:z.boolean(),
+      paymentMode:z.enum(['cash','online']),
+      lines:z.array(z.object({category:z.enum(categories),minor:z.number().int().min(0).max(100000000),channel:z.enum(['clickandboat','owner'])})).length(categories.length)
+    }).safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({error:'invalid_external_booking'});
+    const p=parsed.data;
+    const start=Date.parse(p.startAt),end=Date.parse(p.endAt),now=Date.now();
+    if(!(start<end)||new Set(p.lines.map(row=>row.category)).size!==categories.length||
+       (p.securityMinor>0&&(!p.professionalWarranty||end<=now)))
+      return res.status(400).json({error:'invalid_external_booking'});
+    if(!await matchesSite(this.firebase,String(req.headers.host||''),'boat',p.assetId))
+      return res.status(404).json({error:'asset_not_found'});
+    const email=p.email.toLowerCase();
+    let customer;
+    try{customer=await this.firebase.auth.getUserByEmail(email);}
+    catch(error:any){
+      if(error?.code==='auth/user-not-found')return res.status(409).json({error:'verified_renter_account_required'});
+      throw error;
+    }
+    if(!customer.emailVerified||customer.disabled||customer.uid===ownerId)
+      return res.status(409).json({error:'verified_renter_account_required'});
+    const platformBaseMinor=p.lines.reduce((sum,row)=>sum+(row.channel==='clickandboat'?row.minor:0),0);
+    const directMinor=p.lines.reduce((sum,row)=>sum+(row.channel==='owner'?row.minor:0),0);
+    const platformPaidMinor=platformBaseMinor+p.serviceFeeMinor;
+    if(platformBaseMinor<=0||directMinor>100000000)return res.status(400).json({error:'invalid_external_booking'});
+    const commissionMinor=Math.round(platformBaseMinor*p.commissionBasisPoints/10000);
+    const id=this.firebase.db.ref('bookings').push().key;
+    if(!id)throw new Error('booking_key_unavailable');
+    const createdAt=new Date(now).toISOString();
+    const bookingPath=this.bookingPath('boat',p.assetId,id);
+    let error='asset_not_found';
+    const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+      error='asset_not_found';
+      const asset=root.assets?.boat?.[p.assetId];
+      if(!asset||asset.deletedAt||asset.ownerId!==ownerId)return;
+      const rows=root.bookings?.boat?.[p.assetId]||{};
+      error='external_booking_duplicate';
+      if(Object.values<any>(rows).some(b=>b.clickAndBoat?.reference?.toLowerCase()===p.reference.toLowerCase()))return;
+      error='asset_unavailable';
+      const legacyRows=Object.entries<any>(root.bnBookings||{}).filter(([key,b])=>
+        b&&String(b.assetId||b.boatId||'alegria')===p.assetId&&!rows[key]&&
+        (!b.ownerId||b.ownerId===ownerId)&&!Object.values<any>(rows).some(row=>row.legacyBookingId===key)
+      ).map(([,b])=>legacySearchInterval(b));
+      if(blocked(asset,p.startAt,p.endAt)||[...Object.values<any>(rows),...legacyRows].some(b=>
+        !['cancelled','canceled','rejected','refused'].includes(String(b.status).toLowerCase())&&
+        Date.parse(b.startAt)<end&&Date.parse(b.endAt)>start))return;
+      const booking=advanceReservation({id,assetType:'boat',assetId:p.assetId,assetName:String(asset.name||p.assetId),ownerId,
+        customerId:customer.uid,customerName:p.name,customerEmail:email,startAt:new Date(start).toISOString(),endAt:new Date(end).toISOString(),
+        status:end<=now?'completed':'confirmed',currency:'EUR',stripeMode:bookingFeeStripeMode(),createdAt,updatedAt:createdAt,
+        paymentMode:p.paymentMode,platformBookingFee:false,rentalAmount:directMinor/100,balanceAmount:directMinor/100,
+        bookingDeposit:0,securityDeposit:p.securityMinor/100,workflow:initialWorkflow('admin'),
+        pricing:{currency:'EUR',rentalAmount:directMinor/100,bookingDeposit:0,securityDeposit:p.securityMinor/100},
+        clickAndBoat:{reference:p.reference,lines:p.lines,commissionBasisPoints:p.commissionBasisPoints,
+          commissionMinor,serviceFeeMinor:p.serviceFeeMinor,platformPaidMinor,platformNetMinor:platformBaseMinor-commissionMinor,
+          directMinor,totalMinor:platformPaidMinor+directMinor}});
+      root.bookings??={};root.bookings.boat??={};root.bookings.boat[p.assetId]={...rows,[id]:booking};
+      for(const [key,value] of Object.entries(bookingIndexPaths(booking,bookingPath))){
+        const parts=key.split('/'),field=parts.pop()!;
+        parts.reduce((node,part)=>node[part]??={},root)[field]=value;
+      }
+      return root;
+    });
+    if(!result.committed)return res.status(error==='asset_not_found'?404:409).json({error});
+    return res.status(201).json({id,assetId:p.assetId});
   };
   ownerBookings=async(req:Request,res:Response)=>{const user=await this.authenticatedCustomer(req,res);if(!user)return;const id=String(req.params.ownerId);if(id!==user.uid)return res.status(403).json({error:'owner_required'});const [rows,assets]=await Promise.all([this.bookingsForIndex('bookingsByOwner',id),this.firebase.db.ref('assets').once('value').then(s=>s.val())]);return res.json(await Promise.all(rows.filter(b=>{const a=assets?.[b.assetType]?.[b.assetId];return b.ownerId===id&&a?.ownerId===id&&!a.deletedAt;}).map(b=>this.reviewableBooking(b,'owner'))));};
   // R21: Firebase ID token is verified server-side. Never trust an ownerId from the request.
@@ -452,6 +591,7 @@ export class BookingsService {
       const rows=root.bookings?.[type]?.[assetId],current=rows?.[bookingId],asset=root.assets?.[type]?.[assetId];
       if(!current||String(current.customerId)!==uid||!asset?.ownerId||asset.deletedAt||current.ownerId!==asset.ownerId)return;
       failure=409;reason='booking_not_cancellable';
+      if(current.clickAndBoat||current.airbnb||current.externalBooking){reason='external_cancellation_required';return;}
       if(current.cancellationRequestStatus!=='pending'&&!customerFullRefundAllowed(current,Date.parse(requestedAt))){reason='full_refund_unavailable';return;}
       if(Object.values(current.checkoutOperations||{}).some(Boolean)||cancellationLocked(current)||['approved','completed'].includes(current.cancellationRequestStatus)||['cancelled','rejected','completed'].includes(String(current.status||'').toLowerCase()))return;
       const scheduled=current.cancellationPolicyVersion===1;
@@ -513,7 +653,7 @@ export class BookingsService {
         next.dateChangeProposal={...pending,status:action.action==='withdraw'?'withdrawn':'declined',resolvedAt:at};
       }else{
         failure='date_change_unavailable';
-        if(!['pending','confirmed'].includes(b.status)||!(Date.parse(b.startAt)>now)||b.platformRental||
+        if(!['pending','confirmed'].includes(b.status)||!(Date.parse(b.startAt)>now)||b.platformRental||b.clickAndBoat||b.airbnb||b.externalBooking||
            b.cashSettlement?.receivedAt||b.acceptedOffer?.handoverAt||
            ['transferring','transferred'].includes(b.acceptedOffer?.state)||
            cancellationBlocksPayment(b)||Object.values(b.checkoutOperations||{}).some(Boolean))return;
@@ -597,8 +737,8 @@ export class BookingsService {
       if(!b||b.ownerId!==uid||b.paymentMode!=='cash')return;
       if(p.action==='receive'){
         if(b.status!=='confirmed'||cancellationBlocksPayment(b)||b.cashSettlement||(!b.platformBookingFee&&b.paymentCheckoutStartedAt)||!Number.isSafeInteger(p.cashMinor))return;
-        const total=Math.round(Number(b.rentalAmount)*100),warranty=b.platformBookingFee?0:Math.round(Number(b.securityDeposit)*100),cash=p.cashMinor!;
-        if(!Number.isSafeInteger(total)||!Number.isSafeInteger(warranty)||cash>total||b.platformBookingFee&&cash!==total||(warranty>0&&p.warrantyReceived!==true))return;
+        const total=Math.round(Number(b.rentalAmount)*100),warranty=b.platformBookingFee||b.clickAndBoat?0:Math.round(Number(b.securityDeposit)*100),cash=p.cashMinor!;
+        if(!Number.isSafeInteger(total)||!Number.isSafeInteger(warranty)||cash>total||(b.platformBookingFee||b.clickAndBoat)&&cash!==total||(warranty>0&&p.warrantyReceived!==true))return;
         return advanceReservation({...b,balanceAmount:(total-cash)/100,cashSettlement:{cashMinor:cash,warrantyMinor:warranty,receivedAt:at,receivedBy:uid},updatedAt:at});
       }
       const field=p.action==='return_warranty'?'warrantyReturnedAt':'rentReturnedAt',amount=p.action==='return_warranty'?'warrantyMinor':'cashMinor';
@@ -718,6 +858,7 @@ export class BookingsService {
     const parsed=schema.safeParse(req.body);
     if(!parsed.success)return res.status(400).json({error:'invalid_booking_changes',details:parsed.error.issues});
     const p:any=parsed.data,old=scoped.booking,type=String(old.assetType);
+    if((old.clickAndBoat||old.airbnb||old.externalBooking)&&(p.startAt!==undefined||p.endAt!==undefined||['rentalAmount','bookingDeposit','securityDeposit'].some(key=>p[key]!==undefined)))return res.status(409).json({error:'external_booking_terms_locked'});
     if(admin&&p.status==='cancelled')return res.status(409).json({error:'use_refund_cancellation_action'});
     if(cancellationLocked(old))return res.status(409).json({error:'cancellation_in_progress'});
     const expected=String(req.headers['if-match']||'');
@@ -802,6 +943,7 @@ export class BookingsService {
   private async cancelReservation(req:Request,res:Response,initiate:boolean){
     const scoped=await this.ownedBooking(req,res);if(!scoped)return;
     if((scoped as any).actorId!==scoped.booking.ownerId)return res.status(403).json({error:'financial_owner_required'});
+    if(scoped.booking.clickAndBoat||scoped.booking.airbnb||scoped.booking.externalBooking)return res.status(409).json({error:'external_cancellation_required'});
     if(!this.cancellations)return res.status(503).json({error:'cancellation_service_unavailable'});
     const policy=req.query.depositPolicy;
     if(initiate&&policy!==undefined&&policy!=='keep'&&policy!=='refund')return res.status(400).json({error:'invalid_deposit_policy'});

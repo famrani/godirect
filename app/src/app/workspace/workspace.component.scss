@@ -150,3 +150,78 @@
 .booking-revenue h2 { margin: 0 0 .45rem; font-size: 1rem; }
 .booking-revenue-total { display: block; font-size: clamp(1.65rem, 4vw, 2.45rem); }
 .booking-revenue p { margin-block: .45rem .8rem; }
+
+.external-charge {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+
+.booking-workspace { padding-block-start: clamp(12px, 2vw, 24px); }
+.booking-workspace h1 { margin: 0; }
+.workspace-header-actions,
+.booking-revenue-actions {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+.workspace .booking-reference-search,
+.workspace .booking-revenue-actions label { margin: 0; gap: .25rem; font-size: .85rem; }
+.booking-reference-search input { width: min(16rem, 100%); }
+.workspace .booking-revenue-overview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem 1rem;
+  margin-block: .9rem;
+  padding: .85rem 1rem;
+}
+.booking-revenue-overview p { margin: .25rem 0 0; font-size: .875rem; }
+.booking-filters summary {
+  width: fit-content;
+  cursor: pointer;
+  padding: .55rem .8rem;
+  border: 1px solid #bccfc9;
+  border-radius: 8px;
+  color: #173b36;
+}
+.booking-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
+  gap: .65rem;
+  padding-block: .6rem;
+}
+.workspace .booking-filter-fields label { margin: 0; gap: .25rem; font-size: .875rem; }
+.booking-filter-fields :is(input, select) { min-width: 0; width: 100%; }
+.booking-filter-fields [role='alert'] { grid-column: 1 / -1; margin: 0; }
+.booking-workspace .booking-tabs { margin-block: .65rem .5rem; }
+.booking-workspace .compact-booking { padding: .7rem .85rem; margin-block: .5rem; }
+@media (max-width: 600px) {
+  .booking-workspace .workspace-header-actions { width: 100%; }
+  .booking-reference-search { flex: 1 1 10rem; }
+  .booking-reference-search input { width: 100%; box-sizing: border-box; }
+}
+
+.profile-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-block: .6rem 1rem;
+}
+.profile-sections button[aria-pressed='true'] {
+  background: #173b36;
+  color: #fff;
+  border-color: #173b36;
+}
+.workspace .profile-panel {
+  max-width: 760px;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid #dce5df;
+  border-radius: 12px;
+  background: white;
+}
+.profile-panel h2 { margin: 0 0 .75rem; font-size: 1.15rem; }
+.profile-payment-links { display: flex; flex-wrap: wrap; gap: .65rem; }

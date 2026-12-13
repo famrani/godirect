@@ -11,21 +11,19 @@
         <summary><i *ngIf="mobile" class="bi bi-calendar-event" aria-hidden="true"></i><span>{{accountText('reservations')}}</span></summary>
         <div class="account-options" (click)="bookingMenu.open=false">
           <ng-container *ngIf="managementMenu; else renterBookings">
-            <a *ngIf="access.isOwner || access.canConcierge('bookings')" [routerLink]="bookingPath" [queryParams]="site &amp;&amp; access.isOwner ? {type:site.assetType,id:site.assetId} : {}">{{accountText('reservations')}}</a>
-            <a *ngIf="site && access.canUse('bookings')" [routerLink]="assetActionPath" [queryParams]="{create:1}">{{language.currentLanguage==='fr'?'Réserver pour un client':'Book for a customer'}}</a>
+            <a *ngIf="access.isOwner || access.canConcierge('bookings')" [routerLink]="bookingPath">{{accountText('reservations')}}</a>
+            <a *ngIf="access.isOwner" routerLink="/owner/activity/reservations" [queryParams]="{create:1}">{{language.currentLanguage==='fr'?'Réserver pour un client':'Book for a customer'}}</a>
+            <a *ngIf="site && !access.isOwner && access.canUse('bookings')" [routerLink]="assetActionPath" [queryParams]="{create:1}">{{language.currentLanguage==='fr'?'Réserver pour un client':'Book for a customer'}}</a>
             <a *ngIf="site && access.canUse('bookings')" [routerLink]="calendarPath">{{language.currentLanguage==='fr'?'Calendrier · disponibilités et tarifs':'Calendar · availability and rates'}}</a>
-            <a *ngIf="site && access.isOwner" routerLink="/owner/activity/reservations">{{language.currentLanguage==='fr'?'Toutes les réservations de mes biens':'All bookings for my listings'}}</a>
             <a *ngIf="site && !access.isOwner && access.canConcierge('bookings')" routerLink="/concierge/activity/reservations">{{language.currentLanguage==='fr'?'Toutes les réservations déléguées':'All delegated bookings'}}</a>
             <a *ngIf="access.isOwner" routerLink="/owner/customers">{{accountText('customers')}}</a>
             <a *ngIf="!access.isOwner && access.canConcierge('customers')" routerLink="/concierge/customers">{{accountText('customers')}}</a>
-            <a *ngIf="access.isOwner" routerLink="/owner/activity/ratings">{{accountText('ratings')}}</a>
             <a *ngIf="access.isOwner" routerLink="/owner/activity/payments">{{accountText('payments')}}</a>
             <a *ngIf="!access.isOwner && access.canConcierge('payments')" routerLink="/concierge" fragment="payments">{{accountText('payments')}}</a>
           </ng-container>
           <ng-template #renterBookings>
             <a routerLink="/account/bookings">{{t('bookings')}}</a>
             <a [routerLink]="site ? assetActionPath : access.onOwnerSite ? '/' : '/locations'">{{language.currentLanguage==='fr'?'Nouvelle réservation':'New booking'}}</a>
-            <a routerLink="/account/ratings">{{accountText('ratings')}}</a>
             <a routerLink="/account/payments">{{accountText('payments')}}</a>
           </ng-template>
           <a routerLink="/messages"><span style="position:relative;display:inline-flex;margin-right:12px">{{messageLabel()}}<app-message-badge></app-message-badge></span></a>
