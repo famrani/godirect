@@ -27,7 +27,10 @@ export function bookingMessageContext(root:any,t:any):any {
  const proposal=b.dateChangeProposal;
  const pending=t.audience==='rental'&&proposal?.status==='pending'&&['pending','confirmed'].includes(state.status)
   ?{id:proposal.id,startAt:proposal.startAt,endAt:proposal.endAt,proposedBy:proposal.proposedBy}:undefined;
- return {id,...(pending?{dateChangeProposal:pending}:{}),startAt:b.startAt,endAt:b.endAt,status:state.status,paymentStatus:state.paymentStatus,waitingFor:state.workflow?.waitingFor,guests:b.rental?.guests,pickupLocation:b.rental?.pickupLocation,returnLocation:b.rental?.returnLocation,additionalDriver:b.extras?.additionalDriver,childSeat:b.extras?.childSeat,rentalAmount:b.pricing?.rentalAmount,currency:b.pricing?.currency};
+ return {id,...(pending?{dateChangeProposal:pending}:{}),startAt:b.startAt,endAt:b.endAt,status:state.status,paymentStatus:state.paymentStatus,waitingFor:state.workflow?.waitingFor,guests:b.rental?.guests,pickupLocation:b.rental?.pickupLocation,returnLocation:b.rental?.returnLocation,additionalDriver:b.extras?.additionalDriver,childSeat:b.extras?.childSeat,rentalAmount:b.pricing?.rentalAmount??b.rentalAmount,currency:b.pricing?.currency||b.currency,
+ platformBookingFee:b.platformBookingFee===true,bookingDeposit:b.pricing?.bookingDeposit??b.bookingDeposit,
+ securityDeposit:b.pricing?.securityDeposit??b.securityDeposit,warrantyStatus:state.warrantyStatus,
+ balanceAmount:b.balanceAmount};
 }
 
 /** Write the acceptance in the customer conversation as part of the booking transaction. */

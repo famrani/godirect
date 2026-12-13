@@ -1,3 +1,5 @@
+import {portfolioCover} from '../services/management-entry.service';
+import {handoverDayAllowed} from '../services/handover-window';
 import {BookingDayPickerComponent} from '../shared/booking-day-picker.component';
 import {parisDay} from '../services/asset-calendar-view';
 import Swal from 'sweetalert2';
@@ -14,6 +16,58 @@ import {Component,OnInit,OnDestroy,ViewChild,ElementRef} from '@angular/core';im
 import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout.component';import {ReservationAuthService} from '../services/reservation-auth.service';import {LanguageService} from '../services/language.service';import {messagingText} from './messaging-text';
 @Component({standalone:true,imports:[CommonModule,FormsModule,RouterModule,PlatformLayoutComponent,PrebookingSummaryComponent,BookingDayPickerComponent],templateUrl:'./messaging.component.html',styleUrls:['./messaging.component.scss']})
 export class MessagingComponent implements OnInit,OnDestroy{
+ resizeDraft(el:HTMLTextAreaElement){el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px';}
+ readonly today=Date.now();
+ composeOpen=false;
+ pane:'list'|'chat'|'details'='list';
+ filter='all';
+ private headerObserver?:ResizeObserver;
+ @ViewChild('shell') shell?:ElementRef<HTMLElement>;
+ ngAfterViewInit(){
+  const header=document.querySelector('app-shared-header');
+  if(header&&typeof ResizeObserver!=='undefined'){
+   this.headerObserver=new ResizeObserver(()=>this.shell?.nativeElement.style.setProperty('--top',header.getBoundingClientRect().height+'px'));
+   this.headerObserver.observe(header);
+  }
+ }
+ ui(i:number){
+  const copy:Record<string,string[]>={
+   fr:['Tous','Non lus','Favoris','Détails','Réservation','Retour','Rechercher','Fermer','Messages'],
+   en:['All','Unread','Favorites','Details','Booking','Back','Search','Close','Messages'],
+   es:['Todos','No leídos','Favoritos','Detalles','Reserva','Volver','Buscar','Cerrar','Mensajes'],
+   it:['Tutti','Non letti','Preferiti','Dettagli','Prenotazione','Indietro','Cerca','Chiudi','Messaggi'],
+   de:['Alle','Ungelesen','Favoriten','Details','Buchung','Zurück','Suchen','Schließen','Nachrichten'],
+   nl:['Alle','Ongelezen','Favorieten','Details','Boeking','Terug','Zoeken','Sluiten','Berichten'],
+   ru:['Все','Непрочитанные','Избранное','Детали','Бронирование','Назад','Поиск','Закрыть','Сообщения']
+  };
+  return (copy[this.language.currentLanguage]||copy['en'])[i];
+ }
+ private stars=new Set<string>();
+ private starUser='';
+ favorite(t:any){
+  if(this.starUser!==this.uid){
+   this.starUser=this.uid;this.stars.clear();
+   try{this.stars=new Set<string>(JSON.parse(localStorage.getItem('gd.favorites.'+this.uid)||'[]'));}catch{}
+  }
+  return this.stars.has(t.id);
+ }
+ toggleStar(t:any){
+  if(this.favorite(t))this.stars.delete(t.id);else this.stars.add(t.id);
+  try{localStorage.setItem('gd.favorites.'+this.uid,JSON.stringify([...this.stars]));}catch{}
+ }
+ contactName(t:any){
+  const role=this.group(t);
+  return (role==='customers'?t.title:role==='owners'?t.ownerName||t.listingOwner?.name||t.recipientName:role==='concierges'?t.recipientName:'GoDirect')||this.recipient(t);
+ }
+ cover(t:any){return portfolioCover({coverImage:t.assetCover});}
+ chat(){
+  this.pane='chat';
+  requestAnimationFrame(()=>this.readVisible());
+ }
+ chooseThread(t:any){
+  if(this.selected?.id===t.id){this.chat();return;}
+  void this.open(t);
+ }
  @ViewChild('messageStream')stream?:ElementRef<HTMLElement>;
  prebookingForm:any={startDate:'',startTime:'09:00',endDate:'',endTime:'18:00',guests:1};
  @ViewChild('messageDraft') draftInput?:ElementRef<HTMLTextAreaElement>;
@@ -84,8 +138,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
  }
  get filtered(){
   const query=this.search.trim().toLocaleLowerCase();
-  return this.threads.filter(t=>this.matchesInterlocutor(t)&&(!this.contextAsset||this.assetKey(t)===this.contextAsset)&&
-   [t.assetName,t.assetId,t.title,t.bookingId,t.listingOwner?.name,t.listingOwner?.email,t.listingOwner?.prefix,this.recipient(t)].join(' ').toLocaleLowerCase().includes(query));
+  return this.threads.filter(t=>(this.filter==='all'||(this.filter==='unread'?t.unread:this.favorite(t)))&&this.matchesInterlocutor(t)&&(!this.contextAsset||this.assetKey(t)===this.contextAsset)&&
+   [t.preview,t.assetName,t.assetId,t.title,t.bookingId,t.listingOwner?.name,t.listingOwner?.email,t.listingOwner?.prefix,this.recipient(t)].join(' ').toLocaleLowerCase().includes(query));
  }
  trackOption(_index:number,option:{value:string}){return option.value;}
  trackAsset(_index:number,asset:[string,string]){return asset[0];}
@@ -116,9 +170,9 @@ export class MessagingComponent implements OnInit,OnDestroy{
  showReceivedOffer(id:string){
   const card=document.getElementById('booking-offer-'+id) as HTMLDetailsElement|null;
   if(!card)return;
-  card.open=true;
+  this.chat();card.open=true;requestAnimationFrame(()=>{
   card.scrollIntoView({block:'nearest'});
-  card.querySelector('summary')?.focus({preventScroll:true});
+  card.querySelector('summary')?.focus({preventScroll:true});});
  }
  private offerRefreshPending=false;
  private offerRefreshTimer?:ReturnType<typeof setInterval>;
@@ -131,7 +185,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   const user=await this.auth.user().catch(()=>null);
   if(!user){if(!this.startCustomerEntry())this.error=this.t(26);return;}
   this.uid=user.uid;this.offerRefreshTimer=setInterval(()=>void this.refreshReceivedOffers(),15000);await this.reload();const q=this.route.snapshot.queryParamMap;await this.contactRoute(q);await this.contextRoute(q);const threadId=q.get('threadId');if(threadId)await this.openRequested(threadId);this.subscriptions.add(this.route.queryParamMap.subscribe(params=>{void this.contactRoute(params);if(!params.get('threadId'))void this.contextRoute(params);const id=params.get('threadId');if(id&&id!==this.selected?.id)void this.openRequested(id);}));this.subscriptions.add(this.notifications.connection.subscribe(value=>this.live=value));this.subscriptions.add(this.notifications.changes.subscribe(()=>{if(!this.foreground())return;clearTimeout(this.debounce);this.debounce=setTimeout(()=>void this.sync(),100);}));window.addEventListener('focus',this.onForeground);window.addEventListener('scroll',this.onViewport,{capture:true,passive:true});window.addEventListener('resize',this.onViewport);document.addEventListener('visibilitychange',this.onForeground);if(this.router?.events)this.subscriptions.add(this.router.events.subscribe(event=>{if(event instanceof NavigationEnd)this.onForeground();}));}catch{this.error=this.t(26);}finally{this.openingMessaging=false;}}
- ngOnDestroy(){clearInterval(this.offerRefreshTimer);clearTimeout(this.readTimer);window.removeEventListener('focus',this.onForeground);window.removeEventListener('scroll',this.onViewport,true);window.removeEventListener('resize',this.onViewport);document.removeEventListener('visibilitychange',this.onForeground);this.readCursors.clear();this.subscriptions.unsubscribe();this.destroyed=true;this.contactRequest++;this.selection++;this.loadSequence++;clearTimeout(this.debounce);}
+ ngOnDestroy(){this.headerObserver?.disconnect();clearInterval(this.offerRefreshTimer);clearTimeout(this.readTimer);window.removeEventListener('focus',this.onForeground);window.removeEventListener('scroll',this.onViewport,true);window.removeEventListener('resize',this.onViewport);document.removeEventListener('visibilitychange',this.onForeground);this.readCursors.clear();this.subscriptions.unsubscribe();this.destroyed=true;this.contactRequest++;this.selection++;this.loadSequence++;clearTimeout(this.debounce);}
  private async contextRoute(q:ParamMap){
   const managementBooking=q.get('kind')==='reservation'&&(q.get('audience')||'management')==='management';
   const kind=managementBooking?'subscription':q.get('kind');
@@ -143,7 +197,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   this.contextAsset=type&&assetId?type+'/'+assetId:'';
   this.changeInterlocutor(filter==='customers'||filter==='godirect'||filter==='concierges'||filter==='owners'?filter:'');
   if(!kind&&!this.contextAsset&&!filter)this.search='';
-  if(!kind)return;
+  if(!kind)return;this.composeOpen=true;
   const matches=this.contexts.filter(c=>c.kind===kind&&c.type===q.get('type')&&c.assetId===q.get('assetId')&&
    (c.bookingId||'')===(managementBooking?'':q.get('bookingId')||'')&&c.audience===(q.get('audience')||'management')&&
    (!q.get('recipientId')||c.recipientId===q.get('recipientId')));
@@ -198,7 +252,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  if(this.destroyed||request!==this.inboxRequest)return;
  this.threads=threads;this.contexts=contexts;
  if(contextFailed)this.error=this.language.currentLanguage==='fr'?'Nouveaux destinataires indisponibles. Actualisez pour réessayer.':'New recipients unavailable. Refresh to retry.';
- if(this.selected){const fresh=threads.find(t=>t.id===this.selected.id);if(fresh)this.selected=fresh;else{this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';}}}catch(e:any){if(this.destroyed||request!==this.inboxRequest)return;if(e.error?.error==='phone_verification_required'&&this.startCustomerEntry())return;this.error=this.t(e.status===503?27:16);}finally{if(request===this.inboxRequest)this.loading=false;}}
+ if(this.selected){const fresh=threads.find(t=>t.id===this.selected.id);if(fresh)this.selected=fresh;else{this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';if(this.draftInput)this.draftInput.nativeElement.style.height='auto';}}}catch(e:any){if(this.destroyed||request!==this.inboxRequest)return;if(e.error?.error==='phone_verification_required'&&this.startCustomerEntry())return;this.error=this.t(e.status===503?27:16);}finally{if(request===this.inboxRequest)this.loading=false;}}
  async start(){const c=this.filteredContexts.find(c=>this.contextKey(c)===this.contextIndex);if(!c||this.starting||this.sending||this.deleting)return;this.starting=true;this.error='';try{const t=await firstValueFrom(this.http.post<any>('/api/messaging/threads',c,await this.options()));if(this.destroyed)return;await this.reload();await this.open(this.threads.find(x=>x.id===t.id)||t);}catch{this.error=this.t(16);}finally{this.starting=false;}}
  private async openRequested(id:string){if(this.deleting||this.sending)return;const existing=this.threads.find(t=>t.id===id);if(existing){await this.open(existing);return;}try{const thread=await firstValueFrom(this.http.post<any>(`/api/messaging/threads/${id}/open`,{},await this.options()));if(this.destroyed)return;await this.options();await this.reload();await this.open(this.threads.find(t=>t.id===id)||thread);}catch{this.error=this.t(16);}}
  private confirmingConversationDeletion=false;
@@ -229,10 +283,10 @@ export class MessagingComponent implements OnInit,OnDestroy{
   }finally{this.confirmingConversationDeletion=false;}
   if(!confirmed||this.destroyed||this.uid!==uid||this.selected?.id!==thread.id||this.deleting||this.sending)return;
   this.deleting='conversation';this.error='';this.selection++;this.loadSequence++;clearTimeout(this.readTimer);
- try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.selected?.id===thread.id){this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';this.hasMore=false;}this.threads=this.threads.filter(t=>t.id!==thread.id);await this.reload();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
+ try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.selected?.id===thread.id){this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';if(this.draftInput)this.draftInput.nativeElement.style.height='auto';this.hasMore=false;}this.threads=this.threads.filter(t=>t.id!==thread.id);await this.reload();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
  async deleteMessage(message:any){const thread=this.selected;if(!thread||message.deletedAt||this.deleting||this.sending||!window.confirm(this.dt(message.senderId===this.uid?8:3)))return;this.deleting=message.id;this.error='';this.loadSequence++;
  try{await firstValueFrom(this.http.delete(`/api/messaging/threads/${thread.id}/messages/${message.id}`,await this.options()));if(this.destroyed)return;await this.options();if(this.replyTarget?.id===message.id)this.replyTarget=null;this.messages=this.messages.filter(m=>m.id!==message.id);await this.reload();if(this.selected?.id===thread.id)await this.history();void this.notifications.refresh();}catch{if(!this.destroyed)this.error=this.dt(6);}finally{this.deleting='';}}
- async open(thread:any){if(this.sending||this.deleting)return;if(!this.contactMode&&!this.matchesInterlocutor(thread))this.interlocutorFilter=this.group(thread);this.selected=thread;this.dateProposals=[];this.replyTarget=null;this.messages=[];this.draft='';this.pendingNonce='';this.pendingText='';this.error='';this.hasMore=false;this.selection++;
+ async open(thread:any){if(this.sending||this.deleting)return;if(!this.contactMode&&!this.matchesInterlocutor(thread))this.interlocutorFilter=this.group(thread);this.composeOpen=false;this.pane='chat';this.selected=thread;this.dateProposals=[];this.replyTarget=null;this.messages=[];this.draft='';if(this.draftInput)this.draftInput.nativeElement.style.height='auto';this.pendingNonce='';this.pendingText='';this.error='';this.hasMore=false;this.selection++;
  this.offerForm=null;this.editingOffer=null;this.pendingOffers=[];this.offerSent=false;this.handoverCodes={};this.offerFeedback={};this.handoverInputs={};
  const query=this.route.snapshot.queryParamMap;
  const requestedBooking=query.get('bookingId');
@@ -297,7 +351,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  }
  startOffer(){
   if(!this.canOffer||this.sending||this.pendingOffers.length)return;
-  this.editingOffer=null;this.legacyOfferPrice=false;
+  this.pane='details';this.editingOffer=null;this.legacyOfferPrice=false;
   const details=this.selected.bookingContext||this.selected.prebooking||{};
   const amount=Number(details.rentalAmount??details.amount);
   this.offerForm={start:localDateTime(details.startAt||''),end:localDateTime(details.endAt||''),
@@ -441,8 +495,9 @@ export class MessagingComponent implements OnInit,OnDestroy{
   }catch(e:any){this.error=this.offerError(e);await this.history(false,true);}
   finally{this.offerAction='';}
  }
+ offerHandoverDayAllowed(offer:any):boolean{return handoverDayAllowed(offer?.startAt,Date.now());}
  async offerHandover(message:any,action:'code'|'confirm'|'incident'){
-  if(this.offerAction||!this.selected)return;
+  if(this.offerAction||!this.selected||(action==='confirm'&&!this.offerHandoverDayAllowed(message.bookingOffer)))return;
   this.offerAction=message.id;this.error='';
   try{
    const result=await firstValueFrom(this.http.post<{code?:string}>(
@@ -525,7 +580,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
     this.error=this.frOffer('Le serveur n’a pas enregistré cette offre comme offre de réservation. Vérifiez la version du backend.','The server did not save this as a booking offer. Check the backend version.');
     return false;
    }
-   if(clearDraft){this.draft='';this.replyTarget=null;}
+   if(clearDraft){this.draft='';if(this.draftInput)this.draftInput.nativeElement.style.height='auto';this.replyTarget=null;}
    this.pendingNonce='';this.pendingText='';
    await this.history();await this.reload();void this.notifications.refresh();
    return !this.destroyed&&seq===this.selection;

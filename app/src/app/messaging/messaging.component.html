@@ -1,125 +1,1144 @@
-<app-platform-layout><main class="messaging-shell"><header><div><p class="eyebrow">GoDirect</p><h1>{{t(0)}}</h1></div><span class="connection" [class.online]="live==='live'" role="status">{{t(live==='live'?13:live==='connecting'?15:14)}}</span><button type="button" (click)="reload()" [attr.aria-label]="t(22)" [disabled]="loading||!!deleting"><span class="gd-full">{{t(22)}}</span><span class="gd-short"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></span></button></header>
-<p *ngIf="openingMessaging || loading || contactLoading || openingThreads > 0 || starting || availabilitySending || sending || !!offerAction" class="messaging-loading d-flex align-items-center" role="status">
-  <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-  {{availabilitySending ? frOffer('Envoi de la demande…','Sending request…') :
-     sending ? frOffer('Envoi en cours…','Sending…') :
-     starting ? frOffer('Ouverture de la conversation…','Opening conversation…') :
-     offerAction ? frOffer('Traitement en cours…','Processing…') :
-     frOffer('Chargement de la messagerie…','Loading messages…')}}
-</p><p class="error" *ngIf="error && !offerForm" role="alert">{{error}}</p><section class="new-thread" *ngIf="!contactMode"><h2>{{t(2)}}</h2>
-<label>{{interlocutorCopy(0)}}
-  <select [ngModel]="interlocutorFilter" (ngModelChange)="changeInterlocutor($event)" [disabled]="loading || starting || sending || !!deleting || !!draft.trim()">
-    <option value="">{{interlocutorCopy(1)}}</option>
-    <option *ngFor="let option of interlocutorOptions; trackBy: trackOption" [value]="option.value">{{interlocutorCopy(option.index)}}</option>
-  </select>
-</label>
-<label *ngIf="contextAssets.length > 1 || contextAsset">{{interlocutorCopy(11)}}
-  <select [(ngModel)]="contextAsset" (ngModelChange)="contextIndex=''" [disabled]="loading || starting || sending || !!deleting">
-    <option value="">{{interlocutorCopy(12)}}</option>
-    <option *ngFor="let asset of contextAssets; trackBy: trackAsset" [value]="asset[0]">{{asset[1]}}</option>
-  </select>
-</label>
-<label>{{pt(10)}}<select [(ngModel)]="contextIndex" [disabled]="starting || loading || sending || !!deleting"><option value="">{{filteredContexts.length ? "—" : t(8)}}</option><option *ngFor="let c of filteredContexts; trackBy: trackContext" [value]="contextKey(c)">{{label(c)}}</option></select></label><button type="button" (click)="start()" [disabled]="contextIndex===''||loading||starting||sending||!!deleting"><span class="gd-full">{{t(4)}}</span><span class="gd-short">{{language.currentLanguage==='fr'?'Ouvrir':language.currentLanguage==='en'?'Open':t(4)}}</span></button></section><section class="direct-contact" *ngIf="contactMode"><h2 class="contact-title">{{contactInfo?.assetName}}</h2><label *ngIf="contactInfo && !availabilityRequest">{{ct(1)}}<select [(ngModel)]="recipientId" (ngModelChange)="bookingContact ? changeContact() : inquiryChanged()" [disabled]="contactLoading||sending||!!deleting"><option *ngFor="let person of contactInfo.contacts" [value]="person.id">{{person.name}} · {{ct(person.role==='concierge'?3:2)}}</option></select></label><div class="project-dates" *ngIf="contactInfo && !bookingContact"><p class="inquiry-intro"><span class="gd-full">{{bt(14)}}</span><span class="gd-short">{{language.currentLanguage==='fr'?'Choisissez vos dates.':language.currentLanguage==='en'?'Choose your dates.':bt(14)}}</span></p><div><app-booking-day-picker [label]="bt(2)" [assetType]="contactInfo.type" [assetId]="contactInfo.assetId"
-   [disabled]="availabilitySending" [value]="prebookingForm.startDate" (valueChange)="setInquiryStart($event)"></app-booking-day-picker>
-   <input type="time" [attr.aria-label]="bt(2) + (language.currentLanguage==='fr'?' — heure':' — time')" [(ngModel)]="prebookingForm.startTime" (ngModelChange)="inquiryChanged()" [disabled]="availabilitySending"></div>
-<div><app-booking-day-picker [label]="bt(3)" [assetType]="contactInfo.type" [assetId]="contactInfo.assetId"
-   [disabled]="availabilitySending" [value]="prebookingForm.endDate" [after]="prebookingForm.startDate" [afterStart]="true" (valueChange)="prebookingForm.endDate=$event; inquiryChanged()"></app-booking-day-picker>
-   <input type="time" [attr.aria-label]="bt(3) + (language.currentLanguage==='fr'?' — heure':' — time')" [(ngModel)]="prebookingForm.endTime" (ngModelChange)="inquiryChanged()" [disabled]="availabilitySending"></div><label *ngIf="['boat','property','pool'].includes(contactInfo.type)">{{bt(8)}}<input type="number" min="1" [(ngModel)]="prebookingForm.guests" (ngModelChange)="inquiryChanged()" [disabled]="availabilitySending"></label><label *ngIf="availabilityRequest">{{language.currentLanguage==='fr'?'Message au propriétaire':'Message to the owner'}}<textarea rows="4" maxlength="3600" [(ngModel)]="availabilityMessage" [disabled]="availabilitySending"></textarea></label><div class="project-actions"><button *ngIf="availabilityRequest" type="button" (click)="sendAvailability()" [disabled]="!inquiryValid||!recipientId||!availabilityMessage.trim()||availabilitySending||contactLoading||sending">{{language.currentLanguage==='fr'?'Envoyer la demande':'Send request'}}</button><button *ngIf="!availabilityRequest" type="button" (click)="changeContact()" [disabled]="contactLoading||sending||!!deleting"><span class="gd-full">{{bt(0)}}</span><span class="gd-short">{{language.currentLanguage==='fr'?'Poser une question':language.currentLanguage==='en'?'Ask a question':bt(0)}}</span></button></div><p *ngIf="availabilityRequest && availabilitySent" role="status">{{language.currentLanguage==='fr'?'Demande envoyée au propriétaire.':'Request sent to the owner.'}}</p><p class="inquiry-note"><span class="gd-full">{{bt(5)}}</span><span class="gd-short">{{language.currentLanguage==='fr'?'Dates non bloquées. Prix et disponibilité vérifiés à la demande.':language.currentLanguage==='en'?'Dates aren’t held. Price and availability are checked on request.':bt(5)}}</span></p></div><p *ngIf="contactLoading" role="status">{{ct(6)}}</p><button type="button" class="all-messages" routerLink="/messages">{{ct(4)}}</button></section><div class="chat-layout" [class.direct-layout]="contactMode"><aside *ngIf="!contactMode"><h2>{{t(1)}}</h2><input type="search" [(ngModel)]="search" [placeholder]="pt(9)" [attr.aria-label]="pt(9)"><button class="thread" type="button" *ngFor="let thread of filtered; trackBy: trackThread" (click)="open(thread)" [class.selected]="selected?.id===thread.id" [disabled]="sending||!!deleting"><strong [title]="thread.assetName">{{thread.assetName}}</strong><small *ngIf="thread.listingOwner as listingOwner">{{listingOwner.name}}<span *ngIf="listingOwner.prefix"> · {{listingOwner.prefix}}</span></small><span class="gd-full">{{label(thread)}}</span><span class="gd-short" [title]="label(thread)">{{shortThreadLabel(thread)}}</span><small>{{thread.updatedAt|date:'dd/MM/yyyy HH:mm'}} <b *ngIf="thread.unread"> · {{t(17)}}</b></small><span class="preview">{{thread.previewDeleted?dt(4):thread.preview}}</span></button><p *ngIf="!filtered.length&&!loading">{{t(8)}}</p></aside><section class="conversation" *ngIf="selected;else choose"><div class="conversation-heading"><h2><span class="gd-full">{{label(selected)}}</span><span class="gd-short" [title]="label(selected)">{{recipient(selected)}} · {{selected.assetName}}</span></h2><button type="button" class="delete-action" (click)="deleteConversation()" [disabled]="!!deleting||sending">{{deleting==='conversation'?dt(5):dt(0)}}</button></div><div *ngIf="selected.listingOwner as listingOwner" class="audience">
-  <p><strong>{{language.currentLanguage==='fr'?'Propriétaire':'Owner'}}</strong> {{listingOwner.name}}<span *ngIf="listingOwner.email"> · {{listingOwner.email}}</span></p>
-  <p *ngIf="listingOwner.prefix"><strong>{{language.currentLanguage==='fr'?'Préfixe du site':'Site prefix'}}</strong> {{listingOwner.prefix}}</p>
-  <p><strong>{{language.currentLanguage==='fr'?'Bien':'Listing'}}</strong> <a [routerLink]="['/platform/admin/assets',selected.type,selected.assetId]">{{selected.assetName}}</a> · {{selected.assetId}}</p>
-</div><app-prebooking-summary [thread]="selected" [uid]="uid"></app-prebooking-summary><p class="audience">{{audience(selected)}}</p>
-<button *ngIf="latestReceivedOffer as latest" type="button" (click)="showReceivedOffer(latest.id)">{{frOffer('Voir la dernière offre reçue','View the latest offer')}}</button><div class="booking-offer" *ngIf="canOffer">
-  <button *ngIf="!offerForm && !pendingOffers.length" type="button" (click)="startOffer()" [disabled]="sending||!!deleting">{{frOffer('Proposer une réservation','Make a booking offer')}}</button>
-  <div *ngIf="!offerForm && pendingOffers.length">
-    <p>{{frOffer('Offre en attente de réponse','Offer awaiting a response')}}</p>
-    <div *ngFor="let pending of pendingOffers">
-      <small>{{pending.bookingOffer.startAt | date:'dd/MM/yyyy HH:mm'}} · {{(pending.bookingOffer.rentalMinor + pending.bookingOffer.feeMinor)/100 | currency:'EUR'}}</small>
-      <button *ngIf="pendingOffers.length===1" type="button" (click)="startOfferEdit(pending)" [disabled]="sending||!!offerAction">{{frOffer('Modifier l’offre','Edit offer')}}</button>
-      <button type="button" (click)="withdrawOffer(pending)" [disabled]="sending||!!offerAction">{{frOffer('Retirer l’offre','Withdraw offer')}}</button>
-    </div>
-  </div>
-  <form *ngIf="offerForm as offer" (ngSubmit)="sendOffer()">
-    <strong>{{editingOffer ? frOffer('Modifier l’offre','Edit offer') : frOffer('Offre de réservation','Booking offer')}}</strong>
-    <small *ngIf="editingOffer && legacyOfferPrice">{{frOffer('Le prix initial est repris dans la location. Répartissez-le entre les postes si nécessaire.','The original price is carried over as rent. Split it across charges if needed.')}}</small>
-    <div><app-booking-day-picker [label]="frOffer('Début','Start')" [assetType]="selected.type" [assetId]="selected.assetId"
-      [privateAccess]="true" [disabled]="sending||!!offerAction" [value]="offer.start.slice(0,10)"
-      (valueChange)="setOfferDay('start',$event)"></app-booking-day-picker>
-      <label>{{frOffer('Heure de début','Start time')}}<input type="time" name="offerStartTime" [ngModel]="offer.start.slice(11,16)"
-        (ngModelChange)="setOfferTime('start',$event)" [disabled]="sending||!!offerAction||!offer.start" required></label></div>
-    <div><app-booking-day-picker [label]="frOffer('Fin','End')" [assetType]="selected.type" [assetId]="selected.assetId"
-      [privateAccess]="true" [disabled]="sending||!!offerAction" [value]="offer.end.slice(0,10)" [after]="offer.start.slice(0,10)" [afterStart]="true"
-      (valueChange)="setOfferDay('end',$event)"></app-booking-day-picker>
-      <label>{{frOffer('Heure de fin','End time')}}<input type="time" name="offerEndTime" [ngModel]="offer.end.slice(11,16)"
-        (ngModelChange)="setOfferTime('end',$event)" [disabled]="sending||!!offerAction||!offer.end" required></label></div>
-    <label>{{offerBaseLabel}} (EUR)<input type="number" min="1" max="1000000" step=".01" name="offerAmount" [(ngModel)]="offer.amount" [disabled]="sending" required></label>
-    <label *ngFor="let line of offerChargeLines; trackBy: trackOfferCharge">{{line.label}} (EUR)
-      <input type="number" min="0" max="1000000" step=".01" [name]="'offerCharge-'+line.key"
-        [(ngModel)]="offer.charges[line.key]" [disabled]="sending">
-    </label>
-    <p *ngIf="offerSubtotalMinor > 0">{{frOffer('Sous-total avant remise','Subtotal before discount')}} <strong>{{offerSubtotalMinor/100 | currency:'EUR'}}</strong></p>
-    <label>{{frOffer('Remise facultative (EUR)','Optional discount (EUR)')}}<input type="number" min="0" step=".01" name="offerDiscount" [(ngModel)]="offer.discount" [disabled]="sending"></label>
-    <label>{{frOffer('Caution par carte (EUR)','Card security deposit (EUR)')}}
-      <input type="number" min="0" max="1000000" step=".01" name="offerCaution" [(ngModel)]="offer.caution" [disabled]="sending" aria-describedby="offer-caution-help">
-    </label>
-    <small id="offer-caution-help">{{frOffer('Champ vide : caution du bien. Saisissez 0 pour cette offre sans caution.','Leave blank to use the listing default. Enter 0 for no security deposit on this offer.')}}</small>
-    <label>{{frOffer('Conditions ou message (facultatif)','Terms or message (optional)')}}<textarea rows="3" maxlength="2000" name="offerNote" [(ngModel)]="offer.note" [disabled]="sending"></textarea></label>
-    <p *ngIf="offerRentalMinor > 0">
-      {{frOffer('Total locataire','Renter total')}} <strong>{{(offerRentalMinor + offerFeeMinor)/100 | currency:'EUR'}}</strong>
-      · {{frOffer('dont frais GoDirect','including GoDirect fee')}} {{offerFeeMinor/100 | currency:'EUR'}}
+<app-platform-layout>
+  <main #shell class="messaging-shell" [class.contact]="contactMode">
+    <p
+      *ngIf="
+        openingMessaging ||
+        loading ||
+        contactLoading ||
+        openingThreads > 0 ||
+        starting ||
+        availabilitySending ||
+        sending ||
+        !!offerAction
+      "
+      class="messaging-loading d-flex align-items-center"
+      role="status"
+    >
+      <span
+        class="spinner-border spinner-border-sm me-2"
+        aria-hidden="true"
+      ></span>
+      {{
+        availabilitySending
+          ? frOffer("Envoi de la demande…", "Sending request…")
+          : sending
+            ? frOffer("Envoi en cours…", "Sending…")
+            : starting
+              ? frOffer(
+                  "Ouverture de la conversation…",
+                  "Opening conversation…"
+                )
+              : offerAction
+                ? frOffer("Traitement en cours…", "Processing…")
+                : frOffer("Chargement de la messagerie…", "Loading messages…")
+      }}
     </p>
-    <p class="error" *ngIf="error" role="alert">{{error}}</p>
-    <div><button type="submit" [disabled]="sending||!!offerAction||!offer.start||!offer.end||offer.end<=offer.start||!offer.amount">{{sending?frOffer('Envoi en cours…','Sending…'):(editingOffer ? frOffer('Enregistrer les modifications','Save changes') : frOffer('Envoyer l’offre','Send offer'))}}</button>
-    <button type="button" (click)="offerForm=null; error=''" [disabled]="sending">{{frOffer('Annuler','Cancel')}}</button></div>
-  </form>
-  <p *ngIf="offerSent" role="status">{{frOffer('Offre envoyée au locataire.','Offer sent to the renter.')}}</p>
-</div>
-<button type="button" *ngIf="hasMore" (click)="older()" [disabled]="!!deleting||sending">{{t(12)}}</button><div #messageStream (scroll)="readVisible()" class="messages" aria-live="polite" aria-relevant="additions"><article *ngFor="let m of messages; trackBy: trackMessage" [class.mine]="m.senderId===uid"><div><strong>{{m.senderName}}</strong><time>{{m.createdAt|date:'dd/MM/yyyy HH:mm'}}</time></div><blockquote class="message-quote" *ngIf="!m.deletedAt && m.replyTo as quote"><strong *ngIf="!quote.unavailable">{{quote.senderName}}</strong><span>{{quote.unavailable?replyLabel(2):quote.text}}</span></blockquote><p [class.deleted-message]="!!m.deletedAt">{{m.deletedAt?dt(4):m.text}}</p><details class="booking-offer-card" [id]="'booking-offer-'+m.id" *ngIf="!m.deletedAt && m.bookingOffer as offer">
-  <summary>{{offer.replacedBy ? frOffer('Offre remplacée','Offer superseded') : offer.withdrawnAt ? frOffer('Offre retirée','Offer withdrawn') : frOffer('Ouvrir l’offre de réservation','Open booking offer')}}</summary>
-  <p *ngIf="offer.editedAt && !offer.withdrawnAt">{{frOffer('Offre modifiée','Offer updated')}} · {{offer.editedAt | date:'dd/MM/yyyy HH:mm'}}</p>
-  <p>{{offer.startAt | date:'dd/MM/yyyy HH:mm'}} → {{offer.endAt | date:'dd/MM/yyyy HH:mm'}}</p>
-  <dl>
-    <ng-container *ngIf="offer.discountMinor">
-      <dt>{{frOffer('Prix initial','Original price')}}</dt><dd>{{offer.originalRentalMinor / 100 | currency:'EUR'}}</dd>
-      <dt>{{frOffer('Remise','Discount')}}</dt><dd>−{{offer.discountMinor / 100 | currency:'EUR'}}</dd>
-    </ng-container>
-    <dt>{{frOffer('Prix de la location','Rental price')}}</dt><dd>{{offer.rentalMinor / 100 | currency:'EUR'}}</dd>
-    <dt>{{frOffer('Frais GoDirect (5 %)','GoDirect fee (5%)')}}</dt><dd>{{offer.feeMinor / 100 | currency:'EUR'}}</dd>
-    <dt>{{frOffer('Total à payer','Total to pay')}}</dt><dd><strong>{{(offer.rentalMinor + offer.feeMinor) / 100 | currency:'EUR'}}</strong></dd>
-    <dt>{{frOffer('Caution par carte','Card security deposit')}}</dt><dd>{{offer.cautionMinor ? (offer.cautionMinor / 100 | currency:'EUR') : frOffer('Non requise','Not required')}}</dd>
-  </dl>
-  <p *ngIf="offer.cancellationPolicyVersion===1">{{frOffer('Barème d’annulation sur 10 jours. Vérifiez les conditions avant d’accepter.','10-day cancellation schedule. Check the terms before accepting.')}} <a routerLink="/faq" fragment="cancellations">{{frOffer('Conditions d’annulation','Cancellation terms')}}</a></p>
-  <button *ngIf="selected.customerId===uid && !offer.bookingId && !offer.withdrawnAt" type="button" (click)="acceptBookingOffer(m)" [disabled]="!!offerAction">{{frOffer('Accepter l’offre','Accept offer')}}</button>
-  <button type="button" *ngIf="selected.customerId===uid && offer.bookingId" [routerLink]="['/',selected.type,selected.assetId,'my-bookings']" [queryParams]="{bookingId:offer.bookingId}">{{frOffer('Ouvrir la réservation','Open booking')}}</button>
-  <button *ngIf="selected.customerId===uid" type="button" (click)="draftInput?.nativeElement?.focus()">{{frOffer('Continuer la conversation','Continue the conversation')}}</button>
-  <div *ngIf="offer.bookingId">
-    <ng-container *ngIf="selected.customerId===uid">
-      <button type="button" (click)="offerHandover(m,'code')" [disabled]="!!offerAction">{{frOffer('Afficher mon code de remise','Show my handover code')}}</button>
-      <p *ngIf="handoverCodes[m.id] as code">{{frOffer('À donner au propriétaire uniquement à la remise','Give to the owner at handover only')}} <strong>{{code}}</strong></p>
-      <button type="button" (click)="offerHandover(m,'incident')" [disabled]="!!offerAction">{{frOffer('Signaler un incident','Report an issue')}}</button>
-    </ng-container>
-    <ng-container *ngIf="selected.ownerId===uid">
-      <label>{{frOffer('Code communiqué par le locataire','Code from the renter')}}<input type="text" inputmode="numeric" maxlength="6" [disabled]="!!offerAction" [(ngModel)]="handoverInputs[m.id]"></label>
-      <button type="button" (click)="offerHandover(m,'confirm')" [disabled]="!!offerAction||handoverInputs[m.id]?.length!==6">{{frOffer('Confirmer la remise','Confirm handover')}}</button>
-    </ng-container>
-    <p *ngIf="offerFeedback[m.id]" role="status">{{offerFeedback[m.id]}}</p>
-  </div>
-</details><div class="message-actions" *ngIf="!m.deletedAt"><button type="button" class="message-icon" (click)="replyTo(m)" [attr.aria-label]="replyLabel(0)" [title]="replyLabel(0)" [disabled]="!!deleting||sending"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5 3 11l6 6v-4h3c4 0 6 2 8 5v-2c0-5-3-8-8-8H9z"></path></svg></button>
-<button type="button" class="message-icon remove-message" (click)="deleteMessage(m)" [attr.aria-label]="deleting===m.id?dt(5):dt(m.senderId===uid?7:2)" [title]="dt(m.senderId===uid?7:2)" [disabled]="!!deleting||sending"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"></path></svg></button>
-</div></article></div><section class="booking-offer" *ngFor="let proposal of dateProposals">
-  <strong>{{frOffer('Proposition de modification des dates','Proposed change to booking dates')}}</strong>
-  <p>{{proposal.startAt | date:'medium'}} — {{proposal.endAt | date:'medium'}}</p>
-  <p *ngIf="!proposal.canRespond">{{frOffer('Proposition envoyée. En attente de la réponse de l’autre partie.','Proposal sent. Awaiting the other party’s response.')}}</p>
-  <ng-container *ngIf="proposal.canRespond">
-  <label>{{frOffer('Commentaire (facultatif)','Comment (optional)')}}
-    <textarea rows="3" maxlength="1000" [ngModel]="dateChangeComment.proposalId===proposal.id ? dateChangeComment.text : ''"
-      (ngModelChange)="dateChangeComment={proposalId:proposal.id,text:$event}" [disabled]="dateChangeResponding"></textarea>
-  </label>
-  <button type="button" (click)="respondToDateProposal('accept',proposal)" [disabled]="dateChangeResponding">{{frOffer('Accepter les nouvelles dates','Accept new dates')}}</button>
-  <button type="button" (click)="respondToDateProposal('decline',proposal)" [disabled]="dateChangeResponding">{{frOffer('Refuser','Decline')}}</button>
-  </ng-container>
-</section>
-<form (ngSubmit)="send()"><p class="compose-recipient"><strong>{{interlocutorCopy(9)}}</strong> {{recipient(selected)}} · {{selected.assetName}}</p><div class="reply-preview" *ngIf="replyTarget as quote">
-<blockquote class="message-quote"><strong>{{quote.senderName}}</strong><span>{{quote.text}}</span></blockquote>
-<button type="button" class="message-icon" (click)="replyTarget=null" [attr.aria-label]="replyLabel(1)" [title]="replyLabel(1)" [disabled]="sending"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button>
-</div><label class="sr-only" for="message-draft">{{t(9)}}</label><textarea #messageDraft id="message-draft" enterkeyhint="send" (keydown.enter)="onDraftEnter($event)" [(ngModel)]="draft" name="draft" maxlength="4000" rows="4" [placeholder]="t(9)" [disabled]="sending||!!deleting"></textarea><div class="compose-actions"><small>{{draft.length}} / 4 000</small><button type="submit" [disabled]="!!deleting||contactLoading||sending||!draft.trim()">{{t(sending?11:10)}}</button></div></form></section><ng-template #choose><section class="conversation empty">{{t(23)}}</section></ng-template></div></main></app-platform-layout>
+    <p class="error" *ngIf="error && !offerForm" role="alert">{{ error }}</p>
+    <section class="direct-contact" *ngIf="contactMode">
+      <h2 class="contact-title">{{ contactInfo?.assetName }}</h2>
+      <label *ngIf="contactInfo && !availabilityRequest"
+        >{{ ct(1)
+        }}<select
+          [(ngModel)]="recipientId"
+          (ngModelChange)="bookingContact ? changeContact() : inquiryChanged()"
+          [disabled]="contactLoading || sending || !!deleting"
+        >
+          <option
+            *ngFor="let person of contactInfo.contacts"
+            [value]="person.id"
+          >
+            {{ person.name }} · {{ ct(person.role === "concierge" ? 3 : 2) }}
+          </option>
+        </select></label
+      >
+      <div class="project-dates" *ngIf="contactInfo && !bookingContact">
+        <p class="inquiry-intro">
+          <span class="gd-full">{{ bt(14) }}</span
+          ><span class="gd-short">{{
+            language.currentLanguage === "fr"
+              ? "Choisissez vos dates."
+              : language.currentLanguage === "en"
+                ? "Choose your dates."
+                : bt(14)
+          }}</span>
+        </p>
+        <div>
+          <app-booking-day-picker
+            [label]="bt(2)"
+            [assetType]="contactInfo.type"
+            [assetId]="contactInfo.assetId"
+            [disabled]="availabilitySending"
+            [value]="prebookingForm.startDate"
+            (valueChange)="setInquiryStart($event)"
+          ></app-booking-day-picker>
+          <input
+            type="time"
+            [attr.aria-label]="
+              bt(2) +
+              (language.currentLanguage === 'fr' ? ' — heure' : ' — time')
+            "
+            [(ngModel)]="prebookingForm.startTime"
+            (ngModelChange)="inquiryChanged()"
+            [disabled]="availabilitySending"
+          />
+        </div>
+        <div>
+          <app-booking-day-picker
+            [label]="bt(3)"
+            [assetType]="contactInfo.type"
+            [assetId]="contactInfo.assetId"
+            [disabled]="availabilitySending"
+            [value]="prebookingForm.endDate"
+            [after]="prebookingForm.startDate"
+            [afterStart]="true"
+            (valueChange)="prebookingForm.endDate = $event; inquiryChanged()"
+          ></app-booking-day-picker>
+          <input
+            type="time"
+            [attr.aria-label]="
+              bt(3) +
+              (language.currentLanguage === 'fr' ? ' — heure' : ' — time')
+            "
+            [(ngModel)]="prebookingForm.endTime"
+            (ngModelChange)="inquiryChanged()"
+            [disabled]="availabilitySending"
+          />
+        </div>
+        <label *ngIf="['boat', 'property', 'pool'].includes(contactInfo.type)"
+          >{{ bt(8)
+          }}<input
+            type="number"
+            min="1"
+            [(ngModel)]="prebookingForm.guests"
+            (ngModelChange)="inquiryChanged()"
+            [disabled]="availabilitySending" /></label
+        ><label *ngIf="availabilityRequest"
+          >{{
+            language.currentLanguage === "fr"
+              ? "Message au propriétaire"
+              : "Message to the owner"
+          }}<textarea
+            rows="4"
+            maxlength="3600"
+            [(ngModel)]="availabilityMessage"
+            [disabled]="availabilitySending"
+          ></textarea>
+        </label>
+        <div class="project-actions">
+          <button
+            *ngIf="availabilityRequest"
+            type="button"
+            (click)="sendAvailability()"
+            [disabled]="
+              !inquiryValid ||
+              !recipientId ||
+              !availabilityMessage.trim() ||
+              availabilitySending ||
+              contactLoading ||
+              sending
+            "
+          >
+            {{
+              language.currentLanguage === "fr"
+                ? "Envoyer la demande"
+                : "Send request"
+            }}</button
+          ><button
+            *ngIf="!availabilityRequest"
+            type="button"
+            (click)="changeContact()"
+            [disabled]="contactLoading || sending || !!deleting"
+          >
+            <span class="gd-full">{{ bt(0) }}</span
+            ><span class="gd-short">{{
+              language.currentLanguage === "fr"
+                ? "Poser une question"
+                : language.currentLanguage === "en"
+                  ? "Ask a question"
+                  : bt(0)
+            }}</span>
+          </button>
+        </div>
+        <p *ngIf="availabilityRequest && availabilitySent" role="status">
+          {{
+            language.currentLanguage === "fr"
+              ? "Demande envoyée au propriétaire."
+              : "Request sent to the owner."
+          }}
+        </p>
+        <p class="inquiry-note">
+          <span class="gd-full">{{ bt(5) }}</span
+          ><span class="gd-short">{{
+            language.currentLanguage === "fr"
+              ? "Dates non bloquées. Prix et disponibilité vérifiés à la demande."
+              : language.currentLanguage === "en"
+                ? "Dates aren’t held. Price and availability are checked on request."
+                : bt(5)
+          }}</span>
+        </p>
+      </div>
+      <p *ngIf="contactLoading" role="status">{{ ct(6) }}</p>
+      <button type="button" class="all-messages" routerLink="/messages">
+        {{ ct(4) }}
+      </button>
+    </section>
+    <div
+      class="chat-layout"
+      [class.direct-layout]="contactMode"
+      [class.active]="selected && pane !== 'list'"
+      [class.show-details]="selected && pane === 'details'"
+    >
+      <aside *ngIf="!contactMode">
+        <div class="bar">
+          <h1>{{ ui(8) }}</h1>
+          <button
+            class="plain"
+            (click)="reload()"
+            [title]="t(22)"
+            [attr.aria-label]="t(22)"
+            [disabled]="loading || !!deleting"
+          >
+            <span
+              class="dot"
+              [class.live]="live === 'live'"
+              [title]="
+                t(live === 'live' ? 13 : live === 'connecting' ? 15 : 14)
+              "
+            ></span>
+            ↻
+          </button>
+          <button
+            class="pencil"
+            [attr.aria-expanded]="composeOpen"
+            [attr.aria-label]="t(2)"
+            [title]="t(2)"
+            (click)="composeOpen = !composeOpen"
+          >
+            ✎
+          </button>
+        </div>
+        <section class="new-thread" *ngIf="composeOpen">
+          <h2>{{ t(2) }}</h2>
+          <button class="plain" (click)="composeOpen = false">
+            {{ ui(7) }}
+          </button>
+          <label
+            >{{ interlocutorCopy(0) }}
+            <select
+              [ngModel]="interlocutorFilter"
+              (ngModelChange)="changeInterlocutor($event)"
+              [disabled]="
+                loading || starting || sending || !!deleting || !!draft.trim()
+              "
+            >
+              <option value="">{{ interlocutorCopy(1) }}</option>
+              <option
+                *ngFor="let option of interlocutorOptions; trackBy: trackOption"
+                [value]="option.value"
+              >
+                {{ interlocutorCopy(option.index) }}
+              </option>
+            </select>
+          </label>
+          <label *ngIf="contextAssets.length > 1 || contextAsset"
+            >{{ interlocutorCopy(11) }}
+            <select
+              [(ngModel)]="contextAsset"
+              (ngModelChange)="contextIndex = ''"
+              [disabled]="loading || starting || sending || !!deleting"
+            >
+              <option value="">{{ interlocutorCopy(12) }}</option>
+              <option
+                *ngFor="let asset of contextAssets; trackBy: trackAsset"
+                [value]="asset[0]"
+              >
+                {{ asset[1] }}
+              </option>
+            </select>
+          </label>
+          <label
+            >{{ pt(10)
+            }}<select
+              [(ngModel)]="contextIndex"
+              [disabled]="starting || loading || sending || !!deleting"
+            >
+              <option value="">
+                {{ filteredContexts.length ? "—" : t(8) }}
+              </option>
+              <option
+                *ngFor="let c of filteredContexts; trackBy: trackContext"
+                [value]="contextKey(c)"
+              >
+                {{ label(c) }}
+              </option>
+            </select></label
+          ><button
+            type="button"
+            (click)="start()"
+            [disabled]="
+              contextIndex === '' ||
+              loading ||
+              starting ||
+              sending ||
+              !!deleting
+            "
+          >
+            <span class="gd-full">{{ t(4) }}</span
+            ><span class="gd-short">{{
+              language.currentLanguage === "fr"
+                ? "Ouvrir"
+                : language.currentLanguage === "en"
+                  ? "Open"
+                  : t(4)
+            }}</span>
+          </button>
+        </section>
+        <button
+          class="reset"
+          *ngIf="contextAsset || interlocutorFilter"
+          (click)="contextAsset = ''; changeInterlocutor('')"
+          [disabled]="!!draft.trim() || sending || starting || !!deleting"
+        >
+          {{ interlocutorCopy(1) }} ×
+        </button>
+        <input
+          type="search"
+          [(ngModel)]="search"
+          [placeholder]="ui(6)"
+          [attr.aria-label]="pt(9)"
+        />
+        <div class="filters">
+          <button
+            *ngFor="let key of ['all', 'unread', 'stars']; index as i"
+            [attr.aria-pressed]="filter === key"
+            (click)="filter = key"
+          >
+            {{ ui(i) }}
+          </button>
+        </div>
+        <button
+          class="thread"
+          type="button"
+          *ngFor="let thread of filtered; trackBy: trackThread"
+          (click)="chooseThread(thread)"
+          [title]="label(thread)"
+          [class.selected]="selected?.id === thread.id"
+          [disabled]="sending || !!deleting"
+        >
+          <span class="avatar"
+            >{{ contactName(thread).slice(0, 1)
+            }}<img
+              *ngIf="cover(thread) as src"
+              [src]="src"
+              alt=""
+              loading="lazy"
+              (load)="$any($event.target).hidden = false"
+              (error)="$any($event.target).hidden = true"
+          /></span>
+          <span class="copy"
+            ><strong>{{ contactName(thread) }}</strong>
+            <span>{{
+              thread.previewDeleted
+                ? dt(4)
+                : thread.preview || recipient(thread)
+            }}</span>
+            <small
+              >{{
+                thread.bookingContext?.startAt || thread.prebooking?.startAt
+                  | date: "dd/MM"
+              }}
+              · {{ thread.assetName }}</small
+            >
+            <small *ngIf="thread.listingOwner?.prefix">{{
+              thread.listingOwner.prefix
+            }}</small></span
+          >
+          <span
+            class="stamp"
+            [title]="(thread.updatedAt | date: 'dd/MM/yyyy HH:mm') || ''"
+            >{{
+              thread.updatedAt
+                | date
+                  : ((thread.updatedAt | date: "yyyyMMdd") ===
+                    (today | date: "yyyyMMdd")
+                      ? "HH:mm"
+                      : "dd/MM")
+            }}<b *ngIf="thread.unread" [title]="t(17)">{{
+              thread.unreadCount || "•"
+            }}</b
+            ><span *ngIf="favorite(thread)">★</span></span
+          >
+        </button>
+        <p *ngIf="!filtered.length && !loading">{{ t(8) }}</p>
+      </aside>
+      <ng-container *ngIf="selected; else choose">
+        <section class="conversation">
+          <div class="bar heading">
+            <button
+              class="back plain"
+              *ngIf="!contactMode"
+              (click)="pane = 'list'"
+              [attr.aria-label]="ui(5)"
+            >
+              ←
+            </button>
+            <span class="avatar"
+              >{{ contactName(selected).slice(0, 1)
+              }}<img
+                *ngIf="cover(selected) as src"
+                [src]="src"
+                alt=""
+                (load)="$any($event.target).hidden = false"
+                (error)="$any($event.target).hidden = true"
+            /></span>
+            <div class="copy" [title]="label(selected)">
+              <h2>{{ contactName(selected) }}</h2>
+              <small
+                >{{ recipient(selected).split(" · ")[0] }} ·
+                {{ selected.assetName }}</small
+              >
+            </div>
+            <button class="details-toggle" (click)="pane = 'details'">
+              {{ ui(3) }}
+            </button>
+            <button
+              class="plain"
+              [attr.aria-pressed]="favorite(selected)"
+              [attr.aria-label]="ui(2)"
+              (click)="toggleStar(selected)"
+            >
+              {{ favorite(selected) ? "★" : "☆" }}
+            </button>
+            <details #menu>
+              <summary [attr.aria-label]="ui(3)">•••</summary>
+              <div (click)="menu.open = false">
+                <button
+                  type="button"
+                  class="delete-action"
+                  (click)="deleteConversation()"
+                  [disabled]="!!deleting || sending"
+                >
+                  {{ deleting === "conversation" ? dt(5) : dt(0) }}</button
+                ><button (click)="reload()" [disabled]="loading || !!deleting">
+                  {{ t(22) }}
+                </button>
+              </div>
+            </details>
+          </div>
+          <button
+            type="button"
+            *ngIf="hasMore"
+            (click)="older()"
+            [disabled]="!!deleting || sending"
+          >
+            {{ t(12) }}
+          </button>
+          <div
+            #messageStream
+            (scroll)="readVisible()"
+            class="messages"
+            aria-live="polite"
+            aria-relevant="additions"
+          >
+            <ng-container
+              *ngFor="let m of messages; index as i; trackBy: trackMessage"
+            >
+              <div
+                class="day"
+                *ngIf="
+                  !i ||
+                  (m.createdAt | date: 'yyyyMMdd') !==
+                    (messages[i - 1].createdAt | date: 'yyyyMMdd')
+                "
+              >
+                {{ m.createdAt | date: "dd/MM/yyyy" }}
+              </div>
+              <article
+                [class.event]="
+                  m.senderId === 'godirect-system' && !m.bookingOffer
+                "
+                [class.mine]="m.senderId === uid"
+              >
+                <div>
+                  <strong>{{ m.senderName }}</strong
+                  ><time>{{ m.createdAt | date: "HH:mm" }}</time>
+                </div>
+                <blockquote
+                  class="message-quote"
+                  *ngIf="!m.deletedAt && m.replyTo as quote"
+                >
+                  <strong *ngIf="!quote.unavailable">{{
+                    quote.senderName
+                  }}</strong
+                  ><span>{{
+                    quote.unavailable ? replyLabel(2) : quote.text
+                  }}</span>
+                </blockquote>
+                <p [class.deleted-message]="!!m.deletedAt">
+                  {{ m.deletedAt ? dt(4) : m.text }}
+                </p>
+                <details
+                  class="booking-offer-card"
+                  [id]="'booking-offer-' + m.id"
+                  *ngIf="!m.deletedAt && m.bookingOffer as offer"
+                >
+                  <summary>
+                    {{
+                      offer.replacedBy
+                        ? frOffer("Offre remplacée", "Offer superseded")
+                        : offer.withdrawnAt
+                          ? frOffer("Offre retirée", "Offer withdrawn")
+                          : frOffer(
+                              "Ouvrir l’offre de réservation",
+                              "Open booking offer"
+                            )
+                    }}
+                  </summary>
+                  <p *ngIf="offer.editedAt && !offer.withdrawnAt">
+                    {{ frOffer("Offre modifiée", "Offer updated") }} ·
+                    {{ offer.editedAt | date: "dd/MM/yyyy HH:mm" }}
+                  </p>
+                  <p>
+                    {{ offer.startAt | date: "dd/MM/yyyy HH:mm" }} →
+                    {{ offer.endAt | date: "dd/MM/yyyy HH:mm" }}
+                  </p>
+                  <dl>
+                    <ng-container *ngIf="offer.discountMinor">
+                      <dt>{{ frOffer("Prix initial", "Original price") }}</dt>
+                      <dd>
+                        {{ offer.originalRentalMinor / 100 | currency: "EUR" }}
+                      </dd>
+                      <dt>{{ frOffer("Remise", "Discount") }}</dt>
+                      <dd>
+                        −{{ offer.discountMinor / 100 | currency: "EUR" }}
+                      </dd>
+                    </ng-container>
+                    <dt>
+                      {{ frOffer("Prix de la location", "Rental price") }}
+                    </dt>
+                    <dd>{{ offer.rentalMinor / 100 | currency: "EUR" }}</dd>
+                    <dt>
+                      {{ frOffer("Frais GoDirect (5 %)", "GoDirect fee (5%)") }}
+                    </dt>
+                    <dd>{{ offer.feeMinor / 100 | currency: "EUR" }}</dd>
+                    <dt>{{ frOffer("Total à payer", "Total to pay") }}</dt>
+                    <dd>
+                      <strong>{{
+                        (offer.rentalMinor + offer.feeMinor) / 100
+                          | currency: "EUR"
+                      }}</strong>
+                    </dd>
+                    <dt>
+                      {{
+                        frOffer("Caution par carte", "Card security deposit")
+                      }}
+                    </dt>
+                    <dd>
+                      {{
+                        offer.cautionMinor
+                          ? (offer.cautionMinor / 100 | currency: "EUR")
+                          : frOffer("Non requise", "Not required")
+                      }}
+                    </dd>
+                  </dl>
+                  <p *ngIf="offer.cancellationPolicyVersion === 1">
+                    {{
+                      frOffer(
+                        "Barème d’annulation sur 10 jours. Vérifiez les conditions avant d’accepter.",
+                        "10-day cancellation schedule. Check the terms before accepting."
+                      )
+                    }}
+                    <a routerLink="/faq" fragment="cancellations">{{
+                      frOffer("Conditions d’annulation", "Cancellation terms")
+                    }}</a>
+                  </p>
+                  <button
+                    *ngIf="
+                      selected.customerId === uid &&
+                      !offer.bookingId &&
+                      !offer.withdrawnAt
+                    "
+                    type="button"
+                    (click)="acceptBookingOffer(m)"
+                    [disabled]="!!offerAction"
+                  >
+                    {{ frOffer("Accepter l’offre", "Accept offer") }}
+                  </button>
+                  <button
+                    type="button"
+                    *ngIf="selected.customerId === uid && offer.bookingId"
+                    [routerLink]="[
+                      '/',
+                      selected.type,
+                      selected.assetId,
+                      'my-bookings',
+                    ]"
+                    [queryParams]="{ bookingId: offer.bookingId }"
+                  >
+                    {{ frOffer("Ouvrir la réservation", "Open booking") }}
+                  </button>
+                  <button
+                    *ngIf="selected.customerId === uid"
+                    type="button"
+                    (click)="draftInput?.nativeElement?.focus()"
+                  >
+                    {{
+                      frOffer(
+                        "Continuer la conversation",
+                        "Continue the conversation"
+                      )
+                    }}
+                  </button>
+                  <div *ngIf="offer.bookingId">
+                    <ng-container *ngIf="selected.customerId === uid">
+                      <button
+                        type="button"
+                        (click)="offerHandover(m, 'code')"
+                        [disabled]="!!offerAction"
+                      >
+                        {{
+                          frOffer(
+                            "Afficher mon code de remise",
+                            "Show my handover code"
+                          )
+                        }}
+                      </button>
+                      <p *ngIf="handoverCodes[m.id] as code">
+                        {{
+                          frOffer(
+                            "À donner au propriétaire uniquement à la remise",
+                            "Give to the owner at handover only"
+                          )
+                        }}
+                        <strong>{{ code }}</strong>
+                      </p>
+                      <button
+                        type="button"
+                        (click)="offerHandover(m, 'incident')"
+                        [disabled]="!!offerAction"
+                      >
+                        {{ frOffer("Signaler un incident", "Report an issue") }}
+                      </button>
+                    </ng-container>
+                    <ng-container *ngIf="selected.ownerId === uid">
+                      <label
+                        >{{
+                          frOffer(
+                            "Code communiqué par le locataire",
+                            "Code from the renter"
+                          )
+                        }}<input
+                          type="text"
+                          inputmode="numeric"
+                          maxlength="6"
+                          [disabled]="
+                            !!offerAction || !offerHandoverDayAllowed(offer)
+                          "
+                          [(ngModel)]="handoverInputs[m.id]"
+                      /></label>
+                      <button
+                        type="button"
+                        (click)="offerHandover(m, 'confirm')"
+                        [disabled]="
+                          !!offerAction ||
+                          !offerHandoverDayAllowed(offer) ||
+                          handoverInputs[m.id]?.length !== 6
+                        "
+                      >
+                        {{ frOffer("Confirmer la remise", "Confirm handover") }}
+                      </button>
+                    </ng-container>
+                    <p *ngIf="offerFeedback[m.id]" role="status">
+                      {{ offerFeedback[m.id] }}
+                    </p>
+                  </div>
+                </details>
+                <div class="message-actions" *ngIf="!m.deletedAt">
+                  <button
+                    type="button"
+                    class="message-icon"
+                    (click)="replyTo(m)"
+                    [attr.aria-label]="replyLabel(0)"
+                    [title]="replyLabel(0)"
+                    [disabled]="!!deleting || sending"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="18"
+                      height="18"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M9 5 3 11l6 6v-4h3c4 0 6 2 8 5v-2c0-5-3-8-8-8H9z"
+                      ></path>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    class="message-icon remove-message"
+                    (click)="deleteMessage(m)"
+                    [attr.aria-label]="
+                      deleting === m.id ? dt(5) : dt(m.senderId === uid ? 7 : 2)
+                    "
+                    [title]="dt(m.senderId === uid ? 7 : 2)"
+                    [disabled]="!!deleting || sending"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="18"
+                      height="18"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"
+                      ></path>
+                    </svg>
+                  </button>
+                </div></article
+            ></ng-container>
+            <section
+              class="booking-offer proposal"
+              *ngFor="let proposal of dateProposals"
+            >
+              <strong>{{
+                frOffer(
+                  "Proposition de modification des dates",
+                  "Proposed change to booking dates"
+                )
+              }}</strong>
+              <p>
+                {{ proposal.startAt | date: "medium" }} —
+                {{ proposal.endAt | date: "medium" }}
+              </p>
+              <p *ngIf="!proposal.canRespond">
+                {{
+                  frOffer(
+                    "Proposition envoyée. En attente de la réponse de l’autre partie.",
+                    "Proposal sent. Awaiting the other party’s response."
+                  )
+                }}
+              </p>
+              <ng-container *ngIf="proposal.canRespond">
+                <label
+                  >{{
+                    frOffer("Commentaire (facultatif)", "Comment (optional)")
+                  }}
+                  <textarea
+                    rows="3"
+                    maxlength="1000"
+                    [ngModel]="
+                      dateChangeComment.proposalId === proposal.id
+                        ? dateChangeComment.text
+                        : ''
+                    "
+                    (ngModelChange)="
+                      dateChangeComment = {
+                        proposalId: proposal.id,
+                        text: $event,
+                      }
+                    "
+                    [disabled]="dateChangeResponding"
+                  ></textarea>
+                </label>
+                <button
+                  type="button"
+                  (click)="respondToDateProposal('accept', proposal)"
+                  [disabled]="dateChangeResponding"
+                >
+                  {{
+                    frOffer("Accepter les nouvelles dates", "Accept new dates")
+                  }}
+                </button>
+                <button
+                  type="button"
+                  (click)="respondToDateProposal('decline', proposal)"
+                  [disabled]="dateChangeResponding"
+                >
+                  {{ frOffer("Refuser", "Decline") }}
+                </button>
+              </ng-container>
+            </section>
+          </div>
+          <form (ngSubmit)="send()">
+            <div class="reply-preview" *ngIf="replyTarget as quote">
+              <blockquote class="message-quote">
+                <strong>{{ quote.senderName }}</strong
+                ><span>{{ quote.text }}</span>
+              </blockquote>
+              <button
+                type="button"
+                class="message-icon"
+                (click)="replyTarget = null"
+                [attr.aria-label]="replyLabel(1)"
+                [title]="replyLabel(1)"
+                [disabled]="sending"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 6 12 12M18 6 6 18"></path>
+                </svg>
+              </button>
+            </div>
+            <label class="sr-only" for="message-draft">{{ t(9) }}</label
+            ><textarea
+              #messageDraft
+              id="message-draft"
+              enterkeyhint="send"
+              (keydown.enter)="onDraftEnter($event)"
+              [(ngModel)]="draft"
+              name="draft"
+              maxlength="4000"
+              rows="1"
+              (input)="resizeDraft(messageDraft)"
+              [placeholder]="t(9)"
+              [disabled]="sending || !!deleting"
+            ></textarea>
+            <div class="compose-actions">
+              <small *ngIf="draft.length > 3500"
+                >{{ draft.length }} / 4 000</small
+              ><button
+                type="submit"
+                [attr.aria-label]="t(sending ? 11 : 10)"
+                [disabled]="
+                  !!deleting || contactLoading || sending || !draft.trim()
+                "
+              >
+                ↑
+              </button>
+            </div>
+          </form>
+        </section>
+        <section class="info">
+          <div class="bar">
+            <button
+              class="details-toggle plain"
+              (click)="chat()"
+              [attr.aria-label]="ui(5)"
+            >
+              ←
+            </button>
+            <h2>{{ selected.bookingContext ? ui(4) : ui(3) }}</h2>
+          </div>
+          <img
+            class="hero"
+            *ngIf="cover(selected) as src"
+            [src]="src"
+            alt=""
+            (load)="$any($event.target).hidden = false"
+            (error)="$any($event.target).hidden = true"
+          />
+          <h3>{{ selected.assetName }}</h3>
+          <p *ngIf="selected.assetCity">{{ selected.assetCity }}</p>
+          <div *ngIf="selected.listingOwner as listingOwner" class="audience">
+            <p>
+              <strong>{{
+                language.currentLanguage === "fr" ? "Propriétaire" : "Owner"
+              }}</strong>
+              {{ listingOwner.name
+              }}<span *ngIf="listingOwner.email">
+                · {{ listingOwner.email }}</span
+              >
+            </p>
+            <p *ngIf="listingOwner.prefix">
+              <strong>{{
+                language.currentLanguage === "fr"
+                  ? "Préfixe du site"
+                  : "Site prefix"
+              }}</strong>
+              {{ listingOwner.prefix }}
+            </p>
+            <p>
+              <strong>{{
+                language.currentLanguage === "fr" ? "Bien" : "Listing"
+              }}</strong>
+              <a
+                [routerLink]="[
+                  '/platform/admin/assets',
+                  selected.type,
+                  selected.assetId,
+                ]"
+                >{{ selected.assetName }}</a
+              >
+              · {{ selected.assetId }}
+            </p>
+          </div>
+          <app-prebooking-summary
+            [thread]="selected"
+            [uid]="uid"
+          ></app-prebooking-summary>
+          <p class="audience">{{ audience(selected) }}</p>
+          <button
+            *ngIf="latestReceivedOffer as latest"
+            type="button"
+            (click)="showReceivedOffer(latest.id)"
+          >
+            {{
+              frOffer("Voir la dernière offre reçue", "View the latest offer")
+            }}
+          </button>
+          <div class="booking-offer" *ngIf="canOffer">
+            <button
+              *ngIf="!offerForm && !pendingOffers.length"
+              type="button"
+              (click)="startOffer()"
+              [disabled]="sending || !!deleting"
+            >
+              {{ frOffer("Proposer une réservation", "Make a booking offer") }}
+            </button>
+            <div *ngIf="!offerForm && pendingOffers.length">
+              <p>
+                {{
+                  frOffer(
+                    "Offre en attente de réponse",
+                    "Offer awaiting a response"
+                  )
+                }}
+              </p>
+              <div *ngFor="let pending of pendingOffers">
+                <small
+                  >{{
+                    pending.bookingOffer.startAt | date: "dd/MM/yyyy HH:mm"
+                  }}
+                  ·
+                  {{
+                    (pending.bookingOffer.rentalMinor +
+                      pending.bookingOffer.feeMinor) /
+                      100 | currency: "EUR"
+                  }}</small
+                >
+                <button
+                  *ngIf="pendingOffers.length === 1"
+                  type="button"
+                  (click)="startOfferEdit(pending)"
+                  [disabled]="sending || !!offerAction"
+                >
+                  {{ frOffer("Modifier l’offre", "Edit offer") }}
+                </button>
+                <button
+                  type="button"
+                  (click)="withdrawOffer(pending)"
+                  [disabled]="sending || !!offerAction"
+                >
+                  {{ frOffer("Retirer l’offre", "Withdraw offer") }}
+                </button>
+              </div>
+            </div>
+            <form *ngIf="offerForm as offer" (ngSubmit)="sendOffer()">
+              <strong>{{
+                editingOffer
+                  ? frOffer("Modifier l’offre", "Edit offer")
+                  : frOffer("Offre de réservation", "Booking offer")
+              }}</strong>
+              <small *ngIf="editingOffer && legacyOfferPrice">{{
+                frOffer(
+                  "Le prix initial est repris dans la location. Répartissez-le entre les postes si nécessaire.",
+                  "The original price is carried over as rent. Split it across charges if needed."
+                )
+              }}</small>
+              <div>
+                <app-booking-day-picker
+                  [label]="frOffer('Début', 'Start')"
+                  [assetType]="selected.type"
+                  [assetId]="selected.assetId"
+                  [privateAccess]="true"
+                  [disabled]="sending || !!offerAction"
+                  [value]="offer.start.slice(0, 10)"
+                  (valueChange)="setOfferDay('start', $event)"
+                ></app-booking-day-picker>
+                <label
+                  >{{ frOffer("Heure de début", "Start time")
+                  }}<input
+                    type="time"
+                    name="offerStartTime"
+                    [ngModel]="offer.start.slice(11, 16)"
+                    (ngModelChange)="setOfferTime('start', $event)"
+                    [disabled]="sending || !!offerAction || !offer.start"
+                    required
+                /></label>
+              </div>
+              <div>
+                <app-booking-day-picker
+                  [label]="frOffer('Fin', 'End')"
+                  [assetType]="selected.type"
+                  [assetId]="selected.assetId"
+                  [privateAccess]="true"
+                  [disabled]="sending || !!offerAction"
+                  [value]="offer.end.slice(0, 10)"
+                  [after]="offer.start.slice(0, 10)"
+                  [afterStart]="true"
+                  (valueChange)="setOfferDay('end', $event)"
+                ></app-booking-day-picker>
+                <label
+                  >{{ frOffer("Heure de fin", "End time")
+                  }}<input
+                    type="time"
+                    name="offerEndTime"
+                    [ngModel]="offer.end.slice(11, 16)"
+                    (ngModelChange)="setOfferTime('end', $event)"
+                    [disabled]="sending || !!offerAction || !offer.end"
+                    required
+                /></label>
+              </div>
+              <label
+                >{{ offerBaseLabel }} (EUR)<input
+                  type="number"
+                  min="1"
+                  max="1000000"
+                  step=".01"
+                  name="offerAmount"
+                  [(ngModel)]="offer.amount"
+                  [disabled]="sending"
+                  required
+              /></label>
+              <label
+                *ngFor="let line of offerChargeLines; trackBy: trackOfferCharge"
+                >{{ line.label }} (EUR)
+                <input
+                  type="number"
+                  min="0"
+                  max="1000000"
+                  step=".01"
+                  [name]="'offerCharge-' + line.key"
+                  [(ngModel)]="offer.charges[line.key]"
+                  [disabled]="sending"
+                />
+              </label>
+              <p *ngIf="offerSubtotalMinor > 0">
+                {{
+                  frOffer("Sous-total avant remise", "Subtotal before discount")
+                }}
+                <strong>{{
+                  offerSubtotalMinor / 100 | currency: "EUR"
+                }}</strong>
+              </p>
+              <label
+                >{{
+                  frOffer(
+                    "Remise facultative (EUR)",
+                    "Optional discount (EUR)"
+                  )
+                }}<input
+                  type="number"
+                  min="0"
+                  step=".01"
+                  name="offerDiscount"
+                  [(ngModel)]="offer.discount"
+                  [disabled]="sending"
+              /></label>
+              <label
+                >{{
+                  frOffer(
+                    "Caution par carte (EUR)",
+                    "Card security deposit (EUR)"
+                  )
+                }}
+                <input
+                  type="number"
+                  min="0"
+                  max="1000000"
+                  step=".01"
+                  name="offerCaution"
+                  [(ngModel)]="offer.caution"
+                  [disabled]="sending"
+                  aria-describedby="offer-caution-help"
+                />
+              </label>
+              <small id="offer-caution-help">{{
+                frOffer(
+                  "Champ vide : caution du bien. Saisissez 0 pour cette offre sans caution.",
+                  "Leave blank to use the listing default. Enter 0 for no security deposit on this offer."
+                )
+              }}</small>
+              <label
+                >{{
+                  frOffer(
+                    "Conditions ou message (facultatif)",
+                    "Terms or message (optional)"
+                  )
+                }}<textarea
+                  rows="3"
+                  maxlength="2000"
+                  name="offerNote"
+                  [(ngModel)]="offer.note"
+                  [disabled]="sending"
+                ></textarea>
+              </label>
+              <p *ngIf="offerRentalMinor > 0">
+                {{ frOffer("Total locataire", "Renter total") }}
+                <strong>{{
+                  (offerRentalMinor + offerFeeMinor) / 100 | currency: "EUR"
+                }}</strong>
+                · {{ frOffer("dont frais GoDirect", "including GoDirect fee") }}
+                {{ offerFeeMinor / 100 | currency: "EUR" }}
+              </p>
+              <p class="error" *ngIf="error" role="alert">{{ error }}</p>
+              <div>
+                <button
+                  type="submit"
+                  [disabled]="
+                    sending ||
+                    !!offerAction ||
+                    !offer.start ||
+                    !offer.end ||
+                    offer.end <= offer.start ||
+                    !offer.amount
+                  "
+                >
+                  {{
+                    sending
+                      ? frOffer("Envoi en cours…", "Sending…")
+                      : editingOffer
+                        ? frOffer(
+                            "Enregistrer les modifications",
+                            "Save changes"
+                          )
+                        : frOffer("Envoyer l’offre", "Send offer")
+                  }}
+                </button>
+                <button
+                  type="button"
+                  (click)="offerForm = null; error = ''"
+                  [disabled]="sending"
+                >
+                  {{ frOffer("Annuler", "Cancel") }}
+                </button>
+              </div>
+            </form>
+            <p *ngIf="offerSent" role="status">
+              {{
+                frOffer(
+                  "Offre envoyée au locataire.",
+                  "Offer sent to the renter."
+                )
+              }}
+            </p>
+          </div>
+        </section>
+      </ng-container>
+      <ng-template #choose
+        ><section class="empty" *ngIf="!contactMode">
+          <button (click)="composeOpen = true">{{ t(2) }}</button>{{ t(23) }}
+        </section></ng-template
+      >
+    </div>
+  </main></app-platform-layout
+>

@@ -135,7 +135,8 @@ export class MessagingService{
  return res.json({unreadMessages,unreadThreads,latest});
  }));
  app.get('/api/messaging/threads',wrap(async(req,res)=>{const user=await this.user(req),[root,snap]=await Promise.all([this.root(),this.store.db.ref('messageThreads').once('value')]);const scope=req.query.type||req.query.assetId?messageScope({kind:'subscription',type:req.query.type,assetId:req.query.assetId}):null;const rows=Object.entries<any>(snap.val()||{}).filter(([,t])=>(!scope||(t.type===scope.type&&t.assetId===scope.assetId))&&canMessage(root,user,t)).sort(([,a],[,b])=>b.updatedAt-a.updatedAt);const out:any[]=[];
- for(let i=0;i<rows.length&&out.length<200;i+=10){const batch=await Promise.all(rows.slice(i,i+10).map(async([id,t])=>{const [readSnap,clearSnap]=await Promise.all([this.store.db.ref(`messageReads/${id}/${user.uid}`).once('value'),this.store.db.ref(`messageOperations/${id}/_cleared/${user.uid}`).once('value')]);const state=clearSnap.val()||{};if(hiddenConversation(t,state))return null;const read=[messageCursor(readSnap.val()),messageCursor(state.through)].sort().at(-1)||'';let unread=false;if(String(t.lastMessageId||'')>read){const messages=(await messageQuery(this.store.db,id,read).once('value')).val()||{};unread=Object.entries<any>(messages).some(([key,m])=>key>read&&!state.messages?.[key]&&!m.deletedAt&&m.senderId!==user.uid);}const clearedRoot={messageOperations:{[id]:{_cleared:{[user.uid]:state}}}};return {...personalThread(clearedRoot,id,t,user.uid),...listingOwnerDetails(root,user,t),bookingContext:bookingMessageContext(root,t),unread};}));out.push(...batch.filter(Boolean));}return res.json(out.slice(0,200));
+ for(let i=0;i<rows.length&&out.length<200;i+=10){const batch=await Promise.all(rows.slice(i,i+10).map(async([id,t])=>{const [readSnap,clearSnap]=await Promise.all([this.store.db.ref(`messageReads/${id}/${user.uid}`).once('value'),this.store.db.ref(`messageOperations/${id}/_cleared/${user.uid}`).once('value')]);const state=clearSnap.val()||{};if(hiddenConversation(t,state))return null;const read=[messageCursor(readSnap.val()),messageCursor(state.through)].sort().at(-1)||'';let unreadCount=0;if(String(t.lastMessageId||'')>read){const messages=(await messageQuery(this.store.db,id,read).once('value')).val()||{};unreadCount=Object.entries<any>(messages).filter(([key,m])=>key>read&&!state.messages?.[key]&&!m.deletedAt&&m.senderId!==user.uid).length;}const clearedRoot={messageOperations:{[id]:{_cleared:{[user.uid]:state}}}};return {...personalThread(clearedRoot,id,t,user.uid),...listingOwnerDetails(root,user,t),bookingContext:bookingMessageContext(root,t),
+ ...inboxAsset(root,t),unread:unreadCount>0,unreadCount};}));out.push(...batch.filter(Boolean));}return res.json(out.slice(0,200));
  }));
  app.post('/api/messaging/threads',wrap(async(req,res)=>{const user=await this.user(req),requested=messageScope(req.body);
  const scope=requested.kind==='reservation'&&requested.audience==='management'
@@ -251,4 +252,16 @@ export class MessagingService{
  }));
  app.post('/api/messaging/threads/:threadId/read',wrap(async(req,res)=>{const user=await this.user(req),id=this.id(req);await this.access(user,id);const last=String(req.body?.lastMessageId||'');if(!/^[-\w]{20}$/.test(last)||!(await this.store.db.ref(`messageMessages/${id}/${last}`).once('value')).exists())throw fail('invalid_message_cursor',400);await this.store.db.ref(`messageReads/${id}/${user.uid}`).transaction((v:any)=>String(v||'')>last?v:last,undefined,false);return res.json({ok:true});}));
  }
+}
+
+// Only called for threads already filtered by canMessage. Return listing-level fields only.
+export function inboxAsset(root:any, thread:any) {
+ const asset=root.assets?.[thread.type]?.[thread.assetId];
+ if(!asset||asset.deletedAt||asset.ownerId!==thread.ownerId)return {};
+ const raw=asset.media?.cover||asset.media?.hero||asset.media?.gallery?.[0]||asset.coverImage;
+ const cover=typeof raw==='string'?raw:raw?.url||raw?.path;
+ const city=asset.location?.city;
+ const ownerName=thread.audience==='rental'&&!thread.ownerName
+  ?assetMessageContacts(root,thread.type,thread.assetId)[0]?.name:undefined;
+ return {...(ownerName?{ownerName}:{}),assetCover:typeof cover==='string'?cover:undefined,assetCity:typeof city==='string'?city:undefined};
 }
