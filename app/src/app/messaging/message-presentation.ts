@@ -16,7 +16,13 @@ export function bookingStatusLabel(status:unknown,language:string):string{
  return label?.[language==='fr'?0:1]||presentationText(language,0);
 }
 export function bookingPaymentLabel(status:unknown,language:string):string{
- const labels:Record<string,[string,string]>={paid:['Payée intégralement','Paid in full'],deposit_paid:['Acompte ou frais payés','Deposit or fees paid'],partially_paid:['Partiellement payée','Partially paid'],authorized:['Paiement autorisé','Payment authorized'],unpaid:['Non payée','Unpaid']};
+ const labels:Record<string,[string,string]>={
+  fully_refunded:['Remboursée intégralement','Refunded in full'],
+  partially_refunded:['Remboursée partiellement','Partially refunded'],
+  refund_pending:['Remboursement en cours','Refund pending'],
+  refund_failed:['Échec du remboursement','Refund failed'],
+  not_refunded:['Non remboursée','Not refunded'],
+  paid:['Payée intégralement','Paid in full'],deposit_paid:['Acompte ou frais payés','Deposit or fees paid'],partially_paid:['Partiellement payée','Partially paid'],authorized:['Paiement autorisé','Payment authorized'],unpaid:['Non payée','Unpaid']};
  const label=typeof status==='string'?labels[status]:undefined;
  return label?.[language==='fr'?0:1]||'';
 }
@@ -26,7 +32,7 @@ export function conversationLabel(thread:any,uid:string,language:string):string 
  else if(thread.kind==='asset')prefix=(thread.prebooking?prebookingText(language,thread.linkedBookingId?16:1)+' · ':'')+(client?text(thread.recipientRole==='concierge'?3:1):text(2));
  else if(thread.audience==='rental')prefix=text(0)+' · '+text(client?1:2);
  if(thread.bookingContext&&thread.audience==='rental'){
-  prefix=[bookingStatusLabel(thread.bookingContext.status,language),bookingPaymentLabel(thread.bookingContext.paymentStatus,language),client?text(thread.recipientRole==='concierge'?3:1):text(2)].filter(Boolean).join(' · ');
+  prefix=[bookingStatusLabel(thread.bookingContext.status,language),bookingPaymentLabel(thread.bookingContext.paymentDisplayStatus || thread.bookingContext.paymentStatus,language),client?text(thread.recipientRole==='concierge'?3:1):text(2)].filter(Boolean).join(' · ');
  }
  else if(!prefix)prefix=messagingText(language,6);
  const parts=[prefix,String(thread.assetName||'')];

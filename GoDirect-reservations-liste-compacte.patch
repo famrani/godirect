@@ -1,0 +1,123 @@
+diff --git a/app/src/app/workspace/workspace.component.html b/app/src/app/workspace/workspace.component.html
+index 6776eef..fd9c4dc 100644
+--- a/app/src/app/workspace/workspace.component.html
++++ b/app/src/app/workspace/workspace.component.html
+@@ -41,7 +41,7 @@
+ <label>{{fr('City','Ville')}}<input name="city" autocomplete="address-level2" [(ngModel)]="profile.city" maxlength="120"></label>
+ <p *ngIf="profileValidation" role="status">{{profileValidation}}</p><button [disabled]="loading || !!profileValidation">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
+ <ng-container *ngIf="kind!=='profile'"><label *ngIf="owner">{{t('chooseAsset')}}<select [(ngModel)]="selected" (ngModelChange)="kind==='ratings'?refresh():null"><option value="">{{t('allAssets')}}</option><option *ngFor="let a of assets" [value]="a.assetType+'/'+a.id">{{a.name}} · {{a.assetType}}</option></select></label>
+-<div class="assets" *ngIf="owner && kind!=='ratings'">
++<div class="assets" *ngIf="owner && kind!=='ratings' && (!showReferenceSearch || selected)">
+   <article class="linked-card" *ngFor="let a of assets" [hidden]="selected&&selected!==a.assetType+'/'+a.id">
+     <div class="workspace-asset-card">
+       <div class="workspace-asset-photo">
+@@ -64,7 +64,11 @@
+   {{fr('Find by booking reference','Retrouver une réservation par son numéro')}}
+   <input type="search" [(ngModel)]="bookingReferenceSearch" placeholder="GD-12345678" autocomplete="off" spellcheck="false">
+ </label>
+-<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!visible.length">{{showReferenceSearch&&bookingReferenceSearch.trim() ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" *ngFor="let b of (kind==='ratings'?[]:visible)"><div class="booking-summary">
++<nav *ngIf="bookingTabsVisible && uid && !needsLogin" class="booking-tabs" [attr.aria-label]="fr('Filter bookings','Filtrer les réservations')">
++  <button type="button" [attr.aria-pressed]="bookingTab==='current'" (click)="bookingTab='current'">{{fr('Current','En cours')}}</button>
++  <button type="button" [attr.aria-pressed]="bookingTab==='history'" (click)="bookingTab='history'">{{fr('History','Historique')}}</button>
++</nav>
++<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!displayedBookings.length">{{showReferenceSearch&&bookingReferenceSearch.trim() ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : bookingTabsVisible ? (bookingTab==='history' ? fr('No past bookings.','Aucune réservation dans l’historique.') : fr('No current bookings.','Aucune réservation en cours.')) : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" [class.compact-booking]="showReferenceSearch" *ngFor="let b of (kind==='ratings'?[]:displayedBookings); trackBy: trackBooking"><div class="booking-summary">
+   <img *ngIf="bookingCover(b) as cover" [src]="cover" alt="" loading="lazy"
+     decoding="async" (error)="$any($event.target).hidden=true">
+   <div>
+@@ -74,7 +78,7 @@
+       <span>{{!owner && b.platformBookingFee ? fr('including booking fee','frais de réservation inclus') : fr('rental price','prix de la location')}}</span>
+     </p>
+   </div>
+-</div><p *ngIf="owner && kind==='reservations'"><strong>{{fr('Customer','Locataire')}} :</strong> {{b.customerName?.trim() || fr('Name not provided','Nom non renseigné')}}</p><ng-container *ngIf="kind!=='ratings'"><dl *ngIf="kind==='bookings'||kind==='reservations'; else otherRecordStatus" class="reservation-card-details">
++</div><p class="booking-customer" *ngIf="owner && kind==='reservations'"><strong>{{fr('Customer','Locataire')}} :</strong> {{b.customerName?.trim() || fr('Name not provided','Nom non renseigné')}}</p><ng-container *ngIf="kind!=='ratings'"><dl *ngIf="kind==='bookings'||kind==='reservations'; else otherRecordStatus" class="reservation-card-details">
+   <div><dt>{{fr('Start date','Date de début')}}</dt><dd>{{reservationDate(b.startAt || b.outingDate)}}</dd></div>
+   <div><dt>{{fr('End date','Date de fin')}}</dt><dd>{{reservationDate(b.endAt)}}</dd></div>
+   <div><dt>{{fr('Reservation','Réservation')}}</dt><dd>{{reservationStateLabel(b.status)}}</dd></div>
+diff --git a/app/src/app/workspace/workspace.component.scss b/app/src/app/workspace/workspace.component.scss
+index 12f9450..00f32ca 100644
+--- a/app/src/app/workspace/workspace.component.scss
++++ b/app/src/app/workspace/workspace.component.scss
+@@ -95,3 +95,47 @@
+ }
+ .reservation-card-details dt { font-size: .85rem; }
+ .reservation-card-details dd { margin: .25rem 0 0; font-weight: 600; }
++
++.booking-tabs {
++  display: flex;
++  flex-wrap: wrap;
++  gap: .5rem;
++  margin-block: 1.25rem .75rem;
++}
++.booking-tabs button {
++  border-radius: 999px;
++  min-height: 44px;
++}
++.booking-tabs button[aria-pressed='true'] {
++  background: #173b36;
++  border-color: #173b36;
++  color: #fff;
++}
++.compact-booking {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++  align-items: start;
++  gap: .65rem 1rem;
++}
++.compact-booking .booking-summary { flex-wrap: nowrap; gap: .75rem; min-width: 0; }
++.compact-booking .booking-summary img { width: 4.5rem; flex: 0 0 4.5rem; }
++.compact-booking .booking-summary h2 { font-size: 1rem; line-height: 1.35; }
++.compact-booking .booking-summary p { margin-block: .2rem 0; }
++.compact-booking .booking-customer { margin: 0; }
++.compact-booking .reservation-card-details {
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: .5rem .85rem;
++  margin: 0;
++}
++.compact-booking .card-action, .compact-booking .reservation-open { justify-self: start; }
++.compact-booking .review-card { grid-column: 1 / -1; margin: 0; }
++@media (min-width: 820px) {
++  .compact-booking {
++    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.45fr) auto;
++    align-items: center;
++  }
++  .compact-booking .booking-summary { grid-column: 1; grid-row: 1; }
++  .compact-booking .booking-customer { grid-column: 1; grid-row: 2; }
++  .compact-booking .reservation-card-details { grid-column: 2; grid-row: 1; }
++  .compact-booking .reservation-open { grid-column: 3; grid-row: 1; justify-self: end; }
++}
+diff --git a/app/src/app/workspace/workspace.component.ts b/app/src/app/workspace/workspace.component.ts
+index a6a046e..f2229ca 100644
+--- a/app/src/app/workspace/workspace.component.ts
++++ b/app/src/app/workspace/workspace.component.ts
+@@ -51,6 +51,31 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
+  reservationReference(b:any){return bookingReference(b.bookingId||b.id);}
+  get showReferenceSearch(){return ['reservations','bookings'].includes(this.kind);}
+  get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>(!this.showReferenceSearch||matchesBookingReference(b.bookingId||b.id,this.bookingReferenceSearch))&&(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
++ bookingTab:'current'|'history'='current';
++ get bookingTabsVisible(){
++  return this.showReferenceSearch&&!this.bookingReferenceSearch.trim()&&!this.route.snapshot.queryParamMap.get('bookingId');
++ }
++ private isBookingHistory(booking:any,now:number):boolean{
++  return ['completed','cancelled','canceled','rejected','refused'].includes(String(booking.status).toLowerCase())||
++   Date.parse(booking.endAt)<=now;
++ }
++ get bookingGroups(){
++  const now=Date.now();
++  const current:any[]=[],history:any[]=[];
++  for(const booking of this.visible){
++   (this.isBookingHistory(booking,now)?history:current).push(booking);
++  }
++  const timestamp=(b:any)=>Date.parse(b.startAt||b.outingDate)||0;
++  current.sort((a,b)=>timestamp(a)-timestamp(b));
++  history.sort((a,b)=>timestamp(b)-timestamp(a));
++  return {current,history};
++ }
++ get displayedBookings(){
++  if(!this.showReferenceSearch)return this.visible;
++  const groups=this.bookingGroups;
++  return this.bookingTabsVisible?groups[this.bookingTab]:[...groups.current,...groups.history];
++ }
++ trackBooking(_index:number,b:any){return this.reviewKey(b);}
+  pendingReviews:any[]=[];
+  pendingUnavailable=false;
+  get reviewsPath(){

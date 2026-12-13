@@ -41,7 +41,7 @@
 <label>{{fr('City','Ville')}}<input name="city" autocomplete="address-level2" [(ngModel)]="profile.city" maxlength="120"></label>
 <p *ngIf="profileValidation" role="status">{{profileValidation}}</p><button [disabled]="loading || !!profileValidation">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
 <ng-container *ngIf="kind!=='profile'"><label *ngIf="owner">{{t('chooseAsset')}}<select [(ngModel)]="selected" (ngModelChange)="kind==='ratings'?refresh():null"><option value="">{{t('allAssets')}}</option><option *ngFor="let a of assets" [value]="a.assetType+'/'+a.id">{{a.name}} · {{a.assetType}}</option></select></label>
-<div class="assets" *ngIf="owner && kind!=='ratings'">
+<div class="assets" *ngIf="owner && kind!=='ratings' && (!showReferenceSearch || selected)">
   <article class="linked-card" *ngFor="let a of assets" [hidden]="selected&&selected!==a.assetType+'/'+a.id">
     <div class="workspace-asset-card">
       <div class="workspace-asset-photo">
@@ -64,7 +64,11 @@
   {{fr('Find by booking reference','Retrouver une réservation par son numéro')}}
   <input type="search" [(ngModel)]="bookingReferenceSearch" placeholder="GD-12345678" autocomplete="off" spellcheck="false">
 </label>
-<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!visible.length">{{showReferenceSearch&&bookingReferenceSearch.trim() ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" *ngFor="let b of (kind==='ratings'?[]:visible)"><div class="booking-summary">
+<nav *ngIf="bookingTabsVisible && uid && !needsLogin" class="booking-tabs" [attr.aria-label]="fr('Filter bookings','Filtrer les réservations')">
+  <button type="button" [attr.aria-pressed]="bookingTab==='current'" (click)="bookingTab='current'">{{fr('Current','En cours')}}</button>
+  <button type="button" [attr.aria-pressed]="bookingTab==='history'" (click)="bookingTab='history'">{{fr('History','Historique')}}</button>
+</nav>
+<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!displayedBookings.length">{{showReferenceSearch&&bookingReferenceSearch.trim() ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : bookingTabsVisible ? (bookingTab==='history' ? fr('No past bookings.','Aucune réservation dans l’historique.') : fr('No current bookings.','Aucune réservation en cours.')) : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" [class.compact-booking]="showReferenceSearch" *ngFor="let b of (kind==='ratings'?[]:displayedBookings); trackBy: trackBooking"><div class="booking-summary">
   <img *ngIf="bookingCover(b) as cover" [src]="cover" alt="" loading="lazy"
     decoding="async" (error)="$any($event.target).hidden=true">
   <div>
@@ -74,7 +78,7 @@
       <span>{{!owner && b.platformBookingFee ? fr('including booking fee','frais de réservation inclus') : fr('rental price','prix de la location')}}</span>
     </p>
   </div>
-</div><p *ngIf="owner && kind==='reservations'"><strong>{{fr('Customer','Locataire')}} :</strong> {{b.customerName?.trim() || fr('Name not provided','Nom non renseigné')}}</p><ng-container *ngIf="kind!=='ratings'"><dl *ngIf="kind==='bookings'||kind==='reservations'; else otherRecordStatus" class="reservation-card-details">
+</div><p class="booking-customer" *ngIf="owner && kind==='reservations'"><strong>{{fr('Customer','Locataire')}} :</strong> {{b.customerName?.trim() || fr('Name not provided','Nom non renseigné')}}</p><ng-container *ngIf="kind!=='ratings'"><dl *ngIf="kind==='bookings'||kind==='reservations'; else otherRecordStatus" class="reservation-card-details">
   <div><dt>{{fr('Start date','Date de début')}}</dt><dd>{{reservationDate(b.startAt || b.outingDate)}}</dd></div>
   <div><dt>{{fr('End date','Date de fin')}}</dt><dd>{{reservationDate(b.endAt)}}</dd></div>
   <div><dt>{{fr('Reservation','Réservation')}}</dt><dd>{{reservationStateLabel(b.status)}}</dd></div>

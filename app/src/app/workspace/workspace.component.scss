@@ -95,3 +95,47 @@
 }
 .reservation-card-details dt { font-size: .85rem; }
 .reservation-card-details dd { margin: .25rem 0 0; font-weight: 600; }
+
+.booking-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block: 1.25rem .75rem;
+}
+.booking-tabs button {
+  border-radius: 999px;
+  min-height: 44px;
+}
+.booking-tabs button[aria-pressed='true'] {
+  background: #173b36;
+  border-color: #173b36;
+  color: #fff;
+}
+.compact-booking {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: .65rem 1rem;
+}
+.compact-booking .booking-summary { flex-wrap: nowrap; gap: .75rem; min-width: 0; }
+.compact-booking .booking-summary img { width: 4.5rem; flex: 0 0 4.5rem; }
+.compact-booking .booking-summary h2 { font-size: 1rem; line-height: 1.35; }
+.compact-booking .booking-summary p { margin-block: .2rem 0; }
+.compact-booking .booking-customer { margin: 0; }
+.compact-booking .reservation-card-details {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem .85rem;
+  margin: 0;
+}
+.compact-booking .card-action, .compact-booking .reservation-open { justify-self: start; }
+.compact-booking .review-card { grid-column: 1 / -1; margin: 0; }
+@media (min-width: 820px) {
+  .compact-booking {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.45fr) auto;
+    align-items: center;
+  }
+  .compact-booking .booking-summary { grid-column: 1; grid-row: 1; }
+  .compact-booking .booking-customer { grid-column: 1; grid-row: 2; }
+  .compact-booking .reservation-card-details { grid-column: 2; grid-row: 1; }
+  .compact-booking .reservation-open { grid-column: 3; grid-row: 1; justify-self: end; }
+}

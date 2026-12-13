@@ -563,3 +563,11 @@ article > p,
     display: none;
   }
 }
+
+.cancelled {color:#963d27;font-weight:600}
+
+.sorting {display:flex;flex-wrap:wrap;gap:6px}
+.sorting select {flex:1 1 124px;padding:8px 4px;font-size:13px}
+.period summary {font-size:13px;padding:8px 0}
+.period label {font-size:13px;display:block;margin-bottom:6px}
+.event.settlement {background:var(--mint);border-radius:12px;padding:12px;font-weight:600;font-size:14px}

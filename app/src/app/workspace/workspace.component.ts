@@ -51,6 +51,31 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  reservationReference(b:any){return bookingReference(b.bookingId||b.id);}
  get showReferenceSearch(){return ['reservations','bookings'].includes(this.kind);}
  get visible(){const q=this.route.snapshot.queryParamMap,id=q.get('bookingId');return this.rows.filter(b=>(!this.showReferenceSearch||matchesBookingReference(b.bookingId||b.id,this.bookingReferenceSearch))&&(!this.selected||`${b.assetType}/${b.assetId}`===this.selected)&&(!(this.owner&&this.kind==='reservations'||q.get('review')==='1')||!id||((b.bookingId||b.id)===id&&b.assetType===q.get('assetType')&&b.assetId===q.get('assetId'))));}
+ bookingTab:'current'|'history'='current';
+ get bookingTabsVisible(){
+  return this.showReferenceSearch&&!this.bookingReferenceSearch.trim()&&!this.route.snapshot.queryParamMap.get('bookingId');
+ }
+ private isBookingHistory(booking:any,now:number):boolean{
+  return ['completed','cancelled','canceled','rejected','refused'].includes(String(booking.status).toLowerCase())||
+   Date.parse(booking.endAt)<=now;
+ }
+ get bookingGroups(){
+  const now=Date.now();
+  const current:any[]=[],history:any[]=[];
+  for(const booking of this.visible){
+   (this.isBookingHistory(booking,now)?history:current).push(booking);
+  }
+  const timestamp=(b:any)=>Date.parse(b.startAt||b.outingDate)||0;
+  current.sort((a,b)=>timestamp(a)-timestamp(b));
+  history.sort((a,b)=>timestamp(b)-timestamp(a));
+  return {current,history};
+ }
+ get displayedBookings(){
+  if(!this.showReferenceSearch)return this.visible;
+  const groups=this.bookingGroups;
+  return this.bookingTabsVisible?groups[this.bookingTab]:[...groups.current,...groups.history];
+ }
+ trackBooking(_index:number,b:any){return this.reviewKey(b);}
  pendingReviews:any[]=[];
  pendingUnavailable=false;
  get reviewsPath(){

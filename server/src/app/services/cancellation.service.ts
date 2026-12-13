@@ -167,7 +167,7 @@ export class CancellationService {
       const [,type,assetId,bookingId]=path.split('/');
       const refunded=complete?items.filter(item=>item.refunded>0):[];
       const scheduledCancellation=complete&&!!b.cancellation.chargePolicy;
-      const messageKey=(refunded.length||scheduledCancellation)?this.firebase.db.ref('messageMessages').push().key:null;
+      const messageKey=(refunded.length||(complete&&!past))?this.firebase.db.ref('messageMessages').push().key:null;
       const at=Date.now();
       const saved=await updateExisting(this.firebase.db.ref(),(root:any)=>{
         const rows=root.bookings?.[type]?.[assetId],current=rows?.[bookingId];
@@ -205,8 +205,8 @@ export class CancellationService {
             const amount=(locale:string)=>[...totals].map(([currency,minor])=>
               (minor/100).toLocaleString(locale,{minimumFractionDigits:2,maximumFractionDigits:2})+' '+currency).join(' + ');
             threadId=recordBookingAcceptance(root,booking,messageKey,at,false,{
-              fr:refunded.length?'Stripe a confirmé le remboursement de '+amount('fr-FR')+' pour cette réservation.':'La réservation est annulée. Aucun remboursement n’est dû selon le barème applicable.',
-              en:refunded.length?'Stripe confirmed a refund of '+amount('en-GB')+' for this booking.':'The booking is cancelled. No refund is due under the applicable policy.'
+              fr:refunded.length?'Stripe a confirmé le remboursement de '+amount('fr-FR')+' pour cette réservation.':!scheduledCancellation?'La réservation est annulée.':'La réservation est annulée. Aucun remboursement n’est dû selon le barème applicable.',
+              en:refunded.length?'Stripe confirmed a refund of '+amount('en-GB')+' for this booking.':!scheduledCancellation?'The booking is cancelled.':'The booking is cancelled. No refund is due under the applicable policy.'
             });
           }
           for(const item of refunded)queueNotification(root,{...scope,key:item.intentId+'|'+item.refunded,kind:'payment.refunded',amount:item.refunded/100,currency:item.currency,...(threadId?{threadId}:{})});

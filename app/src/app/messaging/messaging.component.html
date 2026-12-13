@@ -193,7 +193,7 @@
           <h1>{{ ui(8) }}</h1>
           <button
             class="plain"
-            (click)="reload()"
+            (click)="refreshInbox()"
             [title]="t(22)"
             [attr.aria-label]="t(22)"
             [disabled]="loading || !!deleting"
@@ -316,6 +316,30 @@
             {{ ui(i) }}
           </button>
         </div>
+        <div class="sorting">
+          <select [(ngModel)]="orderBy" [attr.aria-label]="frOffer('Trier par','Sort by')">
+            <option value="recent">{{frOffer('Activité récente','Latest activity')}}</option>
+            <option value="oldest">{{frOffer('Activité ancienne','Oldest activity')}}</option>
+            <option value="asc">{{frOffer('Début de location ↑','Rental start ↑')}}</option>
+            <option value="desc">{{frOffer('Début de location ↓','Rental start ↓')}}</option>
+          </select>
+          <select [(ngModel)]="bookingFilter" [attr.aria-label]="frOffer('Statut de réservation','Booking status')">
+            <option value="">{{frOffer('Tous les statuts','All statuses')}}</option>
+            <option value="pending">{{frOffer('En attente','Pending')}}</option>
+            <option value="confirmed">{{frOffer('Confirmées','Confirmed')}}</option>
+            <option value="cancelled">{{frOffer('Annulées','Cancelled')}}</option>
+            <option value="refunded">{{frOffer('Remboursées','Refunded')}}</option>
+            <option value="completed">{{frOffer('Terminées','Completed')}}</option>
+            <option value="rejected">{{frOffer('Refusées','Rejected')}}</option>
+            <option value="inquiry">{{frOffer('Sans réservation','No booking')}}</option>
+          </select>
+        </div>
+        <details class="period">
+          <summary>{{frOffer('Date de début','Rental start')}} {{fromDay || toDay ? ' •' : ''}}</summary>
+          <label>{{frOffer('Du','From')}}<input type="date" [(ngModel)]="fromDay" [max]="toDay"></label>
+          <label>{{frOffer('Au','To')}}<input type="date" [(ngModel)]="toDay" [min]="fromDay"></label>
+        </details>
+        <button class="reset" *ngIf="bookingFilter||fromDay||toDay||orderBy!=='recent'||filter!=='all'||search" (click)="resetInbox()">{{frOffer('Réinitialiser','Reset')}}</button>
         <button
           class="thread"
           type="button"
@@ -338,9 +362,7 @@
           <span class="copy"
             ><strong>{{ contactName(thread) }}</strong>
             <span>{{
-              thread.previewDeleted
-                ? dt(4)
-                : thread.preview || recipient(thread)
+              previewText(thread)
             }}</span>
             <small
               >{{
@@ -349,17 +371,18 @@
               }}
               · {{ thread.assetName }}</small
             >
+            <small *ngIf="bookingLabel(thread) as status" [class.cancelled]="thread.bookingContext?.status==='cancelled'">{{status}}</small>
             <small *ngIf="thread.listingOwner?.prefix">{{
               thread.listingOwner.prefix
             }}</small></span
           >
           <span
             class="stamp"
-            [title]="(thread.updatedAt | date: 'dd/MM/yyyy HH:mm') || ''"
+            [title]="(activity(thread) | date: 'dd/MM/yyyy HH:mm') || ''"
             >{{
-              thread.updatedAt
+              activity(thread)
                 | date
-                  : ((thread.updatedAt | date: "yyyyMMdd") ===
+                  : ((activity(thread) | date: "yyyyMMdd") ===
                     (today | date: "yyyyMMdd")
                       ? "HH:mm"
                       : "dd/MM")
@@ -419,7 +442,7 @@
                   [disabled]="!!deleting || sending"
                 >
                   {{ deleting === "conversation" ? dt(5) : dt(0) }}</button
-                ><button (click)="reload()" [disabled]="loading || !!deleting">
+                ><button (click)="refreshInbox()" [disabled]="loading || !!deleting">
                   {{ t(22) }}
                 </button>
               </div>
@@ -440,15 +463,20 @@
             aria-live="polite"
             aria-relevant="additions"
           >
+            <div class="day" role="status" *ngIf="!openingThreads && !loading && !timeline.length && !dateProposals.length">
+              <strong *ngIf="bookingLabel(selected) as status" [class.cancelled]="selected.bookingContext?.status==='cancelled'">{{status}}</strong>
+              <p>{{frOffer('Aucun message visible dans cette conversation.', 'No messages are visible in this conversation.')}}</p>
+              <button type="button" (click)="refreshInbox()" [disabled]="sending||!!deleting">{{t(22)}}</button>
+            </div>
             <ng-container
-              *ngFor="let m of messages; index as i; trackBy: trackMessage"
+              *ngFor="let m of timeline; index as i; ngForOf as rows; trackBy: trackMessage"
             >
               <div
                 class="day"
                 *ngIf="
-                  !i ||
+                  m.createdAt && (!i ||
                   (m.createdAt | date: 'yyyyMMdd') !==
-                    (messages[i - 1].createdAt | date: 'yyyyMMdd')
+                    (rows[i - 1].createdAt | date: 'yyyyMMdd'))
                 "
               >
                 {{ m.createdAt | date: "dd/MM/yyyy" }}
@@ -457,11 +485,11 @@
                 [class.event]="
                   m.senderId === 'godirect-system' && !m.bookingOffer
                 "
-                [class.mine]="m.senderId === uid"
+                [class.mine]="m.senderId === uid" [class.settlement]="m.settlement"
               >
                 <div>
                   <strong>{{ m.senderName }}</strong
-                  ><time>{{ m.createdAt | date: "HH:mm" }}</time>
+                  ><time *ngIf="m.createdAt">{{ m.createdAt | date: "HH:mm" }}</time>
                 </div>
                 <blockquote
                   class="message-quote"
@@ -653,7 +681,7 @@
                     </p>
                   </div>
                 </details>
-                <div class="message-actions" *ngIf="!m.deletedAt">
+                <div class="message-actions" *ngIf="!m.deletedAt && !m.summaryOnly">
                   <button
                     type="button"
                     class="message-icon"
