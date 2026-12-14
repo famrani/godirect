@@ -1,3 +1,4 @@
+import {domainAssetId as gdSignupLabel} from './asset-domain.js';
 import type {Request,Response} from 'express';
 import type {FirebaseService} from './firebase.service.js';
 import {godirectHostnameMode} from './deployment-config.js';
@@ -65,7 +66,12 @@ export function createSignupEmailHandler(store:FirebaseService){
   const claim=await lock.transaction(current=>Number(current?.nextAt||0)>now?undefined:{nextAt:now+120000},undefined,false);
   if(!claim.committed)return res.status(429).json({error:'verification_email_cooldown'});
   try{
-   const link=await store.auth.generateEmailVerificationLink(account.email,{url:origin+'/account/login'});
+   const requestHost=(req.get('host')||'').toLowerCase().replace(/:443$/,'');
+   const site=gdSignupLabel(requestHost)?requestHost:req.app.locals.gdSignupSiteForEntry?.(req.body?.customerEntry,requestHost)||requestHost;
+   const label=gdSignupLabel(site);
+   const destination=label && label.length<=63 && godirectHostnameMode(site)===mode
+     ? '/api/customer-entry/email-return/'+label : '/account/login';
+   const link=await store.auth.generateEmailVerificationLink(account.email,{url:origin+destination});
    const moduleName='nodemailer';
    const loaded=await import(moduleName), nodemailer=loaded.default||loaded;
    const gdSignupTransport=nodemailer.createTransport({host,port,secure,requireTLS:!secure,auth:{user,pass:password},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:12000});

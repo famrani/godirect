@@ -150,11 +150,7 @@ export class SignupComponent {
   publishIntent=false;
   roles:Array<{id:string,labelKey:string}>=[];
   async ngOnInit():Promise<void>{
-  if(portalFor(location.hostname)==='asset'){
-   const returnUrl=this.route.snapshot.queryParamMap.get('returnUrl')||'/';
-   location.replace('/api/customer-entry/start?'+new URLSearchParams({mode:'signup',returnUrl}));
-   return;
-  }
+  
   const params=this.route.snapshot.queryParamMap;
   const explicitRole=params.get('role');
   this.publishIntent=explicitRole ? registrationRole(explicitRole)==='assetOwner' : params.get('returnUrl')==='/owner/listings';
@@ -259,7 +255,7 @@ export class SignupComponent {
   }
 
   get gdSpamHint(){return this.copy('Pensez à vérifier vos courriers indésirables.','Please check your spam folder too.');}
-  get gdContinue(){return this.copy('Continuer','Continue');}
+  get gdContinue(){return this.verificationBusy?this.copy('Patientez…','Please wait…'):this.copy('J’ai confirmé mon adresse','I’ve confirmed my email');}
   gdMailSent=false;
   private gdConfirmationText(status:string){
     this.gdMailSent=status==='sent';
@@ -269,7 +265,34 @@ export class SignupComponent {
                   'A verification email has been sent'+(address?' to '+address:'')+'. Click the link to confirm your email address.')
       : this.copy('Votre adresse e-mail est déjà vérifiée.','Your email address is already verified.');
   }
-  closeSuccessModal() {
+  private async gdCheckSignupEmail():Promise<boolean>{
+    const user=this.firebaseUser();
+    this.verificationBusy=true;
+    try{
+      if(!user?.uid || (this.gdImmediateUid && user.uid!==this.gdImmediateUid))throw Error();
+      await user.reload();
+      if(this.firebaseUser()?.uid!==user.uid)throw Error();
+      if(user.emailVerified!==true){
+        this.successModalMessage=this.copy(
+          'Votre adresse n’est pas encore confirmée. Cliquez sur le lien reçu par e-mail, puis revenez ici pour continuer.',
+          'Your email is still unconfirmed. Follow the link in your inbox, then return here to continue.');
+        this.verificationRetry=true;
+        return false;
+      }
+      await user.getIdToken(true);
+      if(this.firebaseUser()?.uid!==user.uid)throw Error();
+      return true;
+    }catch{
+      this.successModalMessage=this.copy('Vérification impossible. Réessayez ou reconnectez-vous avec le compte créé.','Could not check your email. Retry or sign in again with the new account.');
+      return false;
+    }finally{
+      this.verificationBusy=false;
+      this.gdChanges.markForCheck();
+    }
+  }
+  async closeSuccessModal() {
+    if(this.verificationBusy || !this.showSuccessModal || !await this.gdCheckSignupEmail())return;
+
     if(this.verificationBusy || !this.showSuccessModal)return;
     this.showSuccessModal = false;
     this.gdSignupDialog.nativeElement.close();
@@ -282,8 +305,17 @@ export class SignupComponent {
     void this.openPhoneVerification();
   }
 
+  private gdLocalSignupTarget(raw:string|null):string{
+    const path=siteReturn(raw,location.hostname,'/');
+    const url=new URL(path,location.origin);
+    if(url.origin!==location.origin || !/^\/(?:$|(?:messages|account\/(?:profile|bookings|ratings)|boat|car|property|parking|pool)(?:\/|$))/.test(url.pathname))return '/';
+    return url.pathname+url.search+url.hash;
+  }
+
   private async openPhoneVerification(emailSent=false) {
-    const requested=this.route.snapshot.queryParamMap.get('returnUrl');
+    const originalTarget=this.route.snapshot.queryParamMap.get('returnUrl');
+    const requested=portalFor(location.hostname)==='asset' && this.customerRegistration
+      ? this.gdLocalSignupTarget(originalTarget) : originalTarget;
     if(requested?.startsWith('/account/verify-phone?')&&new URL(requested,location.origin).searchParams.has('customerEntry')){
       await this.router.navigateByUrl(requested,{replaceUrl:true});
       return;

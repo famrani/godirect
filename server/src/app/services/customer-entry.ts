@@ -1,3 +1,4 @@
+import {godirectHostnameMode as gdSignupMode} from './deployment-config.js';
 import {createHash,randomBytes} from 'node:crypto';
 import {domainScope} from './portal-sites.js';
 import {isTestSite,portalFor} from './portal-policy.js';
@@ -19,10 +20,26 @@ function customerPath(raw:unknown,origin:string){
 
 export function installCustomerEntry(app:any,store:any){
  const pending=new Map<string,Flow>();
+ // Only use a site previously established by /start. Never put the entry secret in mail.
+ app.locals.gdSignupSiteForEntry=(key:unknown,host:string)=>{
+   if(typeof key!=='string')return '';
+   const flow=pending.get(key);
+   if(!flow || flow.expires<=Date.now() || flow.central!=='https://'+host)return '';
+   return new URL(flow.origin).hostname;
+ };
+
  const wrap=(fn:any)=>(req:any,res:any,next:any)=>{
   res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer');
   Promise.resolve(fn(req,res)).catch(next);
  };
+ app.get('/api/customer-entry/email-return/:site',wrap(async(req:any,res:any)=>{
+  const label=req.params.site;
+  if(typeof label!=='string'||!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))return res.sendStatus(400);
+  const host=label+'.godirect.fr';
+  if(portalFor(host)!=='asset'||gdSignupMode(host)!==gdSignupMode(req.hostname)||
+     !await domainScope(store,host))return res.sendStatus(404);
+  return res.redirect(303,'https://'+host+'/account/login');
+ }));
  app.get('/api/customer-entry/start',wrap(async(req:any,res:any)=>{
   const host=req.hostname,origin='https://'+host;
   if(portalFor(host)!=='asset'||!await domainScope(store,host))return res.sendStatus(404);
@@ -50,6 +67,8 @@ export function installCustomerEntry(app:any,store:any){
   ]);
   if(['disabled','blocked','suspended','deleted'].includes(String(profile?.state||'').toLowerCase()))return res.sendStatus(403);
   if(user.disabled)return res.sendStatus(403);
+  if(user.email && user.emailVerified!==true)return res.status(403).json({error:'email_verification_required'});
+
   const confirmed=verifiedRegistrationPhone(user.phoneNumber);
   const target=customerPhoneTarget(profile);
   if(hasOptionalRegistrationPhone(profile) ? (!!target && confirmed!==target) :
