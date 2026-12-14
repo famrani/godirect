@@ -38,6 +38,7 @@ async function resolveSite(store:any,slug:string){
 export async function ownerContactRecipient(store:any,slug:string):Promise<string|null>{
  const {read,uid}=await resolveSite(store,slug);
  if(!uid)return null;
+ if(await read('gdVisibility/sites/'+uid+'/hidden'))return null;
  const email=await read('owners/'+uid+'/publicContact/email');
  return typeof email==='string'?email.trim():null;
 }
@@ -50,6 +51,7 @@ export function installOwnerStorefront(app:any,store:any){
   if(path!=='/api/site-home'&&path!=='/api/site-contact'&&!path.startsWith('/bien/'))return next();
   res.set('Cache-Control','no-store');
   const {read,all,uid,alias}=await resolveSite(store,slug);
+  if(uid&&await read('gdVisibility/sites/'+uid+'/hidden'))return res.status(404).json({error:'site_unavailable'});
   if(path==='/api/site-contact'){
    const contact=uid?await read('owners/'+uid+'/publicContact'):null;
    const field=(key:string)=>typeof contact?.[key]==='string'?contact[key].trim():'';

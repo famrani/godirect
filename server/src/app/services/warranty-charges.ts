@@ -50,6 +50,7 @@ export class WarrantyChargeService{
    if(!b||b.ownerId!==s.uid||asset?.ownerId!==s.uid){error='owner_required';return;}
    const existing=b.warrantyCharges?.[p.requestId];if(existing){if(existing.amountMinor!==p.amountMinor||existing.reason!==p.reason){error='warranty_request_changed';return;}return root;}
    if(['cancelled','rejected'].includes(b.status)||cancellationBlocksPayment(b)||b.financialReviewRequired){error='booking_closed';return;}
+   if(b.gdCautionBlock===true){error='warranty_manual_review_required';return;}
    const accountId=ownerStripeAccountId(root.owners?.[s.uid]);const proof=b.workflow?.warrantyProvidedProof;
    if(!accountId||accountId!==b.stripeConnectedAccountId||accountId!==proof?.accountId||b.stripeMode!==mode){error='booking_stripe_account_mismatch';return;}
    const summary=warrantySummary(b,Object.values(root.payments||{}));if(summary.reviewRequired){error='warranty_manual_review_required';return;}if(String(b.currency).toLowerCase()!=='eur'){error='unsupported_currency';return;}if(!summary.hasCard){error='warranty_setup_required';return;}if(!summary.consent){error='warranty_consent_required';return;}if(p.amountMinor>summary.remainingMinor)return;

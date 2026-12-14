@@ -63,12 +63,12 @@ export function installPortalPages(app:any,store:any){
   if(scoped&&!await matchesSite(store,String(req.headers.host||''),scoped[1],scoped[2]))return res.status(404).json({error:'asset_not_found'});
   if(!req.path.startsWith('/api/messaging/'))return next();
   const thread=/^\/api\/messaging\/threads\/([a-f0-9]{64})(?:\/|$)/.exec(req.path);
-  if(thread){const t=(await store.db.ref(`messageThreads/${thread[1]}`).once('value')).val();if(!await matchesSite(store,host,t?.type,t?.assetId))return res.status(404).json({error:'message_not_found'});}
+  if(thread){const t=(await store.db.ref(`messageThreads/${thread[1]}`).once('value')).val();if(t?.kind!=='gd_support'&&!await matchesSite(store,host,t?.type,t?.assetId))return res.status(404).json({error:'message_not_found'});}
   if(req.path==='/api/messaging/contact'){const type=req.method==='GET'?req.query.type:req.body?.type,id=req.method==='GET'?req.query.assetId:req.body?.assetId;if(!await matchesSite(store,host,type,id))return res.status(404).json({error:'asset_not_found'});}
   if(req.method==='POST'&&req.path==='/api/messaging/threads'&&(!await matchesSite(store,host,req.body?.type,req.body?.assetId)))return res.status(404).json({error:'asset_not_found'});
   if(req.method==='GET'&&['/api/messaging/contexts','/api/messaging/threads','/api/messaging/unread'].includes(req.path)){
    const slug=domainAssetId(host)!,alias=(await store.db.ref('assetPrefixes/'+slug).once('value')).val(), assets=(await store.db.ref('assets').once('value')).val()||{}, legacy=alias?.ownerId?null:await domainScope(store,host);
-   const send=res.json.bind(res),belongs=(t:any)=>{const a=assets[t?.type]?.[t?.assetId];return !!a&&!a.deletedAt&&(alias?.ownerId?a.ownerId===alias.ownerId:!!legacy&&!!a.ownerId&&a.ownerId===assets[legacy.assetType]?.[legacy.assetId]?.ownerId);};
+   const send=res.json.bind(res),belongs=(t:any)=>{if(t?.type==='support')return true;const a=assets[t?.type]?.[t?.assetId];return !!a&&!a.deletedAt&&(alias?.ownerId?a.ownerId===alias.ownerId:!!legacy&&!!a.ownerId&&a.ownerId===assets[legacy.assetType]?.[legacy.assetId]?.ownerId);};
    res.json=(data:any)=>{if(Array.isArray(data))return send(data.filter(belongs));if(Array.isArray(data?.latest)){const latest=data.latest.filter(belongs);return send({...data,latest,unreadThreads:latest.length,unreadMessages:latest.reduce((n:number,t:any)=>n+Number(t.count||0),0)});}return send(data);};
   }
   return next();

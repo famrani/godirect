@@ -24,6 +24,7 @@ export function messageContext(root:any,s:MessageScope):any|null{
 }
 export function canMessage(root:any,user:any,thread:any):boolean{
  if(!user?.uid||!thread)return false;
+ if(thread.kind==='gd_support')return thread.type==='support'&&thread.audience==='management'&&thread.ownerId===thread.recipientId&&thread.assetId===thread.recipientId&&(user.uid===thread.recipientId||platformManagement(root,user.uid,user));
  let s:MessageScope;try{s=messageScope(thread);}catch{return false;}const current=messageContext(root,s);if(!current||current.ownerId!==thread.ownerId)return false;
  if(s.audience==='rental'&&current.customerId!==thread.customerId)return false;
  if(s.kind==='concierge')return user.uid===current.ownerId||user.uid===s.recipientId;

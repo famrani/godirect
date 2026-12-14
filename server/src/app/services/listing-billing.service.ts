@@ -49,6 +49,8 @@ export function paidEntitlement(e:any,now=Date.now()):boolean{return !!e&&e.mode
 export function billingMode():string{return String(process.env.STRIPE_BILLING_SECRET_KEY||process.env.STRIPE_SECRET_KEY||'').startsWith('sk_live_')?'live':'test';}
 export async function listingPublicationIssue(store:FirebaseService,type:string,id:string,a:any):Promise<string>{
  if(!a||a.deletedAt)return 'listing_unavailable';
+ const flags=await Promise.all(['gdVisibility/assets/'+type+'/'+id+'/hidden','gdVisibility/sites/'+a.ownerId+'/hidden'].map(async path=>(await store.db.ref(path).once('value')).val()));
+ if(flags.includes(true))return 'listing_suspended';
  if(!await documentsPermitPublication(store,type,id,a.ownerId))return 'listing_documents_required';
  const m=(await store.db.ref(`listingModeration/${type}/${id}`).once('value')).val();
  if(moderationView(a,m).status!=='approved')return 'listing_moderation_required';

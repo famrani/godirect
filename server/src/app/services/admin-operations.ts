@@ -1,0 +1,177 @@
+import {ownerStripeAccountId,ownerStripeTestMode,stripeTestNamespace} from './owner-stripe-mode.js';
+import {identityVerified,ownerIdentityRecord} from './owner-identity.service.js';
+import {activeDelegation} from './asset-delegation.js';
+
+function stripeCheck(owner:any){
+ try{
+  if(!ownerStripeAccountId(owner))return 'absent';
+  const s=ownerStripeTestMode()?owner.stripeTest?.[stripeTestNamespace()]:owner.stripe;
+  if(s?.chargesEnabled===false||s?.payoutsEnabled===false||s?.onboardingComplete===false)return 'incomplete';
+  return s?.onboardingComplete===true||s?.chargesEnabled&&s?.payoutsEnabled?'ready':'linked';
+ }catch{return 'unknown';}
+}
+export async function gdPeople(store:FirebaseService,extra:any,profiles:any,owners:any,identityRecords:any,assets:any){
+ const [blocks,assetDelegations]=await Promise.all(['gdAccessBlocks','assetDelegations'].map(async path=>(await store.db.ref(path).once('value')).val()||{}));
+ const users:any[]=extra.directory,auth=new Map<string,any>();
+ for(let i=0;i<users.length;i+=100){
+  const batch=users.slice(i,i+100).filter(x=>valid(x.uid));
+  if(!batch.length)continue;
+  try{
+   const result=await store.auth.getUsers(batch.map(x=>({uid:x.uid})));
+   for(const a of result.users)auth.set(a.uid,a);
+  }catch{ /* Keep the directory usable, mark unavailable checks explicitly. */ }
+ }
+ const elevated=new Set<string>();
+ for(const x of users){
+  const uid=x.uid,p=profiles[uid]||{},a=auth.get(uid),lock=blocks[uid];
+  if(a?.customClaims?.admin===true||['admin','superadmin'].includes(a?.customClaims?.role)){elevated.add(uid);continue;}
+  if(!x.roles.includes('concierges')&&Object.entries<any>(assetDelegations[uid]||{}).some(([t,items])=>Object.keys(items||{}).some(id=>!!activeDelegation({assets,assetDelegations},uid,t,id))))x.roles.push('concierges');
+  const phone=String(p.phone||'').replace(/[ ().-]/g,'').replace(/^0([1-9]\d{8})$/,'+33$1');
+  Object.assign(x,{email:x.email||a?.email||'',phone,city:p.city||'',emailVerified:a?!!a.emailVerified:null,
+   phoneOK:a?!!phone&&phone===a.phoneNumber:null,identityOK:identityVerified(ownerIdentityRecord({ownerIdentityVerifications:identityRecords},uid)),
+   stripe:stripeCheck(owners[uid]),disabled:a?!!a.disabled:null,failed:!!lock?.failed,managed:lock?.blocked===true,reason:lock?.blocked?lock.reason:'',
+   version:lock?.version||'',busyUntil:lock?.until||0});
+ }
+ extra.directory=users.filter(x=>!elevated.has(x.uid));
+}
+export async function gdAccountAccess(store:FirebaseService,user:any,p:any){
+ const uid=p.uid,blocked=p.blocked,reason=String(p.note||'').trim();
+ if(!valid(uid)||uid===user.uid||typeof blocked!=='boolean'||!reason||reason.length>1000)throw reject(400,'invalid_access_request');
+ const [target,profile,actor]=await Promise.all([store.auth.getUser(uid),store.db.ref('backendusers/'+uid).once('value'),store.db.ref('backendusers/'+user.uid).once('value')]);
+ if(!profile.exists()||!platformManagement({backendusers:{[user.uid]:actor.val()}},user.uid,user)||
+    platformManagement({backendusers:{[uid]:profile.val()}},uid,{...target.customClaims,uid})||target.customClaims?.role==='superadmin')throw reject(403,'protected_account');
+ const ref=store.db.ref('gdAccessBlocks/'+uid),version=randomUUID(),at=Date.now();
+ await ref.once('value');
+ const result=await ref.transaction((old:any)=>{
+  if((old?.version||'')!==p.version||old?.until>at)return;
+  if(!blocked&&!old?.blocked||blocked&&target.disabled&&!old?.blocked)return;
+  return {version,blocked:true,reason,at,by:user.uid,until:at+60000};
+ },undefined,false);
+ if(!result.committed)throw reject(409,'access_changed');
+ const entry={version,blocked,reason,at,by:user.uid};
+ try{
+  if(blocked){
+   await store.auth.updateUser(uid,{disabled:true});
+   await store.auth.revokeRefreshTokens(uid);
+  }else{
+   await store.auth.revokeRefreshTokens(uid);
+   await store.auth.updateUser(uid,{disabled:false});
+  }
+  await store.db.ref('managementAudit/'+version).set({...entry,uid,action:'user.access'});
+  const saved=await ref.transaction((cur:any)=>cur?.version===version?entry:undefined,undefined,false);
+  if(!saved.committed)throw reject(409,'access_changed');
+  return {ok:true};
+ }catch(err){
+  await ref.transaction((cur:any)=>cur?.version===version?{...cur,until:0,failed:true}:undefined,undefined,false);
+  throw err;
+ }
+}
+
+import {randomUUID,createHash} from 'node:crypto';
+import {platformManagement} from './asset-delegation.js';
+import {ownerSitePrefix} from './asset-prefix.js';
+import {feedbackRows,privateReviews,ratingSummary} from './workspace-feedback.js';
+import type {FirebaseService} from './firebase.service.js';
+
+const name=(p:any)=>String(p?.displayName||[p?.firstname||p?.firstName,p?.lastname||p?.lastName].filter(Boolean).join(' ')||p?.email||'');
+const reject=(status:number,code:string)=>Object.assign(Error(code),{status});
+const valid=(s:any)=>typeof s==='string'&&/^[-\w]{1,128}$/.test(s)&&!(s in Object.prototype);
+const roles=(p:any,owns:boolean)=>{
+ const r=String(p?.role||'').toLowerCase(),out:string[]=[];
+ if(owns||p?.roles?.assetOwner||['assetowner','asset_owner','boatowner','owner'].includes(r))out.push('owners');
+ if(p?.roles?.concierge||['concierge','propertymanager'].includes(r))out.push('concierges');
+ if(p?.roles?.customer||['customer','client','renter','tenant','locataire'].includes(r)||(!out.length&&!r))out.push('customers');
+ return out;
+};
+export function gdOverview(root:any,rows:any[]){
+ const {assets,backendusers,owners,bookings,gdVisibility:v,gdReviews}=root;
+ const ownerIds=new Set<string>([...Object.keys(owners||{}),...rows.map(a=>a.ownerId)].filter(Boolean));
+ const ratings=new Map<string,number[]>(),trips:any[]=[];
+ for(const r of privateReviews(feedbackRows(root.backendfeedbacks),'__gd_readonly__') as any[]){
+  if(r.locked||!Number.isInteger(r.rating)||r.rating<1||r.rating>5)continue;
+  const key=r.authorRole==='owner'&&r.ownerId===r.userId&&r.bookingId?'u/'+r.customerId:
+   r.authorRole==='client'&&r.customerId===r.userId&&r.ownerId===assets?.[r.assetType]?.[r.assetId]?.ownerId?'a/'+r.assetType+'/'+r.assetId:'';
+  if(key){if(!ratings.has(key))ratings.set(key,[]);ratings.get(key)!.push(r.rating);}
+ }
+ const stats=(key:string)=>ratingSummary((ratings.get(key)||[]).map(rating=>({rating})));
+ const directory=Object.entries<any>(backendusers||{}).filter(([uid,p])=>p&&!platformManagement(root,uid)).map(([uid,p])=>({
+  uid,name:name(p)||uid,email:p.email||'',roles:roles(p,ownerIds.has(uid)),rating:stats('u/'+uid)
+ })).sort((a,b)=>a.name.localeCompare(b.name));
+ const sites=Array.from(ownerIds).map(uid=>{
+  const o=owners?.[uid]||{};
+  return {uid,name:name(backendusers[uid])||uid,prefix:ownerSitePrefix(root,uid),home:o.siteHome||{},contact:o.publicContact||{},hidden:v?.sites?.[uid]?.hidden===true,reason:v?.sites?.[uid]?.reason||''};
+ }).filter(s=>s.prefix||s.home.title||s.home.coverImage||s.home.intro);
+ for(const a of rows){
+  const type=a.assetType,id=a.id;
+  a.rating=stats('a/'+type+'/'+id);
+  a.hidden=v?.assets?.[type]?.[id]?.hidden===true;
+  a.siteHidden=v?.sites?.[a.ownerId]?.hidden===true;
+  if(a.hidden||a.siteHidden)a.public=false;
+  for(const [key,b] of Object.entries<any>(bookings?.[type]?.[id]||{})){
+   if(!b||a.ownerId!==b.ownerId)continue;
+   const offer=b.acceptedOffer||{},flow=b.platformRental||{},review=gdReviews?.[type]?.[id]?.[key];
+   trips.push({type,id,key,asset:a.name,location:a.location,owner:name(backendusers[b.ownerId])||b.ownerId,ownerId:b.ownerId,
+    customer:b.customerName||name(backendusers[b.customerId])||b.customerEmail||'—',customerId:b.customerId||'',
+    updatedAt:b.updatedAt,start:b.startAt||'',end:b.endAt||'',status:b.status||'',currency:b.currency||'EUR',rental:b.rentalAmount??null,
+    fee:b.platformBookingFee?b.bookingDeposit??null:null,paid:b.workflow?.depositPaid===true||!!offer.paidIntentId,
+    stripe:offer.stripeFeeMinor??b.offerPayout?.stripeFeeMinor??null,net:offer.ownerTransferMinor??b.offerPayout?.ownerTransferMinor??null,
+    state:offer.state||flow.state||'',cap:b.securityDeposit??null,card:!!b.workflow?.warrantyProvided,
+    charges:Object.values<any>(b.warrantyCharges||{}).map(c=>({amount:c.amountMinor,status:c.status})),
+    pilot:flow.mode==='test'&&((flow.state==='authorized'&&!flow.resolution)||(flow.state==='captured'&&flow.incident&&!flow.transferReview)),
+    hold:b.gdPayoutHold===true,block:b.gdCautionBlock===true,canBlock:!b.platformBookingFee&&Number(b.securityDeposit)>0,
+    mode:b.stripeMode||'',refunded:Object.values<any>(b.cancellation?.items||{}).reduce((sum:number,r:any)=>sum+Number(r.refunded||0),0),
+    due:b.cancellation?.ownerAmountDue?.totalMinor??null,review:review||null});
+  }
+ }
+ return {directory,sites,trips:trips.sort((x,y)=>String(y.start).localeCompare(String(x.start)))};
+}
+export function gdApply(root:any,user:any,p:any){
+ if(!platformManagement(root,user.uid,user))throw reject(403,'platform_admin_required');
+ const {action,uid,type,id,key}=p||{},note=String(p?.note||'').trim();
+ const at=Date.now(),by=user.uid;
+ if(action==='contact'){
+  const profile=valid(uid)&&root.backendusers?.[uid];
+  if(!profile||platformManagement(root,uid)||uid===by)throw reject(400,'invalid_recipient');
+  const threadId=createHash('sha256').update('gd-support/'+uid).digest('hex');
+  root.messageThreads??={};
+  const role=roles(profile,!!root.owners?.[uid])[0]||'customers';
+  root.messageThreads[threadId]??={kind:'gd_support',audience:'management',type:'support',assetId:uid,ownerId:uid,recipientId:uid,recipientName:name(profile)||uid,recipientGroup:role,title:name(profile)||uid,assetName:'GoDirect',createdAt:at,updatedAt:at};
+  return {threadId};
+ }
+ if(!note||note.length>1000)throw reject(400,'admin_reason_required');
+ const asset=['boat','property','car','parking','pool'].includes(type)&&valid(id)&&root.assets?.[type]?.[id];
+ const log:any={action,at,by,note};
+ if(action==='payout'||action==='caution'){
+  const b=asset&&valid(key)&&root.bookings?.[type]?.[id]?.[key];
+  if(!b||b.ownerId!==asset.ownerId||typeof p.pause!=='boolean'||b.ownerId===by||b.customerId===by)throw reject(403,'invalid_booking_control');
+  const flag=action==='payout'?'gdPayoutHold':'gdCautionBlock';
+  if(!!b[flag]===p.pause||b.ownerId!==p.ownerId||b.updatedAt!==p.updatedAt)throw reject(409,'booking_changed');
+  if(action==='payout'&&(b.acceptedOffer?.state!=='paid'||b.acceptedOffer.transferId||b.checkoutOperations?.offerTransfer||b.status!=='confirmed'))throw reject(409,'transfer_unavailable');
+  if(action==='caution'&&(b.platformBookingFee||!(Number(b.securityDeposit)>0)))throw reject(409,'caution_unavailable');
+  b[flag]=p.pause;Object.assign(log,{type,id,key,pause:p.pause});
+ }else if(action==='review'){
+  if(!asset||!valid(key)||!root.bookings?.[type]?.[id]?.[key]||root.bookings?.[type]?.[id]?.[key]?.ownerId!==asset.ownerId||!['open','done'].includes(p.state))throw reject(400,'invalid_booking');
+  root.gdReviews??={};const group=root.gdReviews[type]??={};const bucket=group[id]??={};
+  if((bucket[key]?.at||0)!==p.version)throw reject(409,'review_changed');
+  bucket[key]={at,by,note,state:p.state};Object.assign(log,{type,id,key,state:p.state});
+ }else{
+  if(typeof p.hidden!=='boolean')throw reject(400,'invalid_visibility');
+  root.gdVisibility??={};
+  let target:any,k:string;
+  if(action==='site'&&valid(uid)&&(root.owners?.[uid]||ownerSitePrefix(root,uid))){
+   target=root.gdVisibility.sites??={};k=uid;log.uid=uid;
+  }else if(action==='asset'&&asset&&!asset.deletedAt){
+   root.gdVisibility.assets??={};target=root.gdVisibility.assets[type]??={};k=id;Object.assign(log,{type,id});
+  }else throw reject(400,'invalid_target');
+  if(!!target[k]?.hidden===p.hidden)throw reject(409,'already_changed');
+  target[k]={hidden:p.hidden,at,by,reason:note};log.hidden=p.hidden;
+ }
+ root.managementAudit??={};root.managementAudit[randomUUID()]=log;
+ return {ok:true};
+}
+export async function gdAction(store:FirebaseService,user:any,p:any){
+ const ref=store.db.ref();await ref.once('value');let out:any;
+ const result=await ref.transaction((root:any)=>{if(!root)return null;out=gdApply(root,user,p);return root;},undefined,false);
+ if(!result.committed||!out)throw reject(409,'admin_action_failed');
+ return out;
+}

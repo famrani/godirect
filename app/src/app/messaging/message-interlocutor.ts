@@ -12,6 +12,7 @@ export function interlocutorText(lang: string, index: number): string {
  return (COPY[lang as keyof typeof COPY] || COPY.en)[index];
 }
 export function interlocutor(thread: any, uid: string, admin = false): Interlocutor {
+ if(thread.kind==='gd_support')return admin?thread.recipientGroup:'godirect';
  if (thread.kind === 'concierge_admin') return thread.recipientId === uid && !admin ? 'godirect' : 'concierges';
  if (thread.kind === 'concierge') return thread.ownerId === uid ? 'concierges' : 'owners';
  if (thread.audience === 'management') return admin && thread.ownerId !== uid ? 'owners' : 'godirect';

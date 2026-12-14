@@ -1,3 +1,5 @@
+import {inject as gdInject} from '@angular/core';
+import {AssetAccessService as GdAccess} from './services/asset-access.service';
 import {LegalService} from './services/legal.service';
 /* eslint-disable @typescript-eslint/naming-convention */
 import { AfterViewInit, Component, ElementRef, OnInit, Inject, ViewChild } from '@angular/core';
@@ -28,6 +30,25 @@ declare let what3words: any;
   styleUrls: ['./app.component.css'],
 })
 export class AppComponent implements OnInit, AfterViewInit {
+ readonly gdAccess=gdInject(GdAccess);
+ readonly gdLinks=[
+ ['users','Utilisateurs','M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M17 4q6 3 0 7 M18 15q4 1 4 6'],
+ ['assets','Biens','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
+ ['trips','Réservations','M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18'],
+ ['sites','Sites','M2 5h20v14H2z M2 9h20 M6 7h1'],
+ ['messages','Messagerie','M3 4h18v13H9l-6 4z M7 9h10 M7 12h6'],
+ ['profile','Mon profil','M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21q0-7 8-7t8 7']
+ ];
+ get gdSection(){
+  const url=this.router.url,path=url.split(/[?#]/)[0];
+  if(!this.gdAccess.isPlatformAdmin||this.gdAccess.onOwnerSite)return '';
+  if(path==='/messages')return 'messages';
+  if(path==='/account/profile')return 'profile';
+  if(!path.startsWith('/platform/admin'))return '';
+  const tab=this.router.parseUrl(url).queryParams['tab'];
+  return ['users','sites','trips'].includes(tab)?tab:'assets';
+ }
+
   @ViewChild('unknownPrefixDialog') private unknownPrefixDialog?: ElementRef<HTMLDialogElement>;
   unknownPrefix = '';
   prefixAvailable = false;

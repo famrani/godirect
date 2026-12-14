@@ -1,5 +1,16 @@
 <app-shared-header></app-shared-header>
-<router-outlet></router-outlet>
+<div [style.display]="gdSection?null:'contents'" [class.gd-panel]="gdSection">
+ <aside *ngIf="gdSection" class="gd-aside">
+  <nav aria-label="Administration GoDirect">
+   <div><img *ngIf="gdAccess.avatarUrl" [src]="gdAccess.avatarUrl" alt=""><strong>{{gdAccess.displayName || 'GoDirect'}}</strong><small>Administration</small></div>
+   <a *ngFor="let link of gdLinks" [routerLink]="link[0]==='messages'?'/messages':link[0]==='profile'?'/account/profile':'/platform/admin'" [queryParams]="['messages','profile'].includes(link[0])?{}:{tab:link[0]}" [attr.aria-current]="gdSection===link[0]?'page':null">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path [attr.d]="link[2]"/></svg>{{link[1]}}
+   </a>
+  </nav>
+ </aside>
+ <div [style.display]="gdSection?null:'contents'" [class.gd-main]="gdSection"><router-outlet></router-outlet></div>
+</div>
+
 
 <app-release-footer class="site-footer"></app-release-footer>
 

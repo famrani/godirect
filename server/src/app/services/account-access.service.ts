@@ -1,3 +1,4 @@
+import {gdOverview,gdAction,gdPeople,gdAccountAccess} from './admin-operations.js';
 import {siteQueue,reviewSite} from './site-review.js';
 import {gdJoinCustomerSite} from './owner-customers.service.js';
 import {gdDirectoryOwner} from './owner-customers.service.js';
@@ -79,6 +80,34 @@ export class AccountAccessService {
     if(!platformAdministrator(u,p))throw fail(403,'platform_admin_required');
     return res.json(await reviewSite(this.store,u,req.body));
   };
+   gdPortraits=async(req:Request,res:Response)=>{
+  const user=await this.identity(req),profile=(await this.store.db.ref('backendusers/'+user.uid).once('value')).val();
+  if(!platformAdministrator(user,profile))throw fail(403,'platform_admin_required');
+  const ids=z.array(z.string().regex(/^[-\w]{1,128}$/)).max(20).parse(req.body?.ids);
+  res.setHeader('Cache-Control','private, no-store');
+  const rows=await Promise.all(ids.map(async uid=>{
+   try{
+    const avatar=(await this.store.db.ref('profileAvatars/'+uid).once('value')).val();
+    if(avatar?.source==='upload'&&avatar.objectId){
+     const [buf]=await this.avatarFile(uid,avatar.objectId).download();
+     if(buf.length<=100000)return [uid,'data:image/jpeg;base64,'+buf.toString('base64')];
+    }
+    if(avatar?.source==='upload'&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(avatar.photo||''))return [uid,avatar.photo];
+    if(avatar?.source==='google'){
+     const a=await this.store.auth.getUser(uid),url=a.providerData.find(v=>v.providerId==='google.com')?.photoURL||'';
+     if(/^https:\/\/lh[0-9]+\.googleusercontent\.com\/[^\s]+$/.test(url))return [uid,url];
+    }
+   }catch{}
+   return [uid,''];
+  }));
+  return res.json(Object.fromEntries(rows));
+ };
+gdOperations=async(req:Request,res:Response)=>{
+   const u=await this.identity(req),profile=(await this.store.db.ref('backendusers/'+u.uid).once('value')).val();
+   if(!platformAdministrator(u,profile))throw fail(403,'platform_admin_required');
+   if(req.body?.action==='access')return res.json(await gdAccountAccess(this.store,u,req.body));
+   return res.json(await gdAction(this.store,u,req.body));
+  };
   platformOverview=async(req:Request,res:Response)=>{
     const user=await this.identity(req);const profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};
     if(!platformAdministrator(user,profile))throw fail(403,'platform_admin_required');
@@ -92,15 +121,18 @@ export class AccountAccessService {
       for(const [id,a]of Object.entries<any>(assets[type]||{})){
         if(!a||typeof a!=='object')continue;const ownerId=String(a.ownerId||'');if(ownerId)ownerIds.add(ownerId);
         const b=billing[type]?.[id],impact=listingImpact(a,bookings[type]?.[id],legacy,b,type,id);
-        const moderation=moderationView(a,moderations[type]?.[id]);assetRows.push({createdAt:a.createdAt||null,documents:documentSummary(documentCatalog,type,ownerId,documentRecords[type]?.[id]),moderation,headline:String(a.headline||''),description:String(a.description||''),location:{city:a.location?.city||'',area:a.location?.area||'',country:a.location?.country||''},pricing:a.pricing||{},properties:a.properties||{},media:a.media||{},id,assetType:type,name:String(a.name||id),ownerId,archived:!!a.deletedAt,public:!a.deletedAt&&(a.ownerIdentityRequired!==true||identityVerified(ownerIdentityRecord({ownerIdentityVerifications:identityRecords},ownerId)))&&a.enabled!==false&&a.published===true&&a.status==='active'&&moderation.status==='approved'&&documentSummary(documentCatalog,type,ownerId,documentRecords[type]?.[id]).approved,pending:impact.pending,confirmed:impact.confirmed,subscriptionStatus:b?.status||'required',paidUntil:Number(b?.paidUntil||0),cancelAtPeriodEnd:!!b?.cancelAtPeriodEnd});
+        const moderation=moderationView(a,moderations[type]?.[id]);assetRows.push({createdAt:a.createdAt||null,requested:a.published===true,documents:documentSummary(documentCatalog,type,ownerId,documentRecords[type]?.[id]),moderation,headline:String(a.headline||''),description:String(a.description||''),location:{city:a.location?.city||'',area:a.location?.area||'',country:a.location?.country||''},pricing:a.pricing||{},properties:a.properties||{},media:a.media||{},id,assetType:type,name:String(a.name||id),ownerId,archived:!!a.deletedAt,public:!a.deletedAt&&(a.ownerIdentityRequired!==true||identityVerified(ownerIdentityRecord({ownerIdentityVerifications:identityRecords},ownerId)))&&a.enabled!==false&&a.published===true&&a.status==='active'&&moderation.status==='approved'&&documentSummary(documentCatalog,type,ownerId,documentRecords[type]?.[id]).approved,pending:impact.pending,confirmed:impact.confirmed,subscriptionStatus:b?.status||'required',paidUntil:Number(b?.paidUntil||0),cancelAtPeriodEnd:!!b?.cancelAtPeriodEnd});
       }
       for(const [id,b]of Object.entries<any>(billing[type]||{})){
         if(!b||typeof b!=='object')continue;const ownerId=String(b.ownerId||'');if(ownerId)ownerIds.add(ownerId);
         subscriptions.push({assetId:id,assetType:type,assetName:String(assets[type]?.[id]?.name||id),ownerId,status:String(b.waived===true&&paidEntitlement(b)?'waived':b.status||'unknown'),mode:String(b.mode||'unknown'),entitled:paidEntitlement(b),paidUntil:Number(b.paidUntil||0),cancelAtPeriodEnd:!!b.cancelAtPeriodEnd,renewalState:!b.subscriptionId||['canceled','incomplete_expired'].includes(b.status)?'none':b.cancelAtPeriodEnd?'stopped':'automatic',annualPrice:ANNUAL_PRICES[type],missingAsset:!assets[type]?.[id],archived:!!assets[type]?.[id]?.deletedAt});
       }
     }
+    const [backendfeedbacks,gdVisibility,gdReviews,assetPrefixes]=await Promise.all(['backendfeedbacks','gdVisibility','gdReviews','assetPrefixes'].map(async path=>(await this.store.db.ref(path).once('value')).val()||{}));
+    const gdExtra=gdOverview({assets,assetPrefixes,backendusers:profiles,owners,bookings,backendfeedbacks,gdVisibility,gdReviews},assetRows);
+    await gdPeople(this.store,gdExtra,profiles,owners,identityRecords,assets);
     const ownerRows=[...ownerIds].filter(uid=>{const o=owners[uid]||{},p=profiles[uid]||{};return !/^owner_demo(?:_|$)/i.test(uid)&&o.isDemo!==true&&o.demo!==true&&p.isDemo!==true&&p.demo!==true&&String(o.status||'').toLowerCase()!=='migrated'&&assetRows.some(a=>a.ownerId===uid&&!a.archived);}).sort().map(uid=>{const p=profiles[uid]||{},o=owners[uid]||{},owned=assetRows.filter(a=>a.ownerId===uid);return{uid,name:String(p.displayName||[p.firstname,p.lastname].filter(Boolean).join(' ')||p.email||uid),email:String(p.email||o.email||''),status:String(o.status||'unknown'),assetCount:owned.filter(a=>!a.archived).length,archivedAssetCount:owned.filter(a=>a.archived).length,online:owned.filter(a=>a.public).length,pending:owned.reduce((n,a)=>n+a.pending,0),subscriptions:subscriptions.filter(b=>b.ownerId===uid&&b.entitled).length};});
-    res.setHeader('Cache-Control','no-store');return res.json({generatedAt:new Date().toISOString(),siteReviews:siteQueue((await this.store.db.ref('siteModeration').once('value')).val(),owners,profiles),owners:ownerRows,assets:assetRows,subscriptions});
+    res.setHeader('Cache-Control','no-store');return res.json({generatedAt:new Date().toISOString(),siteReviews:siteQueue((await this.store.db.ref('siteModeration').once('value')).val(),owners,profiles),...gdExtra,owners:ownerRows,assets:assetRows,subscriptions});
   };
   platformAsset=async(req:Request,res:Response)=>{
     const user=await this.identity(req),profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};

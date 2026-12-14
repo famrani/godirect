@@ -248,6 +248,7 @@ export class PlatformRentalPayment {
 
   private async reconcileOffer(ref: ReturnType<FirebaseService['db']['ref']>, b:any) {
     const eligible=(current:any)=>{
+      if(current.gdPayoutHold===true&&current.acceptedOffer?.state==='paid')return false;
       const offer=current.acceptedOffer;
       const live=isLiveBookingOfferTest(current.assetId);
       return (current.stripeMode==='test'?ownerStripeTestMode():current.stripeMode==='live'&&live)&&current.status==='confirmed'&&!closed(current)&&

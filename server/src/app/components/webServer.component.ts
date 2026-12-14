@@ -120,6 +120,20 @@ export class WebServerComponent {
     this.app.use(express.urlencoded({ extended: true }));
     this.app.get('/api/account/password-reset/return/:site',passwordResetReturn);
     this.app.post('/api/account/password-reset',this.asyncRoute(createPasswordResetHandler(this.accounts.store)));
+    this.app.use('/api',async (req:Request,res:Response,next:NextFunction)=>{
+      const token=/^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];
+      if(!token)return next();
+      try{
+        const store=this.accounts.store;
+        const identity=await store.auth.verifyIdToken(token,true);
+        const block=(await store.db.ref('gdAccessBlocks/'+identity.uid+'/blocked').once('value')).val();
+        if(block===true){res.status(403).json({error:'account_suspended'});return;}
+      }catch(err:any){
+        if(err?.code==='auth/user-disabled'){res.status(403).json({error:'account_suspended'});return;}
+        res.status(String(err?.code||'').startsWith('auth/')?401:503).json({error:'account_access_unavailable'});return;
+      }
+      next();
+    });
     this.app.use('/api',registrationPhoneGuard(this.accounts.store));
     installManagementEntry(this.app,this.accounts.store,express.urlencoded({extended:false,limit:'1kb'}));
     installPush(this.app,this.accounts.store,()=>!!this.messaging?.ready);
@@ -196,6 +210,8 @@ export class WebServerComponent {
     this.app.post('/api/platform/admin/listings/:type/:id/moderation',this.asyncRoute(this.accounts.moderateListing));
     this.app.get('/api/platform/admin/assets/:type/:id',this.asyncRoute(this.accounts.platformAsset));
     this.app.post('/api/platform/admin/site-moderation',this.asyncRoute(this.accounts.gdDecideSite));
+    this.app.post('/api/platform/admin/portraits',this.asyncRoute(this.accounts.gdPortraits));
+    this.app.post('/api/platform/admin/operations',this.asyncRoute(this.accounts.gdOperations));
     this.app.get('/api/platform/admin/overview',this.asyncRoute(this.accounts.platformOverview));
     this.app.get('/api/me/context',this.asyncRoute(this.accounts.context));
     this.app.get('/api/me/roles',this.asyncRoute(this.accounts.accountRoles));

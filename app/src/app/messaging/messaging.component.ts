@@ -111,7 +111,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  interlocutorFilter: Interlocutor | '' = '';
  contextAsset='';
  interlocutorCopy(index: number){return interlocutorText(this.language.currentLanguage,index);}
- private get adminInbox(){return this.access?.isPlatformAdmin===true||typeof location!=='undefined'&&portalFor(location.hostname)==='admin';}
+ get adminInbox(){return this.access?.isPlatformAdmin===true||typeof location!=='undefined'&&portalFor(location.hostname)==='admin';}
  recipient(thread:any){return recipientLabel(thread,this.uid,this.language.currentLanguage,this.adminInbox);}
  private group(thread:any){return interlocutor(thread,this.uid,this.adminInbox);}
  get interlocutorOptions(){
@@ -125,8 +125,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
    {value:'godirect',index:2},{value:'customers',index:3},{value:'owners',index:4},{value:'concierges',index:5}
   ];
   const permitted: Record<string,Interlocutor[]> = {
-   admin:['owners','concierges'],owner:['godirect','customers','concierges'],
-   concierge:['customers','godirect','owners'],client:['owners','concierges']
+   admin:['owners','customers','concierges'],owner:['godirect','customers','concierges'],
+   concierge:['customers','godirect','owners'],client:['owners','concierges','godirect']
   };
   return options.filter(option=>(!permitted[role]||permitted[role].includes(option.value))&&
    (groups.has(option.value)||option.value===this.interlocutorFilter));
@@ -244,8 +244,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
  shortThreadLabel(thread:any){
   return this.label(thread).split(' — ')[0].replace(/^Projet de réservation · Échanges avec (le |la )?/, 'Projet · ').replace(/^Échanges avec (le |la )?/, '');
  }
- label(t:any){if(t.kind==='concierge'||t.kind==='concierge_admin')return [this.recipient(t),t.assetName].filter(Boolean).join(' — ');return conversationLabel(t,this.uid,this.language.currentLanguage);}
- audience(t:any){if(t.kind==='concierge')return this.interlocutorCopy(10);if(t.kind==='concierge_admin')return this.language.currentLanguage==='fr'?'Échange entre GoDirect et le concierge désigné.':'Conversation between GoDirect and the selected concierge.';return conversationAudience(t,this.uid,this.language.currentLanguage);}
+ label(t:any){if(t.kind==='gd_support')return this.recipient(t);if(t.kind==='concierge'||t.kind==='concierge_admin')return [this.recipient(t),t.assetName].filter(Boolean).join(' — ');return conversationLabel(t,this.uid,this.language.currentLanguage);}
+ audience(t:any){if(t.kind==='gd_support')return 'Conversation privée avec GoDirect';if(t.kind==='concierge')return this.interlocutorCopy(10);if(t.kind==='concierge_admin')return this.language.currentLanguage==='fr'?'Échange entre GoDirect et le concierge désigné.':'Conversation between GoDirect and the selected concierge.';return conversationAudience(t,this.uid,this.language.currentLanguage);}
  pt(i:number){return presentationText(this.language.currentLanguage,i);}
  private async options(){const u=await this.auth.user();if(this.uid&&u.uid!==this.uid){this.threads=[];this.contexts=[];this.messages=[];this.selected=null;this.replyTarget=null;this.readCursors.clear();throw Error('session_changed');}return {headers:await this.auth.headers()};}
  private startCustomerEntry(){
