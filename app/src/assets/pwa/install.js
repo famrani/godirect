@@ -14,6 +14,7 @@
   const theme=document.createElement('meta'); theme.name='theme-color'; theme.content='#173d37';document.head.append(theme);
   if (isSecureContext && 'serviceWorker' in navigator)
     navigator.serviceWorker.register('/godirect-sw.js',{scope:'/'}).catch(e=>console.warn('GoDirect PWA',e));
+  const installTrigger = '[data-gd-install] > summary, #install';
   let installPrompt;
   let installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const refreshInstallState = () => {
@@ -24,13 +25,13 @@
     if (installed && status && location.pathname === '/assets/pwa/install.html') status.textContent = 'GoDirect est installé.';
   };
   addEventListener('beforeinstallprompt', event => {
-    if (installed) return;
+    if (installed || !document.querySelector(installTrigger)) return;
     event.preventDefault();
     installPrompt = event;
     refreshInstallState();
   });
   document.addEventListener('click', async event => {
-    const trigger = event.target instanceof Element && event.target.closest('[data-gd-install] > summary, #install');
+    const trigger = event.target instanceof Element && event.target.closest(installTrigger);
     if (!trigger || !installPrompt || installed) return;
     event.preventDefault();
     const prompt = installPrompt;

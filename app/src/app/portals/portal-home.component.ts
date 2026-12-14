@@ -1,8 +1,9 @@
-import {Component,OnInit} from '@angular/core';import {Router} from '@angular/router';
+import {Component,OnDestroy,OnInit} from '@angular/core';import {Router} from '@angular/router';
+import {Subscription} from 'rxjs';
 import {ReservationAuthService} from '../services/reservation-auth.service';
 import {portalFor} from '../services/portal-policy';import {AssetAccessService} from '../services/asset-access.service';import {LanguageService} from '../services/language.service';
 @Component({standalone:false,selector:'app-portal-home',templateUrl:'./portal-home.component.html',styleUrls:['./portal-home.component.scss']})
-export class PortalHomeComponent implements OnInit {
+export class PortalHomeComponent implements OnInit,OnDestroy {
  readonly portal=typeof window==='undefined'?'owner':portalFor(window.location.hostname);
  constructor(public language:LanguageService,public access:AssetAccessService,private router:Router,private auth:ReservationAuthService){}
  site:any;failed=false;restoringSession=true;
@@ -24,10 +25,42 @@ export class PortalHomeComponent implements OnInit {
   const labels:Record<string,[string,string]>={hour:['par heure','per hour'],day:['par jour','per day'],night:['par nuit','per night']};
   return (labels[unit]||labels.day)[this.fr?0:1];
  }
+ private contextSubscription?:Subscription;
+ private destroyed=false;
+ private openingOwnerHome=false;
+
+ private async openOwnerHome(){
+  if(this.destroyed||this.openingOwnerHome)return;
+  const url=this.router.parseUrl(this.router.url);
+  const primary=url.root.children['primary'];
+  if(primary?.segments.length||url.queryParamMap.get('preview')==='renter'||this.access.sitePreview||
+    !this.access.siteManagerMode||!this.access.isOwner)return;
+  this.openingOwnerHome=true;
+  try {
+   await this.router.navigateByUrl('/owner/listings',{replaceUrl:true});
+  } finally {
+   this.openingOwnerHome=false;
+  }
+ }
+
  private async restoreSiteSession(){
-  try{await this.auth.user();await this.access.refresh();}
-  catch{/* A visitor without a session can still use the public storefront. */}
-  finally{this.restoringSession=false;}
+  this.contextSubscription=this.access.contextUpdates.subscribe(()=>{
+   void Promise.resolve().then(()=>this.openOwnerHome()).catch(()=>{});
+  });
+  try {
+   await this.auth.user();
+   await this.access.refresh();
+   await this.openOwnerHome();
+  } catch {
+   // Leave the storefront available while the account context is unknown.
+  } finally {
+   this.restoringSession=false;
+  }
+ }
+
+ ngOnDestroy(){
+  this.destroyed=true;
+  this.contextSubscription?.unsubscribe();
  }
 async ngOnInit(){if(this.portal==='asset'){void this.restoreSiteSession();try{const r=await fetch('/api/site-home',{cache:'no-store'});if(!r.ok)throw Error();this.site=await r.json();document.title=this.site.title;}catch{this.failed=true;}return;}if(typeof document!=='undefined')document.title=this.concierge?'GoDirect | Espace concierge':'GoDirect | Votre site de location en direct';if(this.portal==='concierge'){try{await this.auth.user();await this.access.refresh();if(this.access.isAuthenticated)void this.router.navigateByUrl('/concierge');}catch{}}}
  get fr(){return this.language.currentLanguage==='fr';}

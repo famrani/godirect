@@ -1,17 +1,25 @@
 import {assetDomainSlug,dedicatedAsset} from './asset-domain';
-import {portalFor} from './portal-policy';
+import {portalFor,portalOrigin} from './portal-policy';
 import {identityName,workspaceView,viewDestination,WorkspaceView} from './session-presentation';
 import {explicitAsset} from './workspace-navigation';
 import {Injectable,Optional} from '@angular/core';
 import {HttpClient} from '@angular/common/http';
 import {Router,NavigationEnd} from '@angular/router';
-import {firstValueFrom,timeout} from 'rxjs';
+import {firstValueFrom,Subject,timeout} from 'rxjs';
 import {StoreDbService,ServicesService} from 'godigital-lib';
 import {ResourceContextService} from './resource-context.service';
 @Injectable({providedIn:'root'})
 export class AssetAccessService{
  private previewingSite = false;
- private state:any=null;private request=0;private profile:any=null;private preferredView:WorkspaceView='owner';switchingView=false;
+ private accessState:any=null;
+ private readonly contextUpdated=new Subject<void>();
+ readonly contextUpdates=this.contextUpdated.asObservable();
+ private get state(){return this.accessState;}
+ private set state(value:any){
+  this.accessState=value;
+  this.contextUpdated.next();
+ }
+ private request=0;private profile:any=null;private preferredView:WorkspaceView='owner';switchingView=false;
  constructor(private http:HttpClient,private store:StoreDbService,private ctx:ResourceContextService,private router:Router,@Optional() private main?:ServicesService){router.events.subscribe(event=>{if(event instanceof NavigationEnd){this.updateSitePreview(event.urlAfterRedirects);void this.refresh();}});const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.onAuthStateChanged)auth.onAuthStateChanged(()=>{this.state=null;void this.refresh();});const service:any=this.main;const stream=typeof service?.getLoggedUser==='function'?service.getLoggedUser():service?.bnUserO;stream?.subscribe?.((profile:any)=>{this.profile=profile||null;void this.refresh();});void this.refresh();}
  async signOut():Promise<void>{const current=this.user();try{if(current?.uid&&localStorage.getItem('gd.push.uid')===current.uid){const sdk=await import('firebase/messaging');const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;const m=sdk.getMessaging(auth.app?._delegate||auth.app);await sdk.deleteToken(m);localStorage.removeItem('gd.push.uid');}}catch{}this.request++;this.avatarRequest++;this.avatarUid='';this.photo='';this.state=null;this.profile=null;this.preferredView='owner';this.previewingSite=false;const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.signOut)await auth.signOut();}
  private user():any{const a:any=this.store;return a.firebaseauth?.currentUser||a.firebaseAuth?.currentUser||a.auth?.currentUser;}
@@ -40,7 +48,15 @@ export class AssetAccessService{
  canManage(user?:any):boolean{const uid=this.user()?.uid;const passed=user?.uid||user?.userId||user?.id;return !!uid&&(!passed||passed===uid)&&this.state?.uid===uid&&this.state.scope===this.scope&&this.canManageFor(this.ctx.resourceType,this.ctx.resourceId);}
  get displayName():string{return identityName(this.user(),this.state,this.profile||(this.main as any)?.bnUser);}
  get firstListingView():boolean{return this.router.url.split(/[?#]/)[0]==='/owner/start';}
- get siteHomeHref(){return typeof window==='undefined'?'/':window.location.origin+'/';}
+ get siteHomeHref(){
+  if(typeof window==='undefined')return '/';
+  const {hostname,origin}=window.location;
+  if(hostname==='owner.godirect.fr'||(this.isOwner&&!this.isPlatformAdmin&&this.viewMode==='owner'&&!this.sitePreview)){
+   const ownerOrigin=hostname==='localhost'||hostname==='127.0.0.1'?origin:portalOrigin('owner',hostname);
+   return ownerOrigin+'/owner/listings';
+  }
+  return origin+'/';
+ }
  get onOwnerSite(){return typeof location!=='undefined'&&!!assetDomainSlug(location.hostname);}
  rememberSiteMode(mode?:WorkspaceView){
   if(!mode){if(!this.onOwnerSite||this.accountMode==='loading')return;mode=this.viewMode;}

@@ -1,3 +1,4 @@
+import './app/services/gd-text-size';
 import { configureRuntimeFirebase } from './app/services/runtime-firebase';
 import { assetDomainSlug, setDomainAsset } from './app/services/asset-domain';
 import { initializeBoatRouting } from './app/services/boat-routing';

@@ -74,7 +74,9 @@ export class SignupComponent {
     ];
     return fields.filter(([key])=>this.form.get(key)?.invalid).map(([,fr,en])=>this.copy(fr,en));
   }
-  get phoneLabel(){return this.copy('Téléphone (vérification par SMS après l’inscription)','Phone (verified by SMS after registration)');}
+  get phoneLabel(){
+    if(this.customerRegistration)return this.copy('Téléphone de contact (facultatif)','Contact phone (optional)');
+    return this.copy('Téléphone (vérification par SMS après l’inscription)','Phone (verified by SMS after registration)');}
   get formHelp(){return this.copy('À compléter :','Please complete:');}
   get legalLoadingText(){return this.copy('Chargement des conditions…','Loading terms…');}
   get retryLegalText(){return this.copy('Recharger les conditions','Reload terms');}

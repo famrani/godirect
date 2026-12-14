@@ -16,7 +16,7 @@
   <nav class="profile-sections" [attr.aria-label]="fr('Profile sections','Rubriques du profil')">
     <button type="button" [attr.aria-pressed]="profileSection==='verification'" (click)="profileSection='verification'">{{fr('Verifications','Vérifications')}}</button>
     <button type="button" [attr.aria-pressed]="profileSection==='personal'" (click)="profileSection='personal'">{{fr('Personal information','Informations personnelles')}}</button>
-    <button type="button" [attr.aria-pressed]="profileSection==='payments'" (click)="profileSection='payments'">{{fr('Payments','Paiements')}}</button>
+    <button type="button" [attr.aria-pressed]="profileSection==='payments'" (click)="profileSection='payments';loadProfileStripe()">{{fr('Payments','Paiements')}}</button>
   </nav>
   <section class="profile-panel" *ngIf="profileSection==='verification'">
     <h2>{{fr('Verification status','État des vérifications')}}</h2>
@@ -38,7 +38,38 @@
     <div class="profile-payment-links">
       <ng-container *ngIf="access.isOwner && access.viewMode==='owner'; else renterPayments">
         <a class="profile-phone-action" routerLink="/owner/activity/payments">{{fr('Booking payments','Paiements des réservations')}}</a>
-        <a class="profile-phone-action" routerLink="/owner/payments">{{fr('Manage my Stripe account','Gérer mon compte Stripe')}}</a>
+        <ng-container *ngIf="canManageProfileStripe">
+          <section class="profile-stripe-status" aria-labelledby="profile-stripe-heading">
+            <h3 id="profile-stripe-heading">Stripe Connect</h3>
+            <p *ngIf="stripeProfileLoading" role="status">{{fr('Checking the Stripe connection…','Vérification de la connexion Stripe…')}}</p>
+            <p *ngIf="stripeProfileError" role="alert">{{fr('Stripe status is unavailable.','Le statut Stripe est indisponible.')}}</p>
+            <button type="button" *ngIf="stripeProfileError" (click)="loadProfileStripe()">{{fr('Retry','Réessayer')}}</button>
+            <ng-container *ngIf="stripeProfileStatus as stripe">
+              <p role="status"><strong>{{stripe.connected ? fr('Connected','Connecté') : fr('Not connected','Non connecté')}}</strong>
+                <span *ngIf="stripe.mode==='test'"> · {{fr('Test mode','Mode test')}}</span>
+                <span *ngIf="stripe.mode==='live'"> · {{fr('Live mode','Mode live')}}</span>
+              </p>
+              <dl *ngIf="stripe.connected">
+                <dt>{{fr('Card payments','Encaissements par carte')}}</dt>
+                <dd>{{stripe.chargesEnabled ? fr('Enabled','Activés') : fr('Disabled','Désactivés')}}</dd>
+                <dt>{{fr('Bank payouts','Virements bancaires')}}</dt>
+                <dd>{{stripe.payoutsEnabled ? fr('Enabled','Activés') : fr('Disabled','Désactivés')}}</dd>
+              </dl>
+            </ng-container>
+            <p *ngIf="stripeProfileConnectError" role="alert">{{fr('Could not start Stripe setup. Please try again.','Impossible de lancer la connexion Stripe. Réessaie.')}}</p>
+            <ng-container *ngIf="!stripeProfileLoading">
+              <button *ngIf="stripeProfileStatus?.connected===false && !stripeProfileStatus?.testProvisioningEnabled; else stripeManagement"
+                type="button" (click)="connectProfileStripe()" [disabled]="stripeProfileConnecting">
+                {{stripeProfileConnecting ? fr('Opening Stripe…','Ouverture de Stripe…') : fr('Connect my Stripe account','Connecter mon compte Stripe')}}
+              </button>
+              <ng-template #stripeManagement>
+                <a class="profile-phone-action" routerLink="/owner/payments">
+                  {{stripeProfileStatus?.connected===false ? fr('Set up Stripe test account','Configurer Stripe en mode test') : fr('Manage my Stripe account','Gérer mon compte Stripe')}}
+                </a>
+              </ng-template>
+            </ng-container>
+          </section>
+        </ng-container>
       </ng-container>
       <ng-template #renterPayments><a class="profile-phone-action" routerLink="/account/payments">{{fr('View my payments','Voir mes paiements')}}</a></ng-template>
     </div>

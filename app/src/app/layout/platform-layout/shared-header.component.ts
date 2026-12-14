@@ -1,3 +1,4 @@
+import { gdText } from '../../services/gd-text-size';
 import {isTestSite} from '../../services/portal-policy';
 import {PushButtonComponent} from '../../workspace/push-button.component';
 import {explicitAsset} from '../../services/workspace-navigation';
@@ -22,12 +23,23 @@ import {boatPath} from '../../services/boat-routing';
 /** Platform navigation for owner pages, independent of any asset's branding. */
 @Component({selector:'app-shared-header',standalone:true,imports: [PushButtonComponent,MessageBadgeComponent,SiteTextPipe,CommonModule,FormsModule,RouterModule],templateUrl:'./shared-header.component.html',styleUrls:['./platform-layout.component.scss']})
 export class SharedHeaderComponent implements OnInit {
+ readonly textSettings = gdText;
+ showTextSettings = false;
  closeAfterLink(event:MouseEvent){
   const el=event.target as HTMLElement;
   const nav=el.closest('.mobile-bottom-nav');
   const opening=nav?el.closest('summary')?.parentElement:null;
   if(opening)nav?.querySelectorAll('details[open]').forEach(d=>{if(d!==opening)d.removeAttribute('open');});
   if(el.closest('a'))el.closest('header')?.querySelectorAll('details[open]').forEach(d=>d.removeAttribute('open'));
+ }
+ get footerSection(): 'home'|'assets'|'bookings'|'account'|null {
+  const path=this.router.url.split(/[?#;]/,1)[0].replace(/\/$/,'')||'/';
+  if(path==='/')return 'home';
+  if(/^\/(owner\/activity\/(reservations|ratings|payments)|account\/(bookings|ratings|payments)|messages)(\/|$)/.test(path)||
+    /\/(admin\/(reservations|calendar)|my-bookings)(\/|$)/.test(path))return 'bookings';
+  if(/^\/(account|owner\/payments)(\/|$)/.test(path))return 'account';
+  if(/^\/(owner|concierge|platform\/admin)(\/|$)/.test(path))return 'assets';
+  return null;
  }
  get site(){return explicitAsset(this.router.url)||dedicatedAsset();}
  get showMarketplaceSearch(): boolean {

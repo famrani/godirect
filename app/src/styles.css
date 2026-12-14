@@ -66,3 +66,24 @@
   outline-offset: 2px;
   box-shadow: none;
 }
+
+
+/* GoDirect text size. Medium retains the site's original typography. */
+html[data-gd-font="small"] { font-size: 75% !important; }
+html[data-gd-font="large"] { font-size: 118.75% !important; }
+html:is([data-gd-font="small"],[data-gd-font="large"]) body { font-size: 1rem; }
+html:is([data-gd-font="small"],[data-gd-font="large"]) .workspace h1 { font-size: 1.75rem; }
+html:is([data-gd-font="small"],[data-gd-font="large"]) .platform-header .account-options :is(a,button) {
+  font-size: max(12px, .875rem);
+  min-height: 44px;
+  box-sizing: border-box;
+}
+html[data-gd-font="large"] .platform-header .mobile-bottom-nav > a, html[data-gd-font="large"] .platform-header .mobile-bottom-nav > details > summary { font-size: 14px; }
+.gd-font-settings { border-bottom: 1px solid #dce5df; }
+.gd-font-settings button { min-height: 44px; }
+.gd-font-settings button span { float: right; }
+.gd-font-settings label { display: grid; gap: 6px; padding: 4px 12px 12px; font-size: max(13px, .875rem); }
+.gd-font-settings select { width: 100%; min-height: 44px; border: 1px solid #94aaa0; border-radius: 8px; background: white; color: #173b36; padding: 6px; font-size: max(16px, 1rem); }
+@media (pointer: coarse) {
+  html[data-gd-font="small"] :is(input,textarea,select):focus { font-size: 16px !important; }
+}

@@ -3,7 +3,7 @@
   "name": "GoDirect · Propriétaires",
   "short_name": "GD Propriétaires",
   "lang": "fr",
-  "start_url": "/",
+  "start_url": "/owner/listings",
   "scope": "/",
   "display": "standalone",
   "theme_color": "#173d37",

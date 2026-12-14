@@ -16,8 +16,9 @@ import {siteReturn} from '../services/site-return';
   imports: [CommonModule, FormsModule, RouterLink, PlatformLayoutComponent],
   template: `
     <app-platform-layout><main class="verify-phone">
-      <h1>{{copy('Confirmez votre numéro de téléphone','Confirm your phone number')}}</h1>
-      <p>{{copy('GoDirect vous envoie un code par SMS. Votre numéro est transmis à Google Firebase pour la vérification et la prévention des abus.','GoDirect will send a verification code by SMS. Your number is shared with Google Firebase for verification and abuse prevention.')}}</p>
+      <p *ngIf="!ready && busy" role="status">{{copy('Connexion en cours…','Signing in…')}}</p>
+      <h1 *ngIf="ready">{{copy('Confirmez votre numéro de téléphone','Confirm your phone number')}}</h1>
+      <p *ngIf="ready">{{copy('GoDirect vous envoie un code par SMS. Votre numéro est transmis à Google Firebase pour la vérification et la prévention des abus.','GoDirect will send a verification code by SMS. Your number is shared with Google Firebase for verification and abuse prevention.')}}</p>
       <p *ngIf="emailSent">{{copy('Vérifiez aussi votre boîte mail pour confirmer votre adresse.','Check your inbox to confirm your email address as well.')}}</p>
       <p *ngIf="error" role="alert">{{error}}</p>
       <p *ngIf="notice" role="status">{{notice}}</p>
@@ -30,7 +31,7 @@ import {siteReturn} from '../services/site-return';
         <a routerLink="/account/profile" [queryParams]="profileVerificationQuery">{{copy(phone ? 'Modifier le numéro dans Mon profil' : 'Ajouter un numéro dans Mon profil',phone ? 'Change the number in My profile' : 'Add a number in My profile')}}</a>
         <button type="submit" [disabled]="busy || !phone.trim()">{{verificationId ? copy('Renvoyer le code','Resend code') : copy('Envoyer le code SMS','Send SMS code')}}</button>
       </form>
-      <form *ngIf="verificationId && !verified" (ngSubmit)="confirm()">
+      <form *ngIf="ready && verificationId && !verified" (ngSubmit)="confirm()">
         <label for="verification-code">{{copy('Code reçu par SMS','SMS code')}}</label>
         <input id="verification-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
           [(ngModel)]="code" [disabled]="busy" required>
@@ -81,6 +82,7 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
   resetCode(){this.verificationId='';this.code='';this.notice='';this.error='';}
   async load(){
     if(this.busy)return;
+    this.ready=false;
     this.busy=true;this.error='';
     try{
       const user=await this.auth.user().catch(()=>null);
@@ -95,7 +97,7 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
       if(!status.required&&status.phone&&!user.phoneNumber)await user.reload();
       if(status.verified===true||status.verified===undefined&&!!this.phone&&user.phoneNumber===this.phone){this.verified=true;await this.finish();}
       else if(!status.required&&this.route.snapshot.queryParamMap.get('verify')!=='1')await this.continue();
-    }catch{this.error=this.copy('Impossible de reprendre la vérification. Réessayez.','Could not resume verification. Please retry.');}
+    }catch{this.error=this.copy('Impossible de poursuivre la connexion. Réessayez.','Could not continue signing in. Please retry.');}
     finally{this.busy=false;}
   }
   async send(){

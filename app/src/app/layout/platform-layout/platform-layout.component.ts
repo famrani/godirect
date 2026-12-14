@@ -25,6 +25,24 @@ export class PlatformLayoutComponent implements OnInit {
   readonly languages=['fr','en','es','it','de','nl','ru'];
   readonly year=new Date().getFullYear();
   content:any;leaving=false;error='';
+  readonly ownerNavigation = [
+    {path:'/owner/listings', fr:'Mes biens', en:'My listings', icon:'bi-grid'},
+    {path:'/owner/activity/reservations', fr:'Réservations', en:'Bookings', icon:'bi-calendar-event'},
+    {path:'/messages', fr:'Messagerie', en:'Messages', icon:'bi-chat-dots'},
+    {path:'/owner/customers', fr:'Clients', en:'Customers', icon:'bi-people'},
+    {path:'/owner/activity/ratings', fr:'Mes avis', en:'Reviews', icon:'bi-star'},
+    {path:'/owner/activity/payments', fr:'Paiements', en:'Payments', icon:'bi-credit-card'},
+    {path:'/account/profile', fr:'Mon profil', en:'My profile', icon:'bi-person'}
+  ];
+  readonly ownerNavigationMatch = {paths:'subset',queryParams:'ignored',matrixParams:'ignored',fragment:'ignored'} as const;
+
+  get showOwnerNavigation(): boolean {
+    if(!this.access.isAuthenticated || !this.access.isOwner || this.access.isPlatformAdmin ||
+      this.access.viewMode!=='owner' || this.access.sitePreview)return false;
+    const path=this.router.url.split(/[?#;]/,1)[0].replace(/\/$/,'');
+    return path==='/owner' || path.startsWith('/owner/') || path==='/account/profile' || path==='/messages';
+  }
+
   get onListingsPage():boolean {return this.router.url.split(/[?#;]/,1)[0].replace(/\/$/,'')==='/owner/listings';}
   constructor(public access:AssetAccessService,public language:LanguageService,private text:SiteContentService,private router:Router,private main:ServicesService){}
   async ngOnInit(){try{this.content=await this.text.getContent();}catch{}}

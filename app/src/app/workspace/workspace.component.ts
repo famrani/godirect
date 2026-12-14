@@ -44,12 +44,57 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  constructor(private http:HttpClient,private auth:ReservationAuthService,public access:AssetAccessService,public language:LanguageService,private route:ActivatedRoute,private changeDetector:ChangeDetectorRef){}
  t(key:string){return accountHeaderText(this.language.currentLanguage,key);}
  ngOnInit(){this.sub=combineLatest([this.route.paramMap,this.route.queryParamMap]).subscribe(()=>{this.owner=this.route.snapshot.data['owner']===true;this.kind=this.route.snapshot.data['kind']||this.route.snapshot.paramMap.get('section')||'reservations';if(!['profile','reservations','bookings','payments','ratings'].includes(this.kind))this.kind='reservations';const q=this.route.snapshot.queryParamMap;this.setEntryAsset('');this.selected=q.get('type')&&q.get('id')?`${q.get('type')}/${q.get('id')}`:'';void this.refresh();});}
- ngOnDestroy(){this.request++;this.sub?.unsubscribe();this.rows=[];this.assets=[];}
+ ngOnDestroy(){this.request++;this.stripeProfileRequest++;this.sub?.unsubscribe();this.rows=[];this.assets=[];}
  path(a:any,tail='home'){return assetLink(a,tail);}
  get concierge(){return this.route?.snapshot?.data?.['concierge']===true;}
  bookingReferenceSearch='';
  get hasBookingReferenceQuery(){return !!bookingReferenceQuery(this.bookingReferenceSearch);}
  profileSection:'verification'|'personal'|'payments'='verification';
+ stripeProfileStatus:{connected:boolean;chargesEnabled?:boolean;payoutsEnabled?:boolean;testProvisioningEnabled?:boolean;accountId?:string;mode?:'test'|'live'}|null=null;
+ stripeProfileLoading=false;
+ stripeProfileError=false;
+ stripeProfileConnecting=false;
+ stripeProfileConnectError=false;
+ async connectProfileStripe(){
+  const uid=this.uid,status=this.stripeProfileStatus;
+  if(!uid||!this.canManageProfileStripe||status?.connected!==false||status.testProvisioningEnabled||this.stripeProfileConnecting)return;
+  this.stripeProfileConnecting=true;this.stripeProfileConnectError=false;
+  try{
+   const headers=await this.auth.headers();
+   if(this.access.authenticatedUid!==uid)return;
+   const reply=await firstValueFrom(this.http.post<{url:string}>(
+    '/api/owners/'+encodeURIComponent(uid)+'/stripe/connect',{
+     returnOrigin:window.location.origin,replaceExisting:false,expectedAccountId:status.accountId
+    },{headers}).pipe(timeout(15000)));
+   if(this.access.authenticatedUid!==uid)return;
+   if(!reply?.url)throw new Error('stripe_url_missing');
+   window.location.assign(reply.url);
+  }catch{
+   if(this.access.authenticatedUid===uid)this.stripeProfileConnectError=true;
+  }finally{this.stripeProfileConnecting=false;this.changeDetector.markForCheck();}
+ }
+ private stripeProfileRequest=0;
+ get canManageProfileStripe(){return this.access.isOwner&&this.access.viewMode==='owner'&&!this.access.isPlatformAdmin;}
+ async loadProfileStripe(){
+  const request=++this.stripeProfileRequest;
+  const uid=this.uid;
+  this.stripeProfileStatus=null;this.stripeProfileConnectError=false;this.stripeProfileError=false;this.stripeProfileLoading=false;
+  if(!uid||!this.canManageProfileStripe)return;
+  this.stripeProfileLoading=true;
+  try{
+   const headers=await this.auth.headers();
+   if(request!==this.stripeProfileRequest||this.access.authenticatedUid!==uid)return;
+   const status=await firstValueFrom(this.http.get<NonNullable<WorkspaceComponent['stripeProfileStatus']>>(
+    '/api/owners/'+encodeURIComponent(uid)+'/stripe/status',{headers}).pipe(timeout(15000)));
+   if(typeof status?.connected!=='boolean')throw new Error('invalid_stripe_status');
+   if(request===this.stripeProfileRequest&&this.access.authenticatedUid===uid)this.stripeProfileStatus=status;
+  }catch{
+   if(request===this.stripeProfileRequest&&this.access.authenticatedUid===uid)this.stripeProfileError=true;
+  }finally{
+   if(request===this.stripeProfileRequest){this.stripeProfileLoading=false;this.changeDetector.markForCheck();}
+  }
+ }
+
  reservationReference(b:any){return bookingReference(b.bookingId||b.id);}
  get showReferenceSearch(){return ['reservations','bookings'].includes(this.kind);}
  get ownerReservations(){return this.owner&&this.kind==='reservations';}
@@ -360,6 +405,7 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
    ?wait(this.http.get<any[]>(this.owner?`/api/owners/${encodeURIComponent(uid)}/bookings`:'/api/me/bookings',{headers})).catch(()=>null)
    :Promise.resolve([]);
   if(this.kind==='profile'){
+   if(this.profileSection==='payments')void this.loadProfileStripe();
    this.verifiedPhone=null;
    this.phoneVerificationOptional=null;
    this.verifiedEmail=null;

@@ -8,8 +8,7 @@
   </details>
 </ng-template>
 <ng-container *ngIf="portal==='asset';else platform">
-<app-owner-listings *ngIf="!restoringSession && access.siteManagerMode && !access.sitePreview;else store"></app-owner-listings>
-<ng-template #store><main class="store-home">
+<main class="store-home">
 <p *ngIf="restoringSession" role="status">{{fr?"Vérification de la connexion…":"Checking your session…"}}</p>
 <ng-container *ngIf="!restoringSession">
 <ng-container *ngIf="site;else waiting">
@@ -104,7 +103,7 @@
   </section>
 </ng-container>
 <ng-template #waiting><p role="status">{{failed?(fr?'Impossible de charger ce site.':'Unable to load this site.'):(fr?'Chargement des biens…':'Loading rentals…')}}</p></ng-template>
-</ng-container></main></ng-template></ng-container><ng-template #platform><app-resource-dashboard *ngIf="portal==='client';else owners"></app-resource-dashboard>
+</ng-container></main></ng-container><ng-template #platform><app-resource-dashboard *ngIf="portal==='client';else owners"></app-resource-dashboard>
 <ng-template #owners><div class="portal-page owner-landing" *ngIf="!concierge;else conciergeLanding">
 <main>
 <section class="owner-hero" aria-labelledby="owner-title">
