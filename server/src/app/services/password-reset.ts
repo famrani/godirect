@@ -29,6 +29,33 @@ export function resetMail(link:string,fr:boolean){
  disableFileAccess:true,disableUrlAccess:true};
 }
 
+
+function resetSite(host:string,mode:string){
+ const name=host.toLowerCase().replace(/:443$/,'');
+ if(!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.godirect\.fr$/.test(name))return '';
+ return godirectHostnameMode(name)===mode ? name : '';
+}
+
+// Use the existing Firebase continuation domain. Carry only the site label.
+function resetContinueUrl(req:Request,origin:string){
+ const mode=godirectHostnameMode(new URL(origin).hostname);
+ const name=mode && resetSite(req.get('host')||'',mode);
+ if(!name || origin==='https://'+name)return origin+'/account/login';
+ return origin+'/api/account/password-reset/return/'+name.split('.')[0];
+}
+
+export function passwordResetReturn(req:Request,res:Response){
+ res.set('Cache-Control','no-store');
+ res.set('Referrer-Policy','no-referrer');
+ const mode=process.env.STRIPE_OWNER_MODE;
+ const label=req.params['site'];
+ if((mode!=='live'&&mode!=='test') || typeof label!=='string' ||
+    godirectHostnameMode(req.get('host')||'')!==mode)return res.status(400).end();
+ const name=resetSite(label+'.godirect.fr',mode);
+ if(!name)return res.status(400).end();
+ return res.redirect(303,'https://'+name+'/account/login');
+}
+
 export function createPasswordResetHandler(store:FirebaseService){
  const limits=new Map<string,{until:number,count:number}>();
  function allow(key:string,count:number,ms:number){
@@ -46,7 +73,7 @@ export function createPasswordResetHandler(store:FirebaseService){
    const account=await store.auth.getUserByEmail(email);
    if(account.disabled||!account.email)return;
    stage='link';
-   const link=await store.auth.generatePasswordResetLink(account.email,{url:config.origin+'/account/login'});
+   const link=await store.auth.generatePasswordResetLink(account.email,{url:config.origin});
    if(new URL(link).protocol!=='https:')throw Error('invalid_link');
    stage='smtp';
    const moduleName='nodemailer';
@@ -69,7 +96,7 @@ export function createPasswordResetHandler(store:FirebaseService){
   if(!allow('ip:'+req.ip,10,600000)||!allow('all',60,60000))return res.status(429).json({error:'retry_later'});
   const key=createHash('sha256').update(email.toLowerCase()).digest('hex');
   // Do not expose lookup or SMTP results through response status or latency.
-  if(allow(key,1,120000))void deliver(email,req.body?.language!=='en',config);
+  if(allow(key,1,120000))void deliver(email,req.body?.language!=='en',{...config,origin:resetContinueUrl(req,config.origin)});
   return res.status(202).json({status:'accepted'});
  };
 }

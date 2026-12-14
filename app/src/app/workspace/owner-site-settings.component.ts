@@ -28,7 +28,16 @@ import {ReservationAuthService} from '../services/reservation-auth.service';
   <p *ngIf="success.prefix" role="status">{{success.prefix}}</p>
   <p *ngIf="error.prefix" role="alert">{{error.prefix}}</p>
 </form>
-<form *ngIf="!prefixOnly" (ngSubmit)="save('home')"><h2>Page d’accueil</h2><label>Titre<input name="title" maxlength="100" [(ngModel)]="home.title"></label><label>Présentation<textarea name="intro" rows="5" maxlength="2500" [(ngModel)]="home.intro"></textarea></label><button [disabled]="!!saving">Enregistrer l’accueil</button><p role="status">{{success.home}}</p><p *ngIf="error.home" role="alert">{{error.home}}</p></form>
+<form *ngIf="!prefixOnly" (ngSubmit)="save('home')"><h2>Page d’accueil</h2><label>Titre<input name="title" maxlength="100" [(ngModel)]="home.title"></label><label>Présentation<textarea name="intro" rows="5" maxlength="2500" [(ngModel)]="home.intro"></textarea></label>
+<label>Photo de couverture du site
+<input type="file" accept="image/jpeg,image/png,image/webp" [disabled]="!!saving || preparingCover" (change)="chooseCover($event)"></label>
+<small>Choisissez une photo horizontale pour l’ensemble du site. Sans couverture, la photo du bien apparaît uniquement si une seule annonce est publiée.</small>
+<p role="status" *ngIf="preparingCover">Préparation de la photo…</p>
+<div *ngIf="home.coverImage">
+<img [src]="home.coverImage" alt="Aperçu de la couverture" style="display:block;width:100%;max-height:18rem;object-fit:cover;border-radius:12px">
+<button type="button" [disabled]="!!saving || preparingCover" (click)="home.coverImage=''; success.home=''; error.home=''">Retirer la couverture</button>
+</div>
+<button [disabled]="!!saving || preparingCover">Enregistrer l’accueil</button><p role="status">{{success.home}}</p><p *ngIf="error.home" role="alert">{{error.home}}</p></form>
 <form *ngIf="!prefixOnly" (ngSubmit)="save('contact')"><h2>Coordonnées publiques</h2><p>Ces informations seront visibles sur la page Contact de votre vitrine.</p><label>Email<input name="email" type="email" email maxlength="254" [(ngModel)]="contact.email"></label><label>Téléphone<input name="phone" type="tel" maxlength="40" [(ngModel)]="contact.phone"></label><label>Adresse<input name="address" maxlength="300" [(ngModel)]="contact.address"></label><button [disabled]="!!saving">Enregistrer les coordonnées</button><p role="status">{{success.contact}}</p><p *ngIf="error.contact" role="alert">{{error.contact}}</p></form>
 </ng-container></div>`,styles:[`.site-settings{max-width:48rem;margin:auto;padding:1.2rem;color:#173d37}nav{display:flex;gap:1rem;flex-wrap:wrap}form{padding:1rem;margin:1rem 0;background:white;border:1px solid #d0dfd8;border-radius:12px}label{display:grid;gap:.35rem;margin:.7rem 0}input,textarea{padding:.6rem;border:1px solid #acbdb6;border-radius:6px;min-width:0}button{background:#175348;color:white;border:0;border-radius:8px;padding:.65rem}p[role=alert]{color:#9c2519}
 .site-settings.embedded{max-width:none;padding:0}
@@ -44,7 +53,36 @@ export class OwnerSiteSettingsComponent implements OnInit{
  prefix='';savedPrefix='';canEditPrefix=false;
  get cleanedPrefix(){return this.prefix.trim().toLowerCase();}
  get siteUrl(){return this.savedPrefix?'https://'+this.savedPrefix+'.godirect.fr':'';}
- home={title:'',intro:''};contact={email:'',phone:'',address:''};loading=true;loadError=false;saving='';success={home:'',contact:'',prefix:''};error={home:'',contact:'',prefix:''};
+ home={title:'',intro:'',coverImage:''};
+ preparingCover=false;
+ async chooseCover(event:Event){
+   const input=event.target as HTMLInputElement;
+   const file=input.files?.[0];
+   input.value='';
+   if(!file || this.preparingCover || this.saving)return;
+   this.success.home='';this.error.home='';
+   if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>12*1024*1024){
+     this.error.home='Choisissez un fichier JPEG, PNG ou WebP de 12 Mo maximum.';return;
+   }
+   this.preparingCover=true;
+   const url=URL.createObjectURL(file);
+   try{
+     const image=new Image();image.src=url;await image.decode();
+     const canvas=document.createElement('canvas');
+     for(const edge of [1600,1280,960,640]){
+       const scale=Math.min(1,edge/Math.max(image.naturalWidth,image.naturalHeight));
+       canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+       canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+       const ctx=canvas.getContext('2d');if(!ctx)throw Error();
+       ctx.drawImage(image,0,0,canvas.width,canvas.height);
+       const data=canvas.toDataURL('image/jpeg',0.8);
+       if(data.startsWith('data:image/jpeg;base64,') && data.length<=450000){this.home.coverImage=data;return;}
+     }
+     throw Error();
+   }catch{this.error.home='Impossible de préparer cette photo. Essayez une autre image.';}
+   finally{URL.revokeObjectURL(url);this.preparingCover=false;}
+ }
+ contact={email:'',phone:'',address:''};loading=true;loadError=false;saving='';success={home:'',contact:'',prefix:''};error={home:'',contact:'',prefix:''};
  constructor(private http:HttpClient,private auth:ReservationAuthService){}
  async ngOnInit(){this.loading=true;this.loadError=false;try{const s=await firstValueFrom(this.http.get<any>(this.url,{headers:await this.auth.headers()}));this.savedPrefix=/^[a-z0-9-]+$/.test(s.prefix||'')?s.prefix:'';this.prefix=this.savedPrefix;this.canEditPrefix=s.canEditPrefix===true;this.home={...this.home,...s.home};this.contact={...this.contact,...s.contact};}catch{this.loadError=true;}finally{this.loading=false;}}
  async savePrefix(){
@@ -62,5 +100,5 @@ export class OwnerSiteSettingsComponent implements OnInit{
     code==='site_prefix_requires_asset'?'Créez un bien avant de modifier votre adresse.':'Impossible d’enregistrer l’adresse. Réessayez.';
   }finally{this.saving='';}
  }
- async save(section:'home'|'contact'){if(this.saving)return;this.saving=section;this.success[section]='';this.error[section]='';try{const body=section==='home'?{home:{...this.home}}:{...this.contact};await firstValueFrom(this.http.put(this.url,body,{headers:await this.auth.headers()}));this.success[section]=section==='home'?'Page d’accueil enregistrée.':'Coordonnées publiques enregistrées.';}catch{this.error[section]='Enregistrement impossible. Vérifiez les champs puis réessayez.';}finally{this.saving='';}}
+ async save(section:'home'|'contact'){if(this.saving || (section==='home' && this.preparingCover))return;this.saving=section;this.success[section]='';this.error[section]='';try{const body=section==='home'?{home:{...this.home}}:{...this.contact};await firstValueFrom(this.http.put(this.url,body,{headers:await this.auth.headers()}));this.success[section]=section==='home'?'Page d’accueil enregistrée.':'Coordonnées publiques enregistrées.';}catch{this.error[section]='Enregistrement impossible. Vérifiez les champs puis réessayez.';}finally{this.saving='';}}
 }

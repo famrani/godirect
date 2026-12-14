@@ -92,7 +92,7 @@ export class ListingBillingService{
   if(!result.committed||ownerSitePrefix(result.snapshot.val(),u.uid)!==prefix)throw fail(409,reason);
   return res.json({prefix});
  }
- if(req.method==='PUT'&&req.body?.home){const home=z.object({title:z.string().trim().max(100),intro:z.string().trim().max(2500)}).parse(req.body.home);await this.store.db.ref('owners/'+u.uid+'/siteHome').set(home);return res.json({ok:true});}
+ if(req.method==='PUT'&&req.body?.home){const home=z.object({title:z.string().trim().max(100),intro:z.string().trim().max(2500),coverImage:z.string().max(450000).regex(/^(?:data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2})?$/).optional()}).parse(req.body.home);await this.store.db.ref('owners/'+u.uid+'/siteHome').update(home);return res.json({ok:true});}
  if(req.method==='PUT'){const contact=z.object({email:z.union([z.literal(''),z.string().email().max(254)]),phone:z.string().max(40).regex(/^[+0-9 ().-]*$/),address:z.string().max(300)}).parse(req.body);await this.store.db.ref('owners/'+u.uid+'/publicContact').set(contact);return res.json({ok:true});}
  const root=(await this.store.db.ref().once('value')).val();return res.json({prefix:ownerSitePrefix(root,u.uid),canEditPrefix:ASSET_TYPES.some(type=>Object.values<any>(root?.assets?.[type]||{}).some(asset=>asset?.ownerId===u.uid&&!asset.deletedAt)),home:root?.owners?.[u.uid]?.siteHome||{},contact:root?.owners?.[u.uid]?.publicContact||{}});};
  plans=async(_req:Request,res:Response)=>res.json({mode:billingMode(),ownerMode:ownerStripeTestMode()?'test':'live',currency:'EUR',interval:'year',taxBehavior:'inclusive',prices:ANNUAL_PRICES});

@@ -1,5 +1,5 @@
 <ng-template #installOnPhone>
-  <details class="pwa-entry" data-gd-install>
+  <details *ngIf="showPhoneInstall" class="pwa-entry" data-gd-install>
     <summary>{{fr?'Ajouter à l’écran d’accueil':'Add to home screen'}}</summary>
     <div class="pwa-instructions">
       <p><strong>iPhone</strong> · {{fr?'Dans Safari, ouvrez Partager, choisissez « Sur l’écran d’accueil », puis Ajouter. Activez « Ouvrir comme app » si l’option apparaît.':'In Safari, open Share, choose Add to Home Screen, then Add. Turn on Open as Web App if offered.'}}</p>
@@ -13,34 +13,15 @@
 <ng-container *ngIf="!restoringSession">
 <ng-container *ngIf="site;else waiting">
   <section class="store-hero" aria-labelledby="store-title">
-    <img *ngIf="(site.featuredCard?.image || site.cards[0]?.image) as cover"
+    <img *ngIf="(site.coverImage || (site.cards.length===1 ? site.cards[0]?.image : '')) as cover"
       #heroPhoto class="store-hero-photo" [src]="cover" alt="" hidden
       fetchpriority="high" decoding="async" (load)="heroPhoto.hidden=false" (error)="heroPhoto.hidden=true">
     <div class="store-hero-copy">
       <h1 id="store-title">{{site.title}}</h1>
       <p *ngIf="site.intro" class="intro">{{site.intro}}</p>
-      <div class="store-hero-actions" *ngIf="site.cards.length">
-        <ng-container *ngIf="site.cards.length===1 && site.cards[0] as featured; else browseRentals">
-          <a class="store-main-action" [routerLink]="featured.base+'/home'"
-            [queryParams]="access.sitePreview ? {view:'client',preview:'renter'} : {view:'client'}">
-            {{fr?'Voir le bien et ses disponibilités':'View rental and availability'}}
-          </a>
-          <a *ngIf="access.isAuthenticated" class="store-secondary-action" routerLink="/messages">{{fr?'Messagerie':'Messages'}}</a>
-          <a class="store-secondary-action" [routerLink]="access.isAuthenticated ? '/messages' : '/contact'"
-              [queryParams]="access.isAuthenticated ? {contactType:featured.type,contactAsset:featured.id} : null">
-              {{fr?'Contacter l’hôte':'Contact the host'}}
-            </a>
-          <a *ngIf="featured.rating || featured.clickAndBoat || featured.externalRatings?.length"
-            class="store-secondary-action" href="#storefront-reviews">
-            {{fr?'Voir les notes et les avis':'See ratings and reviews'}}
-          </a>
-        </ng-container>
-        <ng-template #browseRentals><a class="store-main-action" href="#store-listings-title">{{fr?'Découvrir les biens':'Explore the rentals'}}</a></ng-template>
-      </div>
-      <ng-container *ngTemplateOutlet="installOnPhone"></ng-container>
-      <a *ngIf="!access.isAuthenticated" class="store-sign-in" routerLink="/account/login" [queryParams]="{returnUrl:'/'}">{{fr?'Se connecter':'Sign in'}}</a>
     </div>
   </section>
+  <ng-container *ngTemplateOutlet="installOnPhone"></ng-container>
   <section class="store-listings" aria-labelledby="store-listings-title">
     <div class="store-listings-heading">
       <h2 id="store-listings-title">{{fr?'Nos biens en location':'Our rentals'}}</h2>

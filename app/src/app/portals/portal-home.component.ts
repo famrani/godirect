@@ -4,6 +4,11 @@ import {ReservationAuthService} from '../services/reservation-auth.service';
 import {portalFor} from '../services/portal-policy';import {AssetAccessService} from '../services/asset-access.service';import {LanguageService} from '../services/language.service';
 @Component({standalone:false,selector:'app-portal-home',templateUrl:'./portal-home.component.html',styleUrls:['./portal-home.component.scss']})
 export class PortalHomeComponent implements OnInit,OnDestroy {
+ readonly showPhoneInstall = typeof window !== 'undefined'
+   && /iPhone|Android.*Mobile/i.test(window.navigator.userAgent)
+   && !(window.navigator as Navigator & {standalone?: boolean}).standalone
+   && !window.matchMedia('(display-mode: standalone)').matches;
+
  readonly portal=typeof window==='undefined'?'owner':portalFor(window.location.hostname);
  constructor(public language:LanguageService,public access:AssetAccessService,private router:Router,private auth:ReservationAuthService){}
  site:any;failed=false;restoringSession=true;
