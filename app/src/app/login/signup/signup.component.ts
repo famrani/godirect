@@ -1,3 +1,4 @@
+import type { AbstractControl, ValidatorFn } from '@angular/forms';
 import {portalFor} from '../../services/portal-policy';
 import {HttpClient} from '@angular/common/http';
 import {firstValueFrom} from 'rxjs';
@@ -18,6 +19,35 @@ import { UtilsService } from 'godigital-lib';
 export function registrationRole(value:any):string {return ['assetOwner','boatOwner','owner'].includes(String(value))?'assetOwner':value==='concierge'?'concierge':value==='serviceProvider'?'serviceProvider':'customer';}
 
 type SocialLink = { label: string; url: string };
+
+export function signupPhone(raw:string) {
+  return raw.trim().replace(/^00/,'+').replace(/^\+33 *\(0\)/,'+33').replace(/[ .-]/g,'');
+}
+
+function signupRule(key:string):ValidatorFn {
+  return control=>{
+    const raw=String(control.value??'');
+    const v=raw.trim();
+    if(!v)return raw.length || ['firstname','lastname','legalName'].includes(key)?{blank:true}:null;
+    const max=key==='url'?2000:['displayName','legalName'].includes(key)?240:120;
+    if(v.length>max)return {tooLong:max};
+    if(key==='phone'){
+      const phone=signupPhone(v);
+      return /^\+[1-9]\d{7,14}$/.test(phone)&&(!phone.startsWith('+33')||/^\+33[1-9]\d{8}$/.test(phone))?null:{phone:true};
+    }
+    if(key==='url'){
+      try{
+        const u=new URL(v);
+        if(/^https?:\/\//i.test(v)&&!/[\s\\]/.test(v)&&u.hostname.includes('.')&&!u.username&&!u.password)return null;
+      }catch{}
+      return {url:true};
+    }
+    if(['firstname','lastname','country'].includes(key)&&
+       (!/\p{L}/u.test(v)||!/^[-\p{L}\p{M}\p{Zs}.'’ʼ‐‑–·()&]+$/u.test(v)))return {letters:true};
+    if(key==='legalName'&&v.length<2)return {shortName:true};
+    return /[\p{L}\p{N}]/u.test(v)?null:{text:true};
+  };
+}
 
 @Component({
   standalone: false,
@@ -65,11 +95,33 @@ export class SignupComponent {
         'Unable to load the terms. Please try again.');
     }finally{if(request===this.legalLoad)this.legalLoading=false;}
   }
+  photoError='';
+  get removePhotoText(){return this.copy('Continuer sans photo','Continue without photo');}
+  fieldError(a:AbstractControl){
+    if(!a.invalid||!(a.dirty||a.touched))return '';
+    const e=a.errors||{};
+    if(e['duplicate'])return this.copy('Cette adresse possède déjà un compte.','This email is already registered.');
+    if(e['required']&&a===this.form.get('acceptTerms'))return this.legalLabels.required;
+    if(e['required']&&a===this.form.get('adultConfirmed'))return this.copy('Confirmez votre majorité.','Confirm that you are an adult.');
+    if(e['required']||e['blank'])return this.copy('Champ obligatoire.','Required field.');
+    if(e['tooLong'])return this.copy(e['tooLong']+' caractères maximum.',e['tooLong']+' characters maximum.');
+    if(e['phone'])return this.copy('Utilisez le format international, ex. +33 6 12 34 56 78.','Use international format, e.g. +33 6 12 34 56 78.');
+    if(e['url'])return this.copy('Entrez un lien complet, ex. https://instagram.com/alegria.','Enter a complete link, e.g. https://instagram.com/alegria.');
+    if(e['letters'])return this.copy('Utilisez des lettres, sans chiffres.','Use letters without numbers.');
+    if(e['shortName'])return this.copy('Saisissez au moins deux caractères.','Enter at least two characters.');
+    if(a===this.form.get('password'))return this.copy('Choisissez au moins 6 caractères, sans utiliser uniquement des espaces.','Use at least 6 characters, not just spaces.');
+    if(a===this.form.get('email'))return this.copy('Adresse invalide. Exemple : nom@domaine.fr','Invalid address. Example: name@example.com');
+    if(e['role'])return this.copy('Sélectionnez un rôle disponible.','Select an available role.');
+    return this.copy('Saisie invalide.','Invalid entry.');
+  }
+  private focusError(){
+    setTimeout(()=>document.querySelector<HTMLElement>('.gd-signup-invalid')?.focus(),0);
+  }
   get missingFields():string[]{
     const fields:[string,string,string][]=[
       ['firstname','Prénom','First name'],['lastname','Nom','Last name'],
       ['email','Adresse e-mail valide','Valid email address'],['password','Mot de passe (6 caractères minimum)','Password (at least 6 characters)'],
-      ['role','Rôle','Role'],['legalName','Nom du signataire (2 caractères minimum)','Signer name (at least 2 characters)'],
+      ['country','Pays','Country'],['displayName','Nom public','Public name'],['phone','Téléphone','Phone'],['socialnetwork','Liens sociaux','Social links'],['role','Rôle','Role'],['legalName','Nom du signataire (2 caractères minimum)','Signer name (at least 2 characters)'],
       ['adultConfirmed','Confirmation de la majorité','Confirm you are an adult'],['acceptTerms','Acceptation des conditions','Accept the terms']
     ];
     return fields.filter(([key])=>this.form.get(key)?.invalid).map(([,fr,en])=>this.copy(fr,en));
@@ -88,14 +140,16 @@ export class SignupComponent {
    location.replace('/api/customer-entry/start?'+new URLSearchParams({mode:'signup',returnUrl}));
    return;
   }
-  this.publishIntent=this.route?.snapshot.queryParamMap.get('returnUrl')==='/owner/listings';try{this.roles=await this.registrationProfile.roles();if(this.route.snapshot.queryParamMap.get('returnUrl')==='/concierge'&&this.roles.some(r=>r.id==='concierge'))this.form.patchValue({role:'concierge'});else if(this.publishIntent&&this.roles.some(r=>r.id==='assetOwner'))this.form.patchValue({role:'assetOwner'});}catch{this.error='Le catalogue des rôles est indisponible. Réessayez.';}this.legalLanguageSub=this.legalLanguage.language$.subscribe(()=>{void this.loadLegal();});this.form.get('role')?.valueChanges.subscribe(()=>{void this.loadLegal();});}
+  this.publishIntent=this.route?.snapshot.queryParamMap.get('returnUrl')==='/owner/listings';try{this.roles=await this.registrationProfile.roles();this.form.get("role")?.updateValueAndValidity({emitEvent:false});if(this.route.snapshot.queryParamMap.get('returnUrl')==='/concierge'&&this.roles.some(r=>r.id==='concierge'))this.form.patchValue({role:'concierge'});else if(this.publishIntent&&this.roles.some(r=>r.id==='assetOwner'))this.form.patchValue({role:'assetOwner'});}catch{this.error='Le catalogue des rôles est indisponible. Réessayez.';}this.legalLanguageSub=this.legalLanguage.language$.subscribe(()=>{void this.loadLegal();});this.form.get('role')?.valueChanges.subscribe(()=>{void this.loadLegal();});}
 
   ngOnDestroy(){this.legalLanguageSub?.unsubscribe();this.legalLoad++;}
   socialControl(index: number, key: 'label' | 'url'): FormControl {
     return this.socials.at(index).get(key) as FormControl;
   }
   onPhotosInput(event: Event): void {
-    void this.onPhotosSelected((event.target as HTMLInputElement | null)?.files || null);
+    const input=event.target as HTMLInputElement;
+    this.photoError='';
+    void this.onPhotosSelected(input.files).then(()=>{if(this.photoError)input.value='';});
   }
 
   emailActionWarning='';
@@ -129,21 +183,21 @@ export class SignupComponent {
     private googleSession:GoogleSessionService,private mainSvc:ServicesService
   ) {
     this.form = this.fb.group({
-      email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(6)]],
+      email: ['', [Validators.required, Validators.email, Validators.pattern(/^[^@\s]+@[^@\s]+\.[^@\s.]+$/)]],
+      password: ['', [Validators.required, Validators.minLength(6), Validators.pattern(/\S/)]],
 
-      firstname: ['', [Validators.required]],
-      lastname: ['', [Validators.required]],
-      displayName: [''],
-      phone: [''],
-      country: [''],
+      firstname: ['', signupRule('firstname')],
+      lastname: ['', signupRule('lastname')],
+      displayName: ['', signupRule('displayName')],
+      phone: ['', signupRule('phone')],
+      country: ['', signupRule('country')],
 
-      role: ['customer', [Validators.required]],
+      role: ['customer', [Validators.required, (a:AbstractControl)=>this.roles.some(r=>r.id===a.value)?null:{role:true}]],
 
       socialnetwork: this.fb.array<ReturnType<typeof this.newSocial>>([]),
 
       acceptTerms: [false, Validators.requiredTrue],
-      legalName: ['', [Validators.required,Validators.minLength(2),Validators.maxLength(240)]],
+      legalName: ['', signupRule('legalName')],
       adultConfirmed: [false, Validators.requiredTrue],
     });
   }
@@ -151,9 +205,9 @@ export class SignupComponent {
   // ---------- helpers
   get f() { return this.form.controls; }
   get socials() { return this.form.get('socialnetwork') as FormArray; }
-  newSocial() { return this.fb.group({ label: [''], url: [''] }); }
+  newSocial() { return this.fb.group({ label: ['',signupRule('label')], url: ['', [Validators.required,signupRule('url')]] }); }
 
-  addSocial() { this.socials.push(this.newSocial()); }
+  addSocial() { if(this.socials.length>=20)return; this.socials.push(this.newSocial()); }
   removeSocial(i: number) { this.socials.removeAt(i); }
 
   private firebaseUser():any {const db:any=this.storeDb;return db.firebaseauth?.currentUser||db.firebaseAuth?.currentUser||db.auth?.currentUser||null;}
@@ -209,7 +263,7 @@ export class SignupComponent {
         this.photoUrls=[canvas.toDataURL('image/jpeg',0.75)];
       } finally {bitmap.close();}
     } catch {
-      this.openErrorModal('Use a JPEG, PNG or WebP image up to 8 MB.','Invalid photo');
+      this.photoError=this.copy('Choisissez une image JPEG, PNG ou WebP de 8 Mo maximum.','Choose a JPEG, PNG or WebP up to 8 MB.');
     } finally {this.sending=false;}
   }
 
@@ -259,7 +313,7 @@ export class SignupComponent {
     this.signupStatus='';
     this.error = undefined;
     this.success = false;
-    if (this.form.invalid||(!this.customerRegistration&&!this.legalCatalog?.accepting)) {this.form.markAllAsTouched();return;}
+    if (this.photoError||this.form.invalid||(!this.customerRegistration&&!this.legalCatalog?.accepting)) {this.form.markAllAsTouched();this.focusError();return;}
 
     this.sending = true;
     this.signupStatus=this.copy('Création du compte…','Creating your account…');
@@ -293,16 +347,16 @@ export class SignupComponent {
         userId: uid,
         firstname: v.firstname,
         lastname: v.lastname,
-        country: v.country || '',
+        country: (v.country || '').trim(),
         stripeAccountId: '',
         stripeAccountStatus: '',
         email: v.email,
-        phone: v.phone || '',
+        phone: signupPhone(v.phone || '') || '',
         role: registrationRole(v.role),
         photos: [],
         socialnetwork: (v.socialnetwork || []).map((s: any) => ({
-          label: s.label || '',
-          url: s.url || '',
+          label: (s.label || '').trim(),
+          url: (s.url || '').trim(),
         })) as SocialLink[],
         emailverified: false,
         state: 'active',
@@ -330,6 +384,7 @@ export class SignupComponent {
       }
       this.success = true;
       this.submitted=false;
+      this.socials.clear();
       this.form.reset({ role: 'customer', acceptTerms: false,adultConfirmed:false });
       this.photoUrls = [];
       if(!this.verificationRetry){await this.openPhoneVerification(true);return;}
@@ -339,6 +394,11 @@ export class SignupComponent {
       );
 
     } catch (e: any) {
+      if(!createdUid && ['auth/email-already-in-use','auth/invalid-email','auth/weak-password'].includes(e?.code)){
+        const control=this.form.get(e.code==='auth/weak-password'?'password':'email');
+        control?.setErrors(e.code==='auth/email-already-in-use'?{duplicate:true}:{format:true});
+        control?.markAsTouched();this.focusError();
+      }
       this.signupError=createdUid
         ? this.copy('Le compte de connexion a été créé, mais le profil n’a pas pu être finalisé. Essayez de vous connecter avant de refaire une inscription.','The sign-in account was created, but profile setup could not be completed. Try signing in before registering again.')
         : e?.code==='auth/email-already-in-use'
@@ -352,6 +412,9 @@ export class SignupComponent {
 
   // ---------- Google signup (IMMEDIATE REDIRECT TO HOME)
   async signupWithGoogle() {
+    const keys=['role','country','displayName','phone','socialnetwork','legalName','adultConfirmed','acceptTerms','firstname','lastname'];
+    const bad=keys.filter(k=>this.form.get(k)?.invalid && (!['firstname','lastname'].includes(k)||this.form.get(k)?.value));
+    if(bad.length||this.photoError){bad.forEach(k=>this.form.get(k)?.markAllAsTouched());this.focusError();return;}
     if(!this.customerRegistration&&(!this.legalCatalog?.accepting||!this.form.value.acceptTerms||!this.form.value.adultConfirmed||this.form.get('legalName')?.invalid)){this.form.markAllAsTouched();return;}
     this.error = undefined;
     this.sending = true;
@@ -371,16 +434,16 @@ export class SignupComponent {
         userId: uid,
         firstname,
         lastname,
-        country: v.country || '',
+        country: (v.country || '').trim(),
         stripeAccountId: '',
         stripeAccountStatus: '',
         email: user.email || v.email || '',
-        phone: v.phone || user.phone || '',
+        phone: signupPhone(v.phone || '') || user.phone || '',
         role,
         photos: user.photoURL ? [user.photoURL] : [],
         socialnetwork: (v.socialnetwork || []).map((s: any) => ({
-          label: s.label || '',
-          url: s.url || '',
+          label: (s.label || '').trim(),
+          url: (s.url || '').trim(),
         })) as SocialLink[],
         emailverified: !!user.emailverified,
         state: 'active',

@@ -278,3 +278,11 @@ a:hover {
     font-size: 2rem;
   }
 }
+
+:host form .gd-signup-invalid {
+  border: 2px solid #ba2033 !important;
+  box-shadow: 0 0 0 1px #ba2033 !important;
+  background-color: #fff5f5 !important;
+}
+:host form .gd-signup-invalid:focus { outline: 2px solid #ba2033; outline-offset: 3px; }
+:host form .gd-field-error { color: #a01527; font-size: max(.875rem, 13px); margin-top: 5px; line-height: 1.4; }

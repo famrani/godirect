@@ -12,63 +12,57 @@
     <div class="row g-3">
       <div class="col-md-6">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.first_name' | siteText }}</label>
-        <input class="form-control form-control-sm" formControlName="firstname" />
+        <input [class.gd-signup-invalid]="!!fieldError(f['firstname'])" [attr.aria-invalid]="!!fieldError(f['firstname'])" [attr.aria-describedby]="fieldError(f['firstname']) ? ('gd-firstname') : null" class="form-control form-control-sm" formControlName="firstname" /><div class="gd-field-error" *ngIf="fieldError(f['firstname']) as problem" [id]="'gd-firstname'" aria-live="polite">{{problem}}</div>
       </div>
       <div class="col-md-6">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.last_name' | siteText }}</label>
-        <input class="form-control form-control-sm" formControlName="lastname" />
+        <input [class.gd-signup-invalid]="!!fieldError(f['lastname'])" [attr.aria-invalid]="!!fieldError(f['lastname'])" [attr.aria-describedby]="fieldError(f['lastname']) ? ('gd-lastname') : null" class="form-control form-control-sm" formControlName="lastname" /><div class="gd-field-error" *ngIf="fieldError(f['lastname']) as problem" [id]="'gd-lastname'" aria-live="polite">{{problem}}</div>
       </div>
 
       <div class="col-md-6">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.display_name_optional' | siteText }}</label>
-        <input class="form-control form-control-sm" formControlName="displayName" [placeholder]="'auto.login.signup.signup.component.public_name' | siteText" />
+        <input [class.gd-signup-invalid]="!!fieldError(f['displayName'])" [attr.aria-invalid]="!!fieldError(f['displayName'])" [attr.aria-describedby]="fieldError(f['displayName']) ? ('gd-displayName') : null" class="form-control form-control-sm" formControlName="displayName" [placeholder]="'auto.login.signup.signup.component.public_name' | siteText" /><div class="gd-field-error" *ngIf="fieldError(f['displayName']) as problem" [id]="'gd-displayName'" aria-live="polite">{{problem}}</div>
       </div>
       <div class="col-md-6">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.country' | siteText }}</label>
-        <input class="form-control form-control-sm" formControlName="country" [placeholder]="'auto.login.signup.signup.component.fr' | siteText" />
+        <input [class.gd-signup-invalid]="!!fieldError(f['country'])" [attr.aria-invalid]="!!fieldError(f['country'])" [attr.aria-describedby]="fieldError(f['country']) ? ('gd-country') : null" class="form-control form-control-sm" formControlName="country" [placeholder]="'auto.login.signup.signup.component.fr' | siteText" /><div class="gd-field-error" *ngIf="fieldError(f['country']) as problem" [id]="'gd-country'" aria-live="polite">{{problem}}</div>
       </div>
 
       <div class="col-md-6">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.email' | siteText }}</label>
-        <input type="email" class="form-control form-control-sm" formControlName="email"
-          [class.is-invalid]="f.email.touched && f.email.invalid" />
-        <div class="invalid-feedback" *ngIf="f.email.touched && f.email.hasError('required')">{{ 'auto.login.signup.signup.component.email_is_required' | siteText }}</div>
-        <div class="invalid-feedback" *ngIf="f.email.touched && f.email.hasError('email')">{{ 'auto.login.signup.signup.component.enter_a_valid_email' | siteText }}</div>
+        <input [class.gd-signup-invalid]="!!fieldError(f['email'])" [attr.aria-invalid]="!!fieldError(f['email'])" [attr.aria-describedby]="fieldError(f['email']) ? ('gd-email') : null" type="email" class="form-control form-control-sm" formControlName="email" /><div class="gd-field-error" *ngIf="fieldError(f['email']) as problem" [id]="'gd-email'" aria-live="polite">{{problem}}</div>
       </div>
 
       <div class="col-md-6">
         <label class="form-label small mb-1">{{phoneLabel}}</label>
-        <input class="form-control form-control-sm" formControlName="phone" type="tel" autocomplete="tel" placeholder="+33 6 ..." />
+        <input [class.gd-signup-invalid]="!!fieldError(f['phone'])" [attr.aria-invalid]="!!fieldError(f['phone'])" [attr.aria-describedby]="fieldError(f['phone']) ? ('gd-phone') : null" class="form-control form-control-sm" formControlName="phone" type="tel" autocomplete="tel" placeholder="+33 6 ..." /><div class="gd-field-error" *ngIf="fieldError(f['phone']) as problem" [id]="'gd-phone'" aria-live="polite">{{problem}}</div>
       </div>
 
       <div class="col-md-6">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.password' | siteText }}</label>
-        <input type="password" class="form-control form-control-sm" formControlName="password"
-          [class.is-invalid]="f.password.touched && f.password.invalid" />
-        <div class="invalid-feedback" *ngIf="f.password.touched && f.password.hasError('required')">{{ 'auto.login.signup.signup.component.password_is_required' | siteText }}</div>
-        <div class="invalid-feedback" *ngIf="f.password.touched && f.password.hasError('minlength')">{{ 'auto.login.signup.signup.component.minimum_6_characters' | siteText }}</div>
+        <input [class.gd-signup-invalid]="!!fieldError(f['password'])" [attr.aria-invalid]="!!fieldError(f['password'])" [attr.aria-describedby]="fieldError(f['password']) ? ('gd-password') : null" type="password" class="form-control form-control-sm" formControlName="password" /><div class="gd-field-error" *ngIf="fieldError(f['password']) as problem" [id]="'gd-password'" aria-live="polite">{{problem}}</div>
       </div>
 
       <div class="col-md-6">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.account_type' | siteText }}</label>
-        <select class="form-select form-select-sm" formControlName="role">
+        <select [class.gd-signup-invalid]="!!fieldError(f['role'])" [attr.aria-invalid]="!!fieldError(f['role'])" [attr.aria-describedby]="fieldError(f['role']) ? ('gd-role') : null" class="form-select form-select-sm" formControlName="role">
           <option *ngFor="let r of roles" [value]="r.id">{{r.labelKey | siteText}}</option>
-        </select>
+        </select><div class="gd-field-error" *ngIf="fieldError(f['role']) as problem" [id]="'gd-role'" aria-live="polite">{{problem}}</div>
         <div class="form-text small">{{ 'auto.login.signup.signup.component.admin_role_must_be_granted_by_the_platform' | siteText }}</div>
       </div>
 
       <!-- Social links -->
       <div class="col-12">
-        <label class="form-label d-flex justify-content-between align-items-center small">{{ 'auto.login.signup.signup.component.social_links' | siteText }}<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" (click)="addSocial()">{{ 'auto.login.signup.signup.component.add_link' | siteText }}</button>
+        <label class="form-label d-flex justify-content-between align-items-center small">{{ 'auto.login.signup.signup.component.social_links' | siteText }}<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" [disabled]="socials.length>=20" (click)="addSocial()">{{ 'auto.login.signup.signup.component.add_link' | siteText }}</button>
         </label>
 
         <div *ngFor="let s of socials.controls; let i = index" class="row g-2 align-items-center mb-2">
           <div class="col-md-3">
-            <input class="form-control form-control-sm" [formControl]="socialControl(i, 'label')" [placeholder]="'auto.login.signup.signup.component.instagram' | siteText" />
+            <input [class.gd-signup-invalid]="!!fieldError(socialControl(i, 'label'))" [attr.aria-invalid]="!!fieldError(socialControl(i, 'label'))" [attr.aria-describedby]="fieldError(socialControl(i, 'label')) ? ('gd-label-'+i) : null" class="form-control form-control-sm" [formControl]="socialControl(i, 'label')" [placeholder]="'auto.login.signup.signup.component.instagram' | siteText" /><div class="gd-field-error" *ngIf="fieldError(socialControl(i, 'label')) as problem" [id]="'gd-label-'+i" aria-live="polite">{{problem}}</div>
           </div>
           <div class="col-md-8">
-            <input class="form-control form-control-sm" [formControl]="socialControl(i, 'url')"
-              [placeholder]="'auto.login.signup.signup.component.https_instagram_com_yourname' | siteText" />
+            <input [class.gd-signup-invalid]="!!fieldError(socialControl(i, 'url'))" [attr.aria-invalid]="!!fieldError(socialControl(i, 'url'))" [attr.aria-describedby]="fieldError(socialControl(i, 'url')) ? ('gd-url-'+i) : null" class="form-control form-control-sm" [formControl]="socialControl(i, 'url')"
+              [placeholder]="'auto.login.signup.signup.component.https_instagram_com_yourname' | siteText" /><div class="gd-field-error" *ngIf="fieldError(socialControl(i, 'url')) as problem" [id]="'gd-url-'+i" aria-live="polite">{{problem}}</div>
           </div>
           <div class="col-md-1 text-end">
             <button type="button" class="btn btn-link text-danger p-0" (click)="removeSocial(i)" [title]="'auto.login.signup.signup.component.remove' | siteText">
@@ -81,8 +75,10 @@
       <!-- Photos upload -->
       <div class="col-12">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.photos_optional' | siteText }}</label>
-        <input type="file" class="form-control form-control-sm" (change)="onPhotosInput($event)"
+        <input [class.gd-signup-invalid]="!!photoError" [attr.aria-invalid]="!!photoError" aria-describedby="gd-photo-error" type="file"  class="form-control form-control-sm" (change)="onPhotosInput($event)"
           accept="image/jpeg,image/png,image/webp" [disabled]="sending" />
+        <div id="gd-photo-error" class="gd-field-error" *ngIf="photoError" role="alert">{{photoError}}</div>
+        <button type="button" *ngIf="photoError" (click)="photoError=''">× {{removePhotoText}}</button>
         <div class="form-text small">{{ 'auto.login.signup.signup.component.jpg_png_you_can_add_more_later' | siteText }}</div>
 
         <div class="d-flex flex-wrap gap-2 mt-2" *ngIf="photoUrls.length">
@@ -92,7 +88,7 @@
       </div>
 
       <!-- Firebase-sourced localized versioned acceptance -->
-      <div *ngIf="!customerRegistration" class="col-12"><h2 class="h5">{{legalLabels.conditions}}</h2><p *ngIf="legalLoading" role="status">{{legalLoadingText}}</p><p *ngIf="legalError" role="alert">{{legalError}}</p><button *ngIf="legalError" type="button" class="btn btn-outline-secondary btn-sm mb-2" (click)="loadLegal()">{{retryLegalText}}</button><p>{{legalLabels.signupIntro}} {{legalCatalog?.language}}</p><ul><li *ngFor="let d of legalCatalog?.documents"><a routerLink="/legal" [queryParams]="{role:legalCatalog.role}" target="_blank" rel="noopener">{{d.title}} — {{d.version}}</a></li></ul><label class="form-label" for="legalName">{{legalLabels.name}}</label><input id="legalName" class="form-control" formControlName="legalName" autocomplete="name" maxlength="240"><label class="d-flex gap-2 mt-3"><input type="checkbox" formControlName="adultConfirmed">{{legalLabels.adult}}</label><label class="d-flex gap-2 mt-3"><input type="checkbox" id="acceptTerms" formControlName="acceptTerms">{{legalLabels.agree}}</label><p class="small">{{legalLabels.signIntro}} {{legalLabels.noMarketing}}</p><p class="text-danger" *ngIf="f.acceptTerms.touched && f.acceptTerms.invalid">{{legalLabels.required}}</p></div>
+      <div *ngIf="!customerRegistration" class="col-12"><h2 class="h5">{{legalLabels.conditions}}</h2><p *ngIf="legalLoading" role="status">{{legalLoadingText}}</p><p *ngIf="legalError" role="alert">{{legalError}}</p><button *ngIf="legalError" type="button" class="btn btn-outline-secondary btn-sm mb-2" (click)="loadLegal()">{{retryLegalText}}</button><p>{{legalLabels.signupIntro}} {{legalCatalog?.language}}</p><ul><li *ngFor="let d of legalCatalog?.documents"><a routerLink="/legal" [queryParams]="{role:legalCatalog.role}" target="_blank" rel="noopener">{{d.title}} — {{d.version}}</a></li></ul><label class="form-label" for="legalName">{{legalLabels.name}}</label><input [class.gd-signup-invalid]="!!fieldError(f['legalName'])" [attr.aria-invalid]="!!fieldError(f['legalName'])" [attr.aria-describedby]="fieldError(f['legalName']) ? ('gd-legalName') : null" id="legalName" class="form-control" formControlName="legalName" autocomplete="name" maxlength="240"><div class="gd-field-error" *ngIf="fieldError(f['legalName']) as problem" [id]="'gd-legalName'" aria-live="polite">{{problem}}</div><label class="d-flex gap-2 mt-3"><input [class.gd-signup-invalid]="!!fieldError(f['adultConfirmed'])" [attr.aria-invalid]="!!fieldError(f['adultConfirmed'])" [attr.aria-describedby]="fieldError(f['adultConfirmed']) ? ('gd-adultConfirmed') : null" type="checkbox" formControlName="adultConfirmed">{{legalLabels.adult}}</label><div class="gd-field-error" *ngIf="fieldError(f['adultConfirmed']) as problem" [id]="'gd-adultConfirmed'" aria-live="polite">{{problem}}</div><label class="d-flex gap-2 mt-3"><input [class.gd-signup-invalid]="!!fieldError(f['acceptTerms'])" [attr.aria-invalid]="!!fieldError(f['acceptTerms'])" [attr.aria-describedby]="fieldError(f['acceptTerms']) ? ('gd-acceptTerms') : null" type="checkbox" id="acceptTerms" formControlName="acceptTerms">{{legalLabels.agree}}</label><div class="gd-field-error" *ngIf="fieldError(f['acceptTerms']) as problem" [id]="'gd-acceptTerms'" aria-live="polite">{{problem}}</div><p class="small">{{legalLabels.signIntro}} {{legalLabels.noMarketing}}</p></div>
     </div>
 
     <div *ngIf="submitted && missingFields.length" class="alert alert-warning mt-3" role="alert">
