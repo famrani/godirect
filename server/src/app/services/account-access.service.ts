@@ -1,3 +1,5 @@
+import {gdJoinCustomerSite} from './owner-customers.service.js';
+import {gdDirectoryOwner} from './owner-customers.service.js';
 import {verifiedRegistrationPhone} from './registration-phone.js';
 import {identityVerified, ownerIdentityPath, ownerIdentityRecord, OwnerIdentityService, ownerPublicationChecks} from './owner-identity.service.js';
 import {Storage} from '@google-cloud/storage';
@@ -33,10 +35,11 @@ export function accountRole(value:unknown):AccountRole {
 }
 export function platformAdministrator(user:any,profile:any):boolean{return user?.admin===true||user?.role==='admin'||accountRole(profile?.role)==='admin'||profile?.isAdmin===true||profile?.roles?.admin===true;}
 const fail=(status:number,message:string)=>Object.assign(new Error(message),{status});
+const gdProfilePhoneSchema=z.string().trim().regex(/^(?:|\+33[1-9]\d{8}|\+(?!33)[1-9]\d{7,14})$/);
 const profileSchema=z.object({
   firstname:z.string().trim().max(120).optional(),lastname:z.string().trim().max(120).optional(),
   displayName:z.string().trim().max(240).optional(),country:z.string().max(120).optional(),
-  phone:z.string().trim().regex(/^(?:|\+[1-9]\d{7,14})$/).optional(),address:z.string().trim().max(1000).optional(),
+  phone:gdProfilePhoneSchema.optional(),address:z.string().trim().max(1000).optional(),
   postcode:z.string().trim().max(12).optional(),city:z.string().trim().max(120).optional(),role:z.string().optional(),
   photos:z.array(z.string().max(2000)).max(20).optional(),photoURL:z.string().max(2000).optional(),
   socialnetwork:z.array(z.object({label:z.string().max(120),url:z.string().max(2000)})).max(20).optional(),
@@ -136,7 +139,22 @@ export class AccountAccessService {
     const roles=[...(admin?['admin']:[]),...(delegated.length?['concierge']:[]),...(owner?['assetOwner']:[]),'customer'];
     res.setHeader('Cache-Control','no-store');return res.json({uid:user.uid,primaryRole:roles[0],roles,delegatedAssetCount:delegated.length});
   };
-  getProfile=async(req:Request,res:Response)=>{const u=await this.identity(req),p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};return res.json({firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||''),phone:String(p.phone||''),address:String(p.address||''),postcode:String(p.postcode||''),city:String(p.city||''),email:String(u.email||p.email||'')});};
+  getProfile=async(req:Request,res:Response)=>{const u=await this.identity(req),p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};return res.json({country:String(p.country||''),firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||''),phone:String(p.phone||''),address:String(p.address||''),postcode:String(p.postcode||''),city:String(p.city||''),email:String(u.email||p.email||'')});};
+  async gdDirectoryPhoto(uid:string,avatar:any):Promise<string>{
+    if(avatar?.source==='upload'){
+      if(avatar.objectId){
+        const [bytes]=await this.avatarFile(uid,avatar.objectId).download();
+        return 'data:image/jpeg;base64,'+bytes.toString('base64');
+      }
+      return /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(avatar.photo||'')?avatar.photo:'';
+    }
+    if(avatar?.source==='google'){
+      const account=await this.store.auth.getUser(uid);
+      const url=account.providerData.find(provider=>provider.providerId==='google.com')?.photoURL||'';
+      return /^https:\/\/lh[0-9]+\.googleusercontent\.com\/[^\s]+$/.test(url)?url:'';
+    }
+    return '';
+  }
   private avatarFile(uid:string,id:string){
     if(!/^[a-f0-9-]{36}$/.test(id)||!storageNamespace())throw fail(503,'avatar_storage_unavailable');
     const bucket=process.env.GCS_BUCKET||process.env.GCS_MEDIA_BUCKET;
@@ -254,16 +272,49 @@ export class AccountAccessService {
 
     const ref=this.store.db.ref(`backendusers/${user.uid}`);
     const existing=(await ref.once('value')).val();
+    const candidate={...existing,...input};
+    const addressFields=['address','postcode','city'];
+    const changedAddress=addressFields.some(k=>Object.prototype.hasOwnProperty.call(input,k));
+    for(const key of ['firstname','lastname','phone',...(changedAddress?addressFields:[])]){
+      if(!addressFields.includes(key)&&!Object.prototype.hasOwnProperty.call(input,key))continue;
+      if(gdProfileIssue(candidate,key))throw fail(400,'invalid_profile_'+key);
+    }
     const requested=accountRole(input.role??existing?.role);
     if(requested==='admin'&&accountRole(existing?.role)!=='admin')throw fail(403,'platform_role_cannot_be_self_assigned');
     const allowed=(await this.store.db.ref(`platformConfig/roles/${requested}/selfRegistration`).once('value')).val();
     if(accountRole(existing?.role)!=='admin'&&(!existing||accountRole(existing.role)!==requested)&&allowed!==true)throw fail(403,'role_not_available');
     await new LegalAcceptanceService(this.store).require(user.uid,requested);
+    let source:{site:string,ownerId:string}|undefined;
+    if(requested==='customer' && req.body?.gdAccountSignup===true && !existing?.gdSignupSource){
+      const account=await this.store.auth.getUser(user.uid);
+      const created=Date.parse(account.metadata.creationTime);
+      const age=Date.now()-created;
+      const gdFreshSignup=age>=-60000 && age<=1800000 &&
+        Math.abs(created-Number(user.auth_time)*1000)<=1800000;
+      if(gdFreshSignup && !account.disabled && !existing?.firstname && !existing?.firstName && !existing?.lastname && !existing?.lastName){
+        const host=String(req.headers.host||'').toLowerCase().replace(/:443$/,'');
+        const direct=domainAssetId(host);
+        const entry=req.body?.customerEntry;
+        const trustedHost=!direct && typeof entry==='string' && entry
+          ? req.app?.locals?.gdSignupSiteForEntry?.(entry,host) : '';
+        const site=direct || domainAssetId(trustedHost||'');
+        source={site:'',ownerId:''};
+        if(site){
+          const assets=(await this.store.db.ref('assets').once('value')).val()||{};
+          const alias=(await this.store.db.ref('assetPrefixes/'+site).once('value')).val();
+          const ownerId=gdDirectoryOwner({assets,assetPrefixes:{[site]:alias}},site);
+          if(ownerId && ownerId!==user.uid)source={site,ownerId};
+          else console.warn('[GoDirect signup] unresolved site',site);
+        }
+      }else console.warn('[GoDirect signup] no recent account creation');
+    }
+    
     const now=Date.now();
     const result=await ref.transaction((old:any)=>{
       // Re-evaluate the stored role on every retry; profile editing must not revoke an administrator.
       const role=accountRole(old?.role)==='admin'?'admin':requested==='admin'?accountRole(old?.role):requested;
       return {...(old||{phoneVerificationRequired:true}),...input,
+        ...(source&&!old?.gdSignupSource&&!old?.firstname&&!old?.firstName&&!old?.lastname&&!old?.lastName?{gdSignupSource:source}:{}),
         ...(input.phone!==undefined?{pendingPhoneVerification:input.phone&&input.phone!==verifiedPhone?input.phone:null}:{}),
         role,userId:user.uid,email:user.email||old?.email||'',
         emailverified:user.email_verified===true,provider:old?.provider||user.firebase?.sign_in_provider||'firebase',
@@ -271,6 +322,8 @@ export class AccountAccessService {
     });
     if(!result.committed)throw fail(409,'profile_changed_reload_required');
     const profile=result.snapshot.val();
+    if(req.body?.gdAccountSignup===true && requested==='customer')
+      await gdJoinCustomerSite(this.store,req,user,profile);
     if(accountRole(profile.role)==='assetOwner'){
       await this.store.db.ref(`owners/${user.uid}`).update({uid:user.uid,status:'active'});
       await ref.child('roles/assetOwner').set(true);
@@ -287,4 +340,28 @@ export class AccountAccessService {
     const [uiSnapshot,labelSnapshot]=await Promise.all([this.store.db.ref('uiTranslations').once('value'),this.store.db.ref('publicContent/labels').once('value')]);
     const ui=uiSnapshot.val()||{},labels=labelSnapshot.val()||{};const documentLabels=(await this.store.db.ref('publicContent/documentRequirements/labels').once('value')).val()||{};for(const [lang,copy]of Object.entries<any>(documentLabels)){ui[lang]??={};ui[lang].ui??={};ui[lang].ui.documents=copy;}for(const [lang,copy] of Object.entries<any>(labels)){ui[lang]??={};ui[lang].ui??={};ui[lang].ui.legal={conditions:copy.conditions,faq:copy.faq,contact:copy.contact};}const adminLabels=(await this.store.db.ref('publicContent/legalAdminLabels').once('value')).val()||{};for(const [lang,copy]of Object.entries<any>(adminLabels)){ui[lang]??={};ui[lang].ui??={};ui[lang].ui.legal??={};ui[lang].ui.legal.manage=copy.title;}return res.json(ui);
   };
+}
+
+function gdProfileIssue(p:any,key:string):string {
+ const val=(k:string)=>String(p[k]??'').trim();
+ const v=val(key);
+ if(key==='firstname'||key==='lastname'){
+  if(!v)return 'required';
+  const gdNameCharacters=/^[\p{L}][\p{L}\p{M}]*(?:[.\p{Zs}'’ʼ‐‑–·-]+[\p{L}][\p{L}\p{M}]*)*\.?$/u;
+  if(v.length>120||!gdNameCharacters.test(v))return 'name';
+ }
+ if(key==='phone'&&v){
+  if(v.startsWith('+33'))return /^\+33[1-9]\d{8}$/.test(v)?'':'frPhone';
+  if(!/^\+[1-9]\d{7,14}$/.test(v))return 'phone';
+ }
+ if(['address','postcode','city'].includes(key)&&['address','postcode','city'].some(k=>!!val(k))){
+  if(!v)return 'addressGroup';
+  if(key==='address'&&(v.length>1000||/[<>\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)||!/[\p{L}]/u.test(v)))return 'address';
+  if(key==='city'&&(v.length>120||!/[\p{L}]/u.test(v)||!/^[-\p{L}\p{M}\p{Zs}.'’ʼ‐‑–·()]+$/u.test(v)))return 'city';
+  if(key==='postcode'){
+   if(['FR','FRA','FRANCE'].includes(val('country').toUpperCase())&&!/^\d{5}$/.test(v))return 'frPost';
+   if(!/^[A-Za-z0-9][A-Za-z0-9 -]{1,10}[A-Za-z0-9]$/.test(v)||!/[0-9]/.test(v))return 'postcode';
+  }
+ }
+ return '';
 }

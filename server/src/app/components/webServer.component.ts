@@ -162,6 +162,8 @@ export class WebServerComponent {
     this.app.get('/api/concierge/payments',this.asyncRoute(concierge.payments));
     this.app.get('/api/concierge/customers',this.asyncRoute(concierge.customers));
     this.app.get('/api/owner/customers',this.asyncRoute(this.stripe.customers.list));
+    this.app.post('/api/owner/customers/photos',this.asyncRoute((req,res)=>this.stripe.customers.gdPhotos(req,res,(uid,avatar)=>this.accounts.gdDirectoryPhoto(uid,avatar))));
+    this.app.post('/api/owner/customers/:customerKey/contact',this.asyncRoute(this.stripe.customers.gdDirectoryContact));
     this.app.get('/api/owner/customers/:customerKey',this.asyncRoute(this.stripe.customers.detail));
     this.app.post('/api/owner/bookings/:type/:id/:bookingId/warranty-charges',this.asyncRoute(this.stripe.warranty.charge));
     this.app.post('/api/owner/bookings/:type/:id/:bookingId/warranty-charges/:requestId/reconcile',this.asyncRoute(this.stripe.warranty.reconcile));

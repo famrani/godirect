@@ -1,3 +1,4 @@
+import {gdJoinCustomerSite} from './owner-customers.service.js';
 import {profilePhone,customerPhoneTarget,hasOptionalRegistrationPhone,requiresRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
 import type {Request,Response} from 'express';import type {FirebaseService} from './firebase.service.js';
 const fail=(status:number,code:string)=>Object.assign(Error(code),{status});
@@ -48,6 +49,8 @@ export class AuthSessionService {
   const result=await ref.transaction((old:any)=>{if(blocked(old))return;const base=old||{role:'customer',state:'active',createdTS:now,phoneVerificationRequired:true};const name=String(base.displayName||[base.firstname||base.firstName,base.lastname||base.lastName].filter(Boolean).join(' ')||user.displayName||'').slice(0,240);
    return {...base,...(typeof base.phone!=='string'&&verifiedRegistrationPhone(user.phoneNumber)?{phone:user.phoneNumber}:{}),userId:identity.uid,uid:identity.uid,email:String(user.email||base.email||''),emailverified:user.emailVerified===true,displayName:name,photoURL:String(base.photoURL||user.photoURL||'').slice(0,2000),provider:base.provider||identity.firebase?.sign_in_provider||'firebase',modifiedTS:now};
   },undefined,false);
-  if(!result.committed)throw fail(403,'account_disabled');return res.json(result.snapshot.val());
+  if(!result.committed)throw fail(403,'account_disabled');if(req.body?.gdCustomerLogin===true)
+    await gdJoinCustomerSite(this.store,req,identity,result.snapshot.val());
+  return res.json(result.snapshot.val());
  };
 }

@@ -225,3 +225,8 @@
 }
 .profile-panel h2 { margin: 0 0 .75rem; font-size: 1.15rem; }
 .profile-payment-links { display: flex; flex-wrap: wrap; gap: .65rem; }
+
+:host form [aria-invalid="true"] {border:2px solid #b32037 !important;background:#fff5f5 !important}
+:host form [aria-invalid="true"]:focus {outline:2px solid #b32037;outline-offset:2px}
+:host form .gd-profile-error {display:block;color:#a01429;font-size:max(.85rem,13px);line-height:1.4;margin-top:.25rem;font-weight:500}
+:host form .gd-profile-error:empty {display:none}

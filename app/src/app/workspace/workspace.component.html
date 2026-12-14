@@ -27,7 +27,7 @@
         {{fr('Save your number in Personal information before verifying it.','Enregistre ton numéro dans Informations personnelles avant de le vérifier.')}}
       </p>
       <ng-template #verifySavedPhone>
-        <a *ngIf="access.onOwnerSite;else verifyOnPlatform" class="profile-phone-action" href="/api/customer-entry/start?mode=verify&amp;returnUrl=%2Faccount%2Fprofile">{{fr('Verify by SMS','Vérifier par SMS')}}</a>
+        <a *ngIf="access.onOwnerSite;else verifyOnPlatform" class="profile-phone-action" routerLink="/account/verify-phone" [queryParams]="{verify: 1, returnUrl: '/account/profile'}">{{fr('Verify by SMS','Vérifier par SMS')}}</a>
         <ng-template #verifyOnPlatform><a class="profile-phone-action" routerLink="/account/verify-phone" [queryParams]="phoneVerificationQuery">{{fr('Verify by SMS','Vérifier par SMS')}}</a></ng-template>
       </ng-template>
     </ng-container>
@@ -83,7 +83,7 @@
 <button *ngIf="avatar.photo" type="button" [disabled]="avatarBusy" (click)="updateAvatar('none')">{{fr('Remove photo','Retirer la photo')}}</button>
 <p *ngIf="avatarUnavailable" role="alert">{{fr('Profile photos are unavailable right now.','La photo de profil est indisponible pour le moment.')}}</p>
 <p *ngIf="!avatarUnavailable&&!avatar.googleAvailable">{{fr('Google import requires a linked Google account with a profile photo.','Pour importer une photo, ton compte GoDirect doit être lié à un compte Google qui possède une photo de profil.')}}</p>
-<p *ngIf="avatarNotice" role="status">{{avatarNotice}}</p></section><label>{{t('firstname')}}<input name="firstname" [(ngModel)]="profile.firstname" maxlength="120"></label><label>{{t('lastname')}}<input name="lastname" [(ngModel)]="profile.lastname" maxlength="120"></label><label for="profile-email">Email<input id="profile-email" type="email" autocomplete="email" [value]="profile.email||''" readonly></label>
+<p *ngIf="avatarNotice" role="status">{{avatarNotice}}</p></section><label>{{t('firstname')}}<input [attr.aria-invalid]="profileFieldError('firstname') ? 'true' : 'false'" aria-describedby="gd-field-profile-firstname" (input)="saved=false"  name="firstname" [(ngModel)]="profile.firstname" maxlength="120"><small id="gd-field-profile-firstname" class="gd-profile-error" aria-live="polite">{{profileFieldError('firstname')}}</small></label><label>{{t('lastname')}}<input [attr.aria-invalid]="profileFieldError('lastname') ? 'true' : 'false'" aria-describedby="gd-field-profile-lastname" (input)="saved=false"  name="lastname" [(ngModel)]="profile.lastname" maxlength="120"><small id="gd-field-profile-lastname" class="gd-profile-error" aria-live="polite">{{profileFieldError('lastname')}}</small></label><label for="profile-email">Email<input id="profile-email" type="email" autocomplete="email" [value]="profile.email||''" readonly [attr.aria-invalid]="profileFieldError('email') ? 'true' : 'false'" aria-describedby="gd-field-profile-email"><small id="gd-field-profile-email" class="gd-profile-error" aria-live="polite">{{profileFieldError('email')}}</small></label>
   <span *ngIf="verifiedEmail!==null && profile.email && !emailVerified">
     <button type="button" [disabled]="confirmationBusy" (click)="resendSignupConfirmation()">
       {{confirmationBusy ? fr('Sending…','Envoi…') : fr('Resend confirmation email','Renvoyer le mail de confirmation')}}
@@ -92,11 +92,11 @@
   <span role="status" *ngIf="confirmationNotice">{{confirmationNotice}}</span>
 
 <label for="profile-phone">{{t('phone')}}
-  <input id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32">
+  <input [attr.aria-invalid]="profileFieldError('phone') ? 'true' : 'false'" aria-describedby="gd-field-profile-phone" (input)="saved=false"  id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32"><small id="gd-field-profile-phone" class="gd-profile-error" aria-live="polite">{{profileFieldError('phone')}}</small>
     <small class="gd-contact-sms" *ngIf="phoneVerificationOptional===true">{{fr('Optional. If you enter a number, save it and confirm it by SMS.','Téléphone facultatif. Si vous indiquez un numéro, enregistrez-le puis confirmez-le par SMS.')}}</small>
 </label>
-<label>{{t('address')}}<textarea name="address" [(ngModel)]="profile.address" maxlength="1000"></textarea></label><label>{{fr('Postcode','Code postal')}}<input name="postcode" autocomplete="postal-code" [(ngModel)]="profile.postcode" maxlength="12"></label>
-<label>{{fr('City','Ville')}}<input name="city" autocomplete="address-level2" [(ngModel)]="profile.city" maxlength="120"></label>
+<label>{{t('address')}}<textarea [attr.aria-invalid]="profileFieldError('address') ? 'true' : 'false'" aria-describedby="gd-field-profile-address" (input)="saved=false"  name="address" [(ngModel)]="profile.address" maxlength="1000"></textarea><small id="gd-field-profile-address" class="gd-profile-error" aria-live="polite">{{profileFieldError('address')}}</small></label><label>{{fr('Postcode','Code postal')}}<input [attr.aria-invalid]="profileFieldError('postcode') ? 'true' : 'false'" aria-describedby="gd-field-profile-postcode" (input)="saved=false"  name="postcode" autocomplete="postal-code" [(ngModel)]="profile.postcode" maxlength="12"><small id="gd-field-profile-postcode" class="gd-profile-error" aria-live="polite">{{profileFieldError('postcode')}}</small></label>
+<label>{{fr('City','Ville')}}<input [attr.aria-invalid]="profileFieldError('city') ? 'true' : 'false'" aria-describedby="gd-field-profile-city" (input)="saved=false"  name="city" autocomplete="address-level2" [(ngModel)]="profile.city" maxlength="120"><small id="gd-field-profile-city" class="gd-profile-error" aria-live="polite">{{profileFieldError('city')}}</small></label>
 <p *ngIf="profileValidation" role="status">{{profileValidation}}</p><button [disabled]="loading || !!profileValidation">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
 </ng-container>
 <section *ngIf="createForClient && uid && !needsLogin && !loading" class="booking-revenue">

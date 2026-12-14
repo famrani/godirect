@@ -94,6 +94,7 @@ export class LoginComponent {
       const auth=store.firebaseauth||store.firebaseAuth||store.auth;
       if(!auth)throw Error('La connexion est indisponible. Réessayez.');
       await (auth.signInWithCustomToken?auth.signInWithCustomToken(entry.token):signInWithCustomToken(auth,entry.token));
+      await this.gdRecordCustomerLogin();
       location.replace(siteReturn(entry.returnUrl,location.hostname,'/'));
     }catch(error:any){
       this.openError(error?.status===403?'Ce lien est expiré. Revenez sur la vitrine pour relancer la connexion.':this.normalizeAuthError(error));
@@ -110,6 +111,7 @@ export class LoginComponent {
     this.closeError();
     try {
       await this.session.user();
+      await this.gdRecordCustomerLogin();
       await this.postLoginRedirect();
     } catch (error: any) {
       this.openError(this.normalizeAuthError(error), 'Impossible de reprendre votre parcours');
@@ -161,6 +163,11 @@ export class LoginComponent {
       return 'Too many attempts. Please wait a moment and try again.';
     }
     return rawMessage || 'Authentication failed. Please try again.';
+  }
+
+  private async gdRecordCustomerLogin(){
+    if(portalFor(window.location.hostname)!=='asset')return;
+    await firstValueFrom(this.http.post('/api/me/session',{gdCustomerLogin:true},{headers:await this.session.headers()}));
   }
 
   private async postLoginRedirect() {
@@ -246,6 +253,7 @@ export class LoginComponent {
       // OPTION: you can fetch the user profile here if you need local state
       // const profile = await this.users.loadProfile(); // depends on your lib
 
+      await this.gdRecordCustomerLogin();
       await this.postLoginRedirect();
     } catch (e: any) {
       const message = this.normalizeAuthError(e);
@@ -273,6 +281,7 @@ export class LoginComponent {
       this.loginSvc.mainSvc.setLoggedUser(user);
       try{sessionStorage.setItem('loggedUser',JSON.stringify(user));if(localStorage.getItem('rememberLogin')==='true')localStorage.setItem('loggedUser',JSON.stringify(user));else localStorage.removeItem('loggedUser');}catch{}
 
+      await this.gdRecordCustomerLogin();
       await this.postLoginRedirect();
     } catch (e: any) {
       const code = String(e?.code || '');

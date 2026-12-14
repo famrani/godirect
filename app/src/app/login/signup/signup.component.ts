@@ -61,6 +61,13 @@ function signupRule(key:string):ValidatorFn {
   styleUrls: ['./signup.component.css'],
 })
 export class SignupComponent {
+  private gdDirectorySignupData(profile:any){
+    const target=this.route.snapshot.queryParamMap.get('returnUrl')||'';
+    const customerEntry=target.startsWith('/account/verify-phone?')
+      ? new URLSearchParams(target.slice(target.indexOf('?')+1)).get('customerEntry') : null;
+    return {...profile,gdAccountSignup:true,customerEntry};
+  }
+
   legalCatalog:any;legalLabels:any={};legalError='';private legalLoad=0;private legalLanguageSub:any;
   get customerRegistration(){return registrationRole(this.form?.get('role')?.value)==='customer';}
   legalLoading=false;
@@ -481,7 +488,7 @@ export class SignupComponent {
       await this.legal.accept(signedCatalog,v.legalName,v.adultConfirmed);
 
       // 3) save to RTDB
-      await this.registrationProfile.save(profile,true);
+      await this.registrationProfile.save(this.gdDirectorySignupData(profile),true);
       const avatarWarning=await this.saveSelectedAvatar(uid);
       if(avatarWarning)this.emailActionWarning=[this.emailActionWarning,avatarWarning].filter(Boolean).join(' ');
 
@@ -569,7 +576,7 @@ export class SignupComponent {
       {const catalog=await this.legal.catalog(registrationRole(role));
       if(catalog.bundleHash!==signedCatalog?.bundleHash){await this.router.navigate(['/account/accept-terms'],{queryParams:{role:catalog.role,returnUrl:'/account/verify-phone'}});return;}
       await this.legal.accept(catalog,v.legalName,v.adultConfirmed);}
-      const savedProfile=await this.registrationProfile.save(profile);this.mainSvc.setLoggedUser(savedProfile);
+      const savedProfile=await this.registrationProfile.save(this.gdDirectorySignupData(profile));this.mainSvc.setLoggedUser(savedProfile);
       let googleMessage='';
       this.gdMailSent=false;
       this.verificationRetry=false;

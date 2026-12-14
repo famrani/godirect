@@ -42,7 +42,9 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  get emailVerified(){return !!this.verifiedEmail && this.verifiedEmail===(this.profile.email||'').trim().toLowerCase();}
  savedPhone='';
  normalizePhone(value:string):string {
-  const clean=String(value||'').trim().replace(/[\s().-]/g,'');
+  const raw=String(value||'').trim();
+  const cleaned=raw.replace(/^00/,'+').replace(/^\+33\s*\(0\)/,'+33');
+  const clean=cleaned.replace(/[\s.-]/g,'').replace(/\((\d+)\)/g,'$1');
   return /^0[1-9]\d{8}$/.test(clean)?'+33'+clean.slice(1):clean;
  }
  get phoneVerificationQuery(){
@@ -53,12 +55,33 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  }
  get phoneVerified(){return this.verifiedPhone!==null&&!!this.savedPhone&&this.savedPhone===this.verifiedPhone;}
  get phoneEditPending(){return this.normalizePhone(this.profile.phone)!==this.savedPhone;}
+ private gdProfileEmailProblem():string {
+  const email=String(this.profile.email||'').trim();
+  return email.length<=254 && /^[^\s@<>]+@[^\s@.<>]+(?:\.[^\s@.<>]+)+$/.test(email)
+   ? '' : this.fr('Check your account email with support.','Contactez le support pour corriger l’adresse e-mail du compte.');
+ }
+ profileFieldError(key:string):string {
+  if(key==='email')return this.gdProfileEmailProblem();
+  const p=this.profile;
+  const raw=String(p.phone||'').trim();
+  const normalized=this.normalizePhone(raw);
+  const issue=key==='phone' && raw && (!normalized || /[.-]{2,}|^[.-]|[.-]$/.test(raw))?'phone':gdProfileIssue(key==='phone'?{phone:normalized}:p,key);
+  switch(issue){
+   case 'required':return this.fr('Required field.','Ce champ est obligatoire.');
+   case 'name':return this.fr('Enter a name without digits or symbols.','Saisissez un nom sans chiffres ni symboles inhabituels.');
+   case 'frPhone':return this.fr('Use 9 digits after +33, e.g. +33 6 12 34 56 78.','Après +33, saisissez 9 chiffres sans le zéro initial. Exemple : +33 6 12 34 56 78.');
+   case 'phone':return this.fr('Use 06 12 34 56 78 or an international number with +.','Utilisez 06 12 34 56 78 ou un numéro international commençant par +.');
+   case 'addressGroup':return this.fr('Complete the address, postcode and city, or clear all three.','Renseignez l’adresse, le code postal et la ville, ou laissez les trois champs vides.');
+   case 'address':return this.fr('Enter a street or locality.','Indiquez une voie ou un lieu-dit.');
+   case 'frPost':return this.fr('Enter a 5-digit French postcode.','Un code postal français comporte 5 chiffres.');
+   case 'postcode':return this.fr('Enter a valid postcode with 3 to 12 characters.','Saisissez un code postal de 3 à 12 caractères avec au moins un chiffre.');
+   case 'city':return this.fr('Enter a city without digits.','Indiquez une ville sans chiffres.');
+   default:return '';
+  }
+ }
  get profileValidation():string {
-  const p=this.profile,phone=this.normalizePhone(p.phone),email=String(p.email||'').trim(),address=String(p.address||'').trim(),postcode=String(p.postcode||'').trim(),city=String(p.city||'').trim();
-  if(phone&&!/^\+[1-9]\d{7,14}$/.test(phone))return this.fr('Enter a valid phone number in international format.','Saisissez un numéro de téléphone valide au format international.');
-  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return this.fr('The account email is invalid.','L’adresse e-mail du compte est invalide.');
-  if((address||postcode||city)&&(!address||!/[0-9]/.test(postcode)||!/^[A-Za-z0-9 -]{3,12}$/.test(postcode)||!/[\p{L}]/u.test(city)))return this.fr('Enter the street address, postcode and city.','Renseignez l’adresse, le code postal et la ville.');
-  return '';
+  return ['firstname','lastname','email','phone','address','postcode','city'].some(k=>!!this.profileFieldError(k))
+   ?this.fr('Correct the highlighted fields before saving.','Corrigez les champs en rouge avant d’enregistrer.'):'';
  }
  clickAndBoat:{overallRating:number;sourceUrl:string;reviews:{summary:string;date:string}[]}|null=null;
 
@@ -584,5 +607,35 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  canReview(b:any){return !this.concierge&&!(b.ownerId&&b.ownerId===b.customerId)&&!this.reviewDone.has(this.reviewKey(b))&&['bookings','reservations'].includes(this.kind)&&b.reviewEligible===true&&!b.reviewSubmitted;}
  openReview(b:any){this.reviewRow=b;this.comment='';this.stars=null;this.reviewNotice='';}
  async submitReview(b:any){if(this.reviewBusy||!this.canReview(b)||this.stars===null||!this.reviewScores.includes(this.stars))return;this.reviewBusy=true;try{const result=await firstValueFrom(this.http.put<any>('/api/stay-reviews/'+[b.assetType,b.assetId,b.id||b.bookingId].map(encodeURIComponent).join('/'),{role:this.owner?'owner':'client',rating:Number(this.stars),comments:this.comment},{headers:await this.auth.headers()}));this.reviewDone.add(this.reviewKey(b));b.reviewSubmitted=true;b.reviewLocked=false;b.receivedReview=result.receivedReview;this.reviewRow=null;this.reviewNotice=this.fr('Review saved.','Avis enregistré.');}catch(e:any){if(e?.error?.error==='review_already_exists'){this.reviewDone.add(this.reviewKey(b));this.reviewRow=null;await this.refresh();this.reviewNotice=this.fr('You have already reviewed this booking.','Vous avez déjà laissé un avis pour cette réservation.');}else if(e?.error?.error==='stay_not_finished_or_unpaid')this.reviewNotice=this.fr('The rental must be complete and fully paid.','La location doit être terminée et entièrement réglée.');else this.reviewNotice=this.fr('Unable to save the review.','Impossible d’enregistrer cet avis.');}finally{this.reviewBusy=false;}}
- async save(){if(this.loading||this.profileValidation)return;this.loading=true;this.needsLogin=false;this.error='';this.saved=false;try{if((await this.auth.user()).uid!==this.uid)throw new Error('authentication_changed');const p=this.profile;await firstValueFrom(this.http.put('/api/me/profile',{firstname:p.firstname||'',lastname:p.lastname||'',phone:this.normalizePhone(p.phone),address:(p.address||'').trim(),postcode:(p.postcode||'').trim(),city:(p.city||'').trim(),displayName:[p.firstname,p.lastname].filter(Boolean).join(' ')},{headers:await this.auth.headers()}));this.savedPhone=this.normalizePhone(p.phone);p.phone=this.savedPhone;await this.access.refresh();await this.ownerIdentity?.refresh();this.saved=true;}catch{this.error=this.t('error');}finally{this.loading=false;}}
+ async save(){if(this.loading||this.profileValidation)return;this.loading=true;this.needsLogin=false;this.error='';this.saved=false;try{if((await this.auth.user()).uid!==this.uid)throw new Error('authentication_changed');if(this.profileValidation)return;
+ const p={...this.profile};
+ const gdProfileDraft=JSON.stringify(p);
+ await firstValueFrom(this.http.put('/api/me/profile',{firstname:p.firstname||'',lastname:p.lastname||'',phone:this.normalizePhone(p.phone),address:(p.address||'').trim(),postcode:(p.postcode||'').trim(),city:(p.city||'').trim(),displayName:[p.firstname,p.lastname].filter(Boolean).join(' ')},{headers:await this.auth.headers()}));this.savedPhone=this.normalizePhone(p.phone);await this.access.refresh();await this.ownerIdentity?.refresh();if(JSON.stringify(this.profile)===gdProfileDraft){
+   this.profile.phone=this.savedPhone;
+   this.saved=true;
+ }}catch{this.error=this.t('error');}finally{this.loading=false;}}
+}
+
+function gdProfileIssue(p:any,key:string):string {
+ const val=(k:string)=>String(p[k]??'').trim();
+ const v=val(key);
+ if(key==='firstname'||key==='lastname'){
+  if(!v)return 'required';
+  const gdNameCharacters=/^[\p{L}][\p{L}\p{M}]*(?:[.\p{Zs}'’ʼ‐‑–·-]+[\p{L}][\p{L}\p{M}]*)*\.?$/u;
+  if(v.length>120||!gdNameCharacters.test(v))return 'name';
+ }
+ if(key==='phone'&&v){
+  if(v.startsWith('+33'))return /^\+33[1-9]\d{8}$/.test(v)?'':'frPhone';
+  if(!/^\+[1-9]\d{7,14}$/.test(v))return 'phone';
+ }
+ if(['address','postcode','city'].includes(key)&&['address','postcode','city'].some(k=>!!val(k))){
+  if(!v)return 'addressGroup';
+  if(key==='address'&&(v.length>1000||/[<>\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)||!/[\p{L}]/u.test(v)))return 'address';
+  if(key==='city'&&(v.length>120||!/[\p{L}]/u.test(v)||!/^[-\p{L}\p{M}\p{Zs}.'’ʼ‐‑–·()]+$/u.test(v)))return 'city';
+  if(key==='postcode'){
+   if(['FR','FRA','FRANCE'].includes(val('country').toUpperCase())&&!/^\d{5}$/.test(v))return 'frPost';
+   if(!/^[A-Za-z0-9][A-Za-z0-9 -]{1,10}[A-Za-z0-9]$/.test(v)||!/[0-9]/.test(v))return 'postcode';
+  }
+ }
+ return '';
 }
