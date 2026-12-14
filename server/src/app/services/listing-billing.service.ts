@@ -1,3 +1,4 @@
+import {submitSite,siteEditor,reviewMessage} from './site-review.js';
 import {matchesSite} from './portal-sites.js';
 import {godirectHostnameMode} from './deployment-config.js';
 import {identityVerified, ownerIdentityPath, ownerIdentityRecord, OwnerIdentityService, ownerPublicationChecks} from './owner-identity.service.js';
@@ -7,7 +8,7 @@ import {queueListingUpdate} from './listing-update-notification.js';
 import {queueNotification,queueBookingChange,emitNotification} from './email-notifications.js';
 import {documentsPermitPublication,assetDocumentStatus} from './asset-documents.js';
 import {platformManagement,hasAssetPermission} from './asset-delegation.js';
-import {validPrefix,normalizePrefix,prefixTaken,prefixSuggestions,applyPrefixChange,applyCreation,ownerSitePrefix,renameOwnerSite} from './asset-prefix.js';
+import {validPrefix,normalizePrefix,prefixTaken,prefixSuggestions,applyPrefixChange,applyCreation,ownerSitePrefix} from './asset-prefix.js';
 import {applyListingPhotos} from './listing-photos.js';
 import {ownerStripeTestMode} from './owner-stripe-mode.js';
 import {subscriptionView} from './listing-subscription-view.js';
@@ -81,20 +82,11 @@ export class ListingBillingService{
   if(!validPrefix(prefix))throw fail(400,'invalid_asset_prefix');
   const currentMode=godirectHostnameMode(req.get('host')||'');
   if(currentMode&&godirectHostnameMode(prefix+'.godirect.fr')!==currentMode)throw fail(400,'site_prefix_environment_mismatch');
-  let reason='site_prefix_requires_asset';
-  await this.store.db.ref().once('value');
-  const result=await this.store.db.ref().transaction(root=>{
-   if(root===null)return null;
-   const changed=renameOwnerSite(root,u.uid,prefix);
-   if(changed==='ok')return root;
-   if(changed==='taken')reason='asset_prefix_unavailable';
-  },undefined,false);
-  if(!result.committed||ownerSitePrefix(result.snapshot.val(),u.uid)!==prefix)throw fail(409,reason);
-  return res.json({prefix});
+  return res.json(await submitSite(this.store,u.uid,'prefix',prefix));
  }
- if(req.method==='PUT'&&req.body?.home){const home=z.object({title:z.string().trim().max(100),intro:z.string().trim().max(2500),coverImage:z.string().max(450000).regex(/^(?:data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2})?$/).optional()}).parse(req.body.home);await this.store.db.ref('owners/'+u.uid+'/siteHome').update(home);return res.json({ok:true});}
- if(req.method==='PUT'){const contact=z.object({email:z.union([z.literal(''),z.string().email().max(254)]),phone:z.string().max(40).regex(/^[+0-9 ().-]*$/),address:z.string().max(300)}).parse(req.body);await this.store.db.ref('owners/'+u.uid+'/publicContact').set(contact);return res.json({ok:true});}
- const root=(await this.store.db.ref().once('value')).val();return res.json({prefix:ownerSitePrefix(root,u.uid),canEditPrefix:ASSET_TYPES.some(type=>Object.values<any>(root?.assets?.[type]||{}).some(asset=>asset?.ownerId===u.uid&&!asset.deletedAt)),home:root?.owners?.[u.uid]?.siteHome||{},contact:root?.owners?.[u.uid]?.publicContact||{}});};
+ if(req.method==='PUT'&&req.body?.home){const home=z.object({title:z.string().trim().max(100),intro:z.string().trim().max(2500),coverImage:z.string().max(450000).regex(/^(?:data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2})?$/).optional()}).parse(req.body.home);return res.json(await submitSite(this.store,u.uid,'home',home));}
+ if(req.method==='PUT'){const contact=z.object({email:z.union([z.literal(''),z.string().email().max(254)]),phone:z.string().max(40).regex(/^[+0-9 ().-]*$/),address:z.string().max(300)}).parse(req.body);return res.json(await submitSite(this.store,u.uid,'contact',contact));}
+ const root=(await this.store.db.ref().once('value')).val();return res.json({prefix:ownerSitePrefix(root,u.uid),canEditPrefix:ASSET_TYPES.some(type=>Object.values<any>(root?.assets?.[type]||{}).some(asset=>asset?.ownerId===u.uid&&!asset.deletedAt)),...siteEditor(root,u.uid)});};
  plans=async(_req:Request,res:Response)=>res.json({mode:billingMode(),ownerMode:ownerStripeTestMode()?'test':'live',currency:'EUR',interval:'year',taxBehavior:'inclusive',prices:ANNUAL_PRICES});
  list=async(req:Request,res:Response)=>{const u=await this.user(req);const all=(await this.store.db.ref('assets').once('value')).val()||{};const [bookingsSnap,legacySnap]=await Promise.all([this.store.db.ref('bookings').once('value'),this.store.db.ref('bnBookings').once('value')]);const bookings=bookingsSnap.val()||{},legacy=legacySnap.val()||{};const out=[];for(const t of ASSET_TYPES)for(const [id,a]of Object.entries<any>(all[t]||{})){if(!a||a.deletedAt||a.ownerId!==u.uid)continue;const b=(await this.store.db.ref(`listingBilling/${t}/${id}`).once('value')).val();const impact=listingImpact(a,bookings[t]?.[id],legacy,b,t,id);const moderation=moderationView(a,(await this.store.db.ref(`listingModeration/${t}/${id}`).once('value')).val());let ratings;if(req.query.includeRatings==='1'){
  let timer:ReturnType<typeof setTimeout>|undefined;
@@ -152,7 +144,7 @@ export class ListingBillingService{
    if(!remove){root.listingModeration??={};root.listingModeration[t]??={};root.listingModeration[t][id]={status:'pending',revision:listingRevision(root.assets[t][id]),requestedAt:now,requestedBy:u.uid};}
    if(t==='boat'&&root.bnFleet?.boat?.[id]){const b=root.bnFleet.boat[id];root.bnFleet.boat[id]=remove?{...b,active:false}:{...b,boatName:p!.name,shortDescription:p!.description,boatType:p!.properties.boatType||b.boatType,maxGuests:p!.properties.capacity??b.maxGuests};}
    if(administration){root.managementAudit??={};root.managementAudit[randomUUID()]={action:'listing.edit',actorId:u.uid,ownerId:a.ownerId,assetType:t,assetId:id,at:now};}
-   if(!remove)queueListingUpdate(root,before,root.assets[t][id],t,id,u.uid,saveId);
+   if(!remove)queueListingUpdate(root,before,root.assets[t][id],t,id,u.uid,saveId);if(!remove&&!administration)reviewMessage(root,t,id,u.uid,'Annonce modifiée à modérer · '+id,this.store.db.ref('messageMessages').push().key!);
    return root;
   },undefined,false);
   if(!result.committed||!result.snapshot.val()?.assets?.[t]?.[id])throw fail(reason==='owner_required'?403:409,reason);
@@ -183,7 +175,7 @@ export class ListingBillingService{
      const revision=listingRevision(asset);
      root.listingModeration??={};root.listingModeration[t]??={};
      root.listingModeration[t][id]={status:'pending',revision,requestedAt:now,requestedBy:u.uid};
-     queueNotification(root,{key:revision,kind:'listing.pending',type:t,assetId:id,ownerId:u.uid});
+     queueNotification(root,{key:revision,kind:'listing.pending',type:t,assetId:id,ownerId:u.uid});if(current?.status!=='pending'||current?.revision!==revision)reviewMessage(root,t,id,u.uid,'Annonce à modérer · '+id,this.store.db.ref('messageMessages').push().key!);
     }
    }
    return root;

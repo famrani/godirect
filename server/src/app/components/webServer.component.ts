@@ -195,6 +195,7 @@ export class WebServerComponent {
     this.app.get('/api/listings/:type/:id/visibility',this.asyncRoute(this.billing.visibility));
     this.app.post('/api/platform/admin/listings/:type/:id/moderation',this.asyncRoute(this.accounts.moderateListing));
     this.app.get('/api/platform/admin/assets/:type/:id',this.asyncRoute(this.accounts.platformAsset));
+    this.app.post('/api/platform/admin/site-moderation',this.asyncRoute(this.accounts.gdDecideSite));
     this.app.get('/api/platform/admin/overview',this.asyncRoute(this.accounts.platformOverview));
     this.app.get('/api/me/context',this.asyncRoute(this.accounts.context));
     this.app.get('/api/me/roles',this.asyncRoute(this.accounts.accountRoles));

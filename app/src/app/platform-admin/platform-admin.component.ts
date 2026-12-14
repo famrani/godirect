@@ -35,7 +35,19 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
   if(this.working||!this.selected||(decision==='rejected'&&!this.reason.trim()))return;this.working=true;this.error='';
   const a=this.selected;try{await firstValueFrom(this.http.post(`/api/platform/admin/listings/${encodeURIComponent(a.assetType)}/${encodeURIComponent(a.id)}/moderation`,{decision,revision:a.moderation.revision,reason:this.reason.trim()},{headers:await this.auth.headers()}).pipe(timeout(20000)));if(!this.destroyed){this.selected=null;if(decision==='approved'){this.select('assets');this.success='Annonce validée.';}await this.refresh();}}catch(e:any){if(!this.destroyed){this.error=this.t(e.status===409?'changed':e.status===403?'forbidden':'error');if(e.status===409)this.selected=null;}}finally{if(!this.destroyed)this.working=false;}
  }
- get requestCount(){return (this.data?.assets||[]).filter((a:any)=>!a.archived&&a.moderation?.status==='pending').length;}
+ async gdDecideSite(r:any,decision:string){
+  const reason=String(r.reason||'').trim();
+  if(this.working||this.loading||(decision==='rejected'&&!reason))return;
+  this.working=true;this.error='';
+  try{
+   await firstValueFrom(this.http.post('/api/platform/admin/site-moderation',{ownerId:r.ownerId,revision:r.revision,part:r.part,decision,reason},{headers:await this.auth.headers()}).pipe(timeout(20000)));
+   if(!this.destroyed)await this.refresh();
+  }catch(e:any){
+   if(e.status===409&&!this.destroyed)await this.refresh();
+   this.error=e.status===409?'Demande modifiée ou adresse indisponible. Vérifiez la dernière version.':'Décision non confirmée. Actualisez les demandes.';
+  }finally{this.working=false;}
+ }
+ get requestCount(){return (this.data?.siteReviews?.length||0)+(this.data?.assets||[]).filter((a:any)=>!a.archived&&a.moderation?.status==='pending').length;}
  get visible(){return this.rows.slice(this.page*this.pageSize,(this.page+1)*this.pageSize);}
  get pages(){return Math.max(1,Math.ceil(this.rows.length/this.pageSize));}
  get assetCount(){return (this.data?.assets||[]).filter((a:any)=>!a.archived).length;}

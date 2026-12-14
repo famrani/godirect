@@ -1,3 +1,4 @@
+import {siteQueue,reviewSite} from './site-review.js';
 import {gdJoinCustomerSite} from './owner-customers.service.js';
 import {gdDirectoryOwner} from './owner-customers.service.js';
 import {verifiedRegistrationPhone} from './registration-phone.js';
@@ -73,6 +74,11 @@ export class AccountAccessService {
     }
     res.setHeader('Cache-Control','no-store');return res.json({ownsSite,conciergePermissions:Object.fromEntries(['content','bookings','customers','payments'].map(p=>[p,delegated.some(a=>a.permissions?.[p]===true)])),isConcierge:delegated.length>0,delegatedAssetCount:delegated.length,managementPermissions,uid:user.uid,displayName:String(profile.displayName||[profile.firstname||profile.firstName,profile.lastname||profile.lastName].filter(Boolean).join(' ')||profile.name||profile.username||user.name||user.email||''),role,platformAdmin,ownsAsset,isAssetOwner:role==='assetOwner'||profile.roles?.assetOwner===true||ownsAsset||ASSET_TYPES.some(t=>Object.values<any>(assets[t]||{}).some(a=>a?.ownerId===user.uid)),scope:type&&id?`${type}/${id}`:''});
   };
+  gdDecideSite=async(req:Request,res:Response)=>{
+    const u=await this.identity(req),p=(await this.store.db.ref('backendusers/'+u.uid).once('value')).val();
+    if(!platformAdministrator(u,p))throw fail(403,'platform_admin_required');
+    return res.json(await reviewSite(this.store,u,req.body));
+  };
   platformOverview=async(req:Request,res:Response)=>{
     const user=await this.identity(req);const profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};
     if(!platformAdministrator(user,profile))throw fail(403,'platform_admin_required');
@@ -94,7 +100,7 @@ export class AccountAccessService {
       }
     }
     const ownerRows=[...ownerIds].filter(uid=>{const o=owners[uid]||{},p=profiles[uid]||{};return !/^owner_demo(?:_|$)/i.test(uid)&&o.isDemo!==true&&o.demo!==true&&p.isDemo!==true&&p.demo!==true&&String(o.status||'').toLowerCase()!=='migrated'&&assetRows.some(a=>a.ownerId===uid&&!a.archived);}).sort().map(uid=>{const p=profiles[uid]||{},o=owners[uid]||{},owned=assetRows.filter(a=>a.ownerId===uid);return{uid,name:String(p.displayName||[p.firstname,p.lastname].filter(Boolean).join(' ')||p.email||uid),email:String(p.email||o.email||''),status:String(o.status||'unknown'),assetCount:owned.filter(a=>!a.archived).length,archivedAssetCount:owned.filter(a=>a.archived).length,online:owned.filter(a=>a.public).length,pending:owned.reduce((n,a)=>n+a.pending,0),subscriptions:subscriptions.filter(b=>b.ownerId===uid&&b.entitled).length};});
-    res.setHeader('Cache-Control','no-store');return res.json({generatedAt:new Date().toISOString(),owners:ownerRows,assets:assetRows,subscriptions});
+    res.setHeader('Cache-Control','no-store');return res.json({generatedAt:new Date().toISOString(),siteReviews:siteQueue((await this.store.db.ref('siteModeration').once('value')).val(),owners,profiles),owners:ownerRows,assets:assetRows,subscriptions});
   };
   platformAsset=async(req:Request,res:Response)=>{
     const user=await this.identity(req),profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};

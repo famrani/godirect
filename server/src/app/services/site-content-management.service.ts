@@ -1,3 +1,4 @@
+import {reviewMessage} from './site-review.js';
 import {queueListingUpdate} from './listing-update-notification.js';
 import {queueNotification} from './email-notifications.js';
 import {hasAssetPermission,assetPermission} from './asset-delegation.js';
@@ -85,7 +86,7 @@ export class SiteContentManagementService {
    if(body.outings){root.bnOutings??={};root.bnOutings[type]??={};const previous=root.bnOutings[type][id]||{};for(const [slug,o]of Object.entries<any>(body.outings))previous[slug]={...(previous[slug]||{}),...o,ownerId:asset.ownerId,boatId:id};root.bnOutings[type][id]=previous;}
    if(photo){persistPhoto(root,type,id,photo);if(type==='boat')asset.siteContentRevision=createHash('sha256').update(JSON.stringify(root.siteContent?.boat?.[id]||{})).digest('hex');}
    if(type==='boat'&&(body.siteContent||body.pricing||body.outings||photo))asset.siteContentRevision=createHash('sha256').update(JSON.stringify({site:root.siteContent?.boat?.[id]||{},pricing:root.bnPricingModel?.boat?.[id]||{},outings:root.bnOutings?.boat?.[id]||{}})).digest('hex');
-   root.listingModeration??={};root.listingModeration[type]??={};root.listingModeration[type][id]={status:'pending',revision:listingRevision(asset),requestedAt:now,requestedBy:user.uid};asset.updatedAt=now;root.managementAudit??={};root.managementAudit[auditId]={actorId:user.uid,ownerId:asset.ownerId,assetType:type,assetId:id,action:'content.save',at:now};queueListingUpdate(root,before,asset,type,id,user.uid,auditId);return root;
+   root.listingModeration??={};root.listingModeration[type]??={};root.listingModeration[type][id]={status:'pending',revision:listingRevision(asset),requestedAt:now,requestedBy:user.uid};asset.updatedAt=now;root.managementAudit??={};root.managementAudit[auditId]={actorId:user.uid,ownerId:asset.ownerId,assetType:type,assetId:id,action:'content.save',at:now};queueListingUpdate(root,before,asset,type,id,user.uid,auditId);if(user.uid===asset.ownerId)reviewMessage(root,type,id,user.uid,'Contenu de l’annonce à modérer · '+id,this.store.db.ref('messageMessages').push().key!);return root;
   },undefined,false);
   if(!result.committed)throw fail(409,error);
   res.setHeader('Cache-Control','no-store');return res.json({ok:true,revision:listingRevision(result.snapshot.val()?.assets?.[type]?.[id]),moderation:'pending',...(photo?{photo,media:result.snapshot.val()?.assets?.[type]?.[id]?.media}: {})});
