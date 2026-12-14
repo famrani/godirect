@@ -1,4 +1,5 @@
-import {linkWithCredential, PhoneAuthProvider, RecaptchaVerifier, sendEmailVerification, updatePhoneNumber} from 'firebase/auth';
+import {signupConfirmation} from '../services/signup-confirmation';
+import {linkWithCredential, PhoneAuthProvider, RecaptchaVerifier, updatePhoneNumber} from 'firebase/auth';
 import {StoreDbService} from 'godigital-lib';
 import {CommonModule} from '@angular/common';
 import {HttpClient} from '@angular/common/http';
@@ -87,7 +88,7 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
     this.error='';
     this.notice='';
     try {
-      await sendEmailVerification(await this.auth.user());
+      await signupConfirmation(this.http,await this.auth.user(),this.language.currentLanguage);
       this.notice=this.copy('Ouvrez le lien reçu par e-mail, puis actualisez les vérifications.', 'Open the link sent to your email, then refresh verification status.');
     } catch {
       this.error=this.copy('Impossible d’envoyer le lien. Réessayez.', 'Could not send the link. Please retry.');

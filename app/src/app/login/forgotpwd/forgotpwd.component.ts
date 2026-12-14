@@ -1,50 +1,32 @@
-import { Component } from '@angular/core';
-import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { UsersService } from 'godigital-lib';
-//import { Modal } from 'bootstrap';
-declare var $: any;
+import {Component,ChangeDetectorRef} from '@angular/core';
+import {FormControl,Validators} from '@angular/forms';
+import {HttpClient} from '@angular/common/http';
+import {LanguageService} from '../../services/language.service';
+import {requestPasswordReset} from '../request-password-reset';
 
 @Component({
-  standalone: false,
-  selector: 'app-forgotpwd',
-  templateUrl: './forgotpwd.component.html'
+  standalone:false, selector:'app-forgotpwd',
+  templateUrl:'./forgotpwd.component.html',styleUrls:['./forgotpwd.component.css']
 })
 export class ForgotPasswordComponent {
-  sending = false;
-  success = false;
-  error?: string;
-  forgotpwdForm: FormGroup;
-
-  constructor(private fb: FormBuilder, private users: UsersService) {
-    this.forgotpwdForm = this.fb.group({
-      email: ['', [Validators.required, Validators.email]],
-    });
-
-
+  readonly email=new FormControl('',{nonNullable:true,validators:[Validators.required,Validators.email,Validators.maxLength(254),Validators.pattern(/^[^\s@]+@[^\s@]+\.[^\s@.]+$/)]});
+  sending=false;
+  done=false;
+  error=false;
+  constructor(private http:HttpClient,public language:LanguageService,private cd:ChangeDetectorRef){}
+  get invalid(){return this.email.invalid && (this.email.touched||this.email.dirty);}
+  get fr(){return this.language.currentLanguage==='fr';}
+  async submit(){
+    if(this.sending||this.done)return;
+    this.email.setValue(this.email.value.trim());
+    this.email.markAsTouched();
+    if(this.email.invalid)return;
+    this.sending=true;
+    this.error=false;
+    try{
+      await requestPasswordReset(this.http,this.email.value,this.language.currentLanguage);
+      this.done=true;
+    }catch{this.error=true;}
+    finally{this.sending=false;this.cd.markForCheck();}
   }
-
-  async forgotpwd() {
-    if (this.forgotpwdForm.invalid) return;
-
-    this.sending = true;
-    try {
-      const email = this.forgotpwdForm.value.email!;
-      await this.users.resetPwdUser(email);
-
-      // Show confirmation modal
-      const modalEl = document.getElementById('resetModal');
-
-      if (modalEl) {
-        $('#resetModal').modal('show');
-      }
-
-      this.forgotpwdForm.reset();
-    } catch (e: any) {
-      alert('Error sending reset email: ' + (e.message || e));
-    } finally {
-      this.sending = false;
-    }
-  }
-
-  get f() { return this.forgotpwdForm.controls; }
 }

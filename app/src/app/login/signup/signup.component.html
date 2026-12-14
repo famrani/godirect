@@ -6,7 +6,7 @@
     <p class="text-muted small mb-4">{{ 'auto.login.signup.signup.component.prepare_your_charter_manage_your_details_and_confi' | siteText }}</p>
   </div>
 
-  <div *ngIf="success" class="alert alert-success py-2">{{ 'auto.login.signup.signup.component.account_created_successfully_please_check_your_inb' | siteText }}</div>
+
 
   <form [formGroup]="form" (ngSubmit)="signupWithEmail()" novalidate>
     <div class="row g-3">
@@ -35,7 +35,8 @@
 
       <div class="col-md-6">
         <label class="form-label small mb-1">{{phoneLabel}}</label>
-        <input [class.gd-signup-invalid]="!!fieldError(f['phone'])" [attr.aria-invalid]="!!fieldError(f['phone'])" [attr.aria-describedby]="fieldError(f['phone']) ? ('gd-phone') : null" class="form-control form-control-sm" formControlName="phone" type="tel" autocomplete="tel" placeholder="+33 6 ..." /><div class="gd-field-error" *ngIf="fieldError(f['phone']) as problem" [id]="'gd-phone'" aria-live="polite">{{problem}}</div>
+        <p *ngIf="customerRegistration" id="gd-sms-info" class="small mb-2">{{phoneHint}}</p>
+        <input [class.gd-signup-invalid]="!!fieldError(f['phone'])" [attr.aria-invalid]="!!fieldError(f['phone'])" [attr.aria-describedby]="(customerRegistration ? 'gd-sms-info' : '') + (fieldError(f['phone']) ? ' gd-phone' : '')" class="form-control form-control-sm" formControlName="phone" type="tel" autocomplete="tel" placeholder="+33 6 ..." /><div class="gd-field-error" *ngIf="fieldError(f['phone']) as problem" [id]="'gd-phone'" aria-live="polite">{{problem}}</div>
       </div>
 
       <div class="col-md-6">
@@ -88,7 +89,7 @@
       </div>
 
       <!-- Firebase-sourced localized versioned acceptance -->
-      <div *ngIf="!customerRegistration" class="col-12"><h2 class="h5">{{legalLabels.conditions}}</h2><p *ngIf="legalLoading" role="status">{{legalLoadingText}}</p><p *ngIf="legalError" role="alert">{{legalError}}</p><button *ngIf="legalError" type="button" class="btn btn-outline-secondary btn-sm mb-2" (click)="loadLegal()">{{retryLegalText}}</button><p>{{legalLabels.signupIntro}} {{legalCatalog?.language}}</p><ul><li *ngFor="let d of legalCatalog?.documents"><a routerLink="/legal" [queryParams]="{role:legalCatalog.role}" target="_blank" rel="noopener">{{d.title}} — {{d.version}}</a></li></ul><label class="form-label" for="legalName">{{legalLabels.name}}</label><input [class.gd-signup-invalid]="!!fieldError(f['legalName'])" [attr.aria-invalid]="!!fieldError(f['legalName'])" [attr.aria-describedby]="fieldError(f['legalName']) ? ('gd-legalName') : null" id="legalName" class="form-control" formControlName="legalName" autocomplete="name" maxlength="240"><div class="gd-field-error" *ngIf="fieldError(f['legalName']) as problem" [id]="'gd-legalName'" aria-live="polite">{{problem}}</div><label class="d-flex gap-2 mt-3"><input [class.gd-signup-invalid]="!!fieldError(f['adultConfirmed'])" [attr.aria-invalid]="!!fieldError(f['adultConfirmed'])" [attr.aria-describedby]="fieldError(f['adultConfirmed']) ? ('gd-adultConfirmed') : null" type="checkbox" formControlName="adultConfirmed">{{legalLabels.adult}}</label><div class="gd-field-error" *ngIf="fieldError(f['adultConfirmed']) as problem" [id]="'gd-adultConfirmed'" aria-live="polite">{{problem}}</div><label class="d-flex gap-2 mt-3"><input [class.gd-signup-invalid]="!!fieldError(f['acceptTerms'])" [attr.aria-invalid]="!!fieldError(f['acceptTerms'])" [attr.aria-describedby]="fieldError(f['acceptTerms']) ? ('gd-acceptTerms') : null" type="checkbox" id="acceptTerms" formControlName="acceptTerms">{{legalLabels.agree}}</label><div class="gd-field-error" *ngIf="fieldError(f['acceptTerms']) as problem" [id]="'gd-acceptTerms'" aria-live="polite">{{problem}}</div><p class="small">{{legalLabels.signIntro}} {{legalLabels.noMarketing}}</p></div>
+      <div class="col-12 gd-terms"><h2 class="h5">{{legalLabels.conditions}}</h2><p *ngIf="legalLoading" role="status">{{legalLoadingText}}</p><p *ngIf="legalError" role="alert">{{legalError}}</p><button *ngIf="legalError" type="button" class="btn btn-outline-secondary btn-sm mb-2" (click)="loadLegal()">{{retryLegalText}}</button><p>{{legalLabels.signupIntro}} {{legalCatalog?.language}}</p><ul><li *ngFor="let d of legalCatalog?.documents"><a class="gd-document" routerLink="/legal" [queryParams]="{role:legalCatalog.role}" target="_blank" rel="noopener">{{d.title}} — {{d.version}}</a></li></ul><label class="form-label" for="legalName">{{signatureLabel}}</label><input [class.gd-signup-invalid]="!!fieldError(f['legalName'])" [attr.aria-invalid]="!!fieldError(f['legalName'])" [attr.aria-describedby]="fieldError(f['legalName']) ? ('gd-legalName') : null" id="legalName" class="form-control" formControlName="legalName" autocomplete="name" maxlength="240"><div class="gd-field-error" *ngIf="fieldError(f['legalName']) as problem" [id]="'gd-legalName'" aria-live="polite">{{problem}}</div><label class="d-flex gap-2 mt-3"><input [class.gd-signup-invalid]="!!fieldError(f['adultConfirmed'])" [attr.aria-invalid]="!!fieldError(f['adultConfirmed'])" [attr.aria-describedby]="fieldError(f['adultConfirmed']) ? ('gd-adultConfirmed') : null" type="checkbox" formControlName="adultConfirmed">{{legalLabels.adult}}</label><div class="gd-field-error" *ngIf="fieldError(f['adultConfirmed']) as problem" [id]="'gd-adultConfirmed'" aria-live="polite">{{problem}}</div><label class="d-flex gap-2 mt-3"><input [class.gd-signup-invalid]="!!fieldError(f['acceptTerms'])" [attr.aria-invalid]="!!fieldError(f['acceptTerms'])" [attr.aria-describedby]="fieldError(f['acceptTerms']) ? ('gd-acceptTerms') : null" type="checkbox" id="acceptTerms" formControlName="acceptTerms">{{legalLabels.agree}}</label><div class="gd-field-error" *ngIf="fieldError(f['acceptTerms']) as problem" [id]="'gd-acceptTerms'" aria-live="polite">{{problem}}</div><p class="small">{{legalLabels.signIntro}} {{legalLabels.noMarketing}}</p></div>
     </div>
 
     <div *ngIf="submitted && missingFields.length" class="alert alert-warning mt-3" role="alert">
@@ -107,7 +108,7 @@
   <div class="text-center text-muted my-3 small">{{ 'auto.login.signup.signup.component.or' | siteText }}</div>
 
   <div class="d-grid">
-    <button class="btn btn-outline-dark btn-sm rounded-pill" (click)="signupWithGoogle()" [disabled]="sending || (!customerRegistration && (!legalCatalog?.accepting || !form.value.acceptTerms || !form.value.adultConfirmed || f.legalName.invalid))">
+    <button class="btn btn-outline-dark btn-sm rounded-pill" (click)="signupWithGoogle()" [disabled]="sending || (!legalCatalog?.accepting || !form.value.acceptTerms || !form.value.adultConfirmed || f.legalName.invalid)">
       <span class="d-inline-flex align-items-center gap-2">
         <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="16" height="16" alt="">{{ 'auto.login.signup.signup.component.continue_with_google' | siteText }}</span>
     </button>
@@ -141,21 +142,13 @@
   </div>
 </div>
 <!-- Success Modal -->
-<div class="modal-backdrop fade show" *ngIf="showSuccessModal"></div>
-<div class="modal d-block" tabindex="-1" role="dialog" *ngIf="showSuccessModal" (click)="closeSuccessModal()">
-  <div class="modal-dialog modal-dialog-centered" role="document" (click)="$event.stopPropagation()">
-    <div class="modal-content">
-      <div class="modal-header py-2">
-        <h5 class="modal-title">{{ successModalTitle }}</h5>
-        <button type="button" class="btn-close" [attr.aria-label]="'auto.login.signup.signup.component.close' | siteText" (click)="closeSuccessModal()"></button>
-      </div>
-      <div class="modal-body">
-        <p class="mb-0">{{ successModalMessage }}<br><br><strong>{{ 'auto.login.signup.signup.component.please_also_check_your_junk_spam_folder' | siteText }}</strong></p>
-      </div>
-      <div class="modal-footer py-2">
-        <button *ngIf="verificationRetry" type="button" class="btn btn-sm btn-outline-secondary" [disabled]="verificationBusy" (click)="retryVerification()">{{verificationRetryText}}</button>
-        <button type="button" class="btn btn-sm btn-dark" (click)="closeSuccessModal()">{{ 'auto.login.signup.signup.component.go_to_login' | siteText }}</button>
-      </div>
-    </div>
+<dialog #gdSignupDialog aria-labelledby="gd-signup-title" (cancel)="$event.preventDefault()"
+ style="width:min(92vw,420px);margin:auto;padding:24px;border:1px solid #c8dcd4;border-radius:20px;background:white;color:#173b36;box-shadow:0 12px 48px #102e3640;text-align:left">
+  <h2 id="gd-signup-title" style="font-size:1.35rem">{{successModalTitle}}</h2>
+  <p aria-live="polite" style="overflow-wrap:anywhere">{{successModalMessage}}</p>
+  <p *ngIf="gdMailSent">{{gdSpamHint}}</p>
+  <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end">
+    <button type="button" class="btn btn-outline-secondary" *ngIf="verificationRetry" [disabled]="verificationBusy" (click)="retryVerification()">{{verificationRetryText}}</button>
+    <button type="button" class="btn btn-dark" [disabled]="verificationBusy" (click)="closeSuccessModal()">{{gdContinue}}</button>
   </div>
-</div>
+</dialog>

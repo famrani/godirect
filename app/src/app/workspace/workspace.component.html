@@ -22,7 +22,7 @@
     <h2>{{fr('Verification status','État des vérifications')}}</h2>
     <p *ngIf="profile.email">{{profile.email}} · {{verifiedEmail===null ? fr('Verification status unavailable','Statut de vérification indisponible') : emailVerified ? fr('Email verified','E-mail vérifié') : fr('Email not verified','E-mail non vérifié')}}</p>
     <p *ngIf="phoneVerified" class="profile-verified">✓ {{fr('Phone verified','Téléphone vérifié')}}</p>
-    <ng-container *ngIf="phoneVerificationOptional===false && verifiedPhone!==null && !phoneVerified">
+    <ng-container *ngIf="(phoneVerificationOptional===false || !!savedPhone) && verifiedPhone!==null && !phoneVerified">
       <p *ngIf="!profile.phone || phoneEditPending; else verifySavedPhone">
         {{fr('Save your number in Personal information before verifying it.','Enregistre ton numéro dans Informations personnelles avant de le vérifier.')}}
       </p>
@@ -93,6 +93,7 @@
 
 <label for="profile-phone">{{t('phone')}}
   <input id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32">
+    <small class="gd-contact-sms" *ngIf="phoneVerificationOptional===true">{{fr('Optional. If you enter a number, save it and confirm it by SMS.','Téléphone facultatif. Si vous indiquez un numéro, enregistrez-le puis confirmez-le par SMS.')}}</small>
 </label>
 <label>{{t('address')}}<textarea name="address" [(ngModel)]="profile.address" maxlength="1000"></textarea></label><label>{{fr('Postcode','Code postal')}}<input name="postcode" autocomplete="postal-code" [(ngModel)]="profile.postcode" maxlength="12"></label>
 <label>{{fr('City','Ville')}}<input name="city" autocomplete="address-level2" [(ngModel)]="profile.city" maxlength="120"></label>

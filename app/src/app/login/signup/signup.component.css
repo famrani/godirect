@@ -286,3 +286,9 @@ a:hover {
 }
 :host form .gd-signup-invalid:focus { outline: 2px solid #ba2033; outline-offset: 3px; }
 :host form .gd-field-error { color: #a01527; font-size: max(.875rem, 13px); margin-top: 5px; line-height: 1.4; }
+
+:host .gd-terms {border-top:1px solid #cbdcd7;padding-top:1rem}
+:host .gd-terms ul {list-style:none;padding:0}
+:host .gd-terms .gd-document {display:inline-block;color:#143d34;background:#eef7f3;border:1px solid #85a99f;border-radius:.65rem;padding:.65rem .85rem;text-decoration:none;margin:.25rem 0;font-weight:600}
+:host .gd-terms .gd-document:hover {background:#dcefe6}
+:host .gd-terms input[type=checkbox] {width:1.15rem;height:1.15rem;flex:none;accent-color:#143d34}

@@ -11,13 +11,30 @@ export function hasOptionalRegistrationPhone(profile:any): boolean {
     !profile.isAdmin&&!profile.roles?.admin&&!profile.roles?.assetOwner&&!profile.roles?.concierge&&!profile.roles?.serviceProvider;
 }
 
+export function profilePhone(profile:any, fallback:string):string {
+ const saved=profile?.phone;
+ if(typeof saved!=='string')return fallback;
+ const clean=saved.trim().replace(/[\s().-]/g,'');
+ return /^0[1-9]\d{8}$/.test(clean)?'+33'+clean.slice(1):clean;
+}
+export function customerPhoneTarget(profile:any):string {
+  return profilePhone(profile,'');
+}
+
 export function requiresRegistrationPhone(profile: any): boolean {
   return !hasOptionalRegistrationPhone(profile) && (!profile || profile.phoneVerificationRequired === true);
 }
 
 export async function assertRegistrationPhone(store: FirebaseService, identity: {uid: string; phone_number?: string}) {
   const profile = (await store.db.ref('backendusers/'+identity.uid).once('value')).val();
-  if(hasOptionalRegistrationPhone(profile))return;
+  if(hasOptionalRegistrationPhone(profile)){
+    const target=customerPhoneTarget(profile);
+    if(!target)return;
+    if(!profile.pendingPhoneVerification&&verifiedRegistrationPhone(identity.phone_number)===target)return;
+    const account=await store.auth.getUser(identity.uid);
+    if(!account.disabled&&verifiedRegistrationPhone(account.phoneNumber)===target)return;
+    throw Object.assign(Error('phone_verification_required'),{status:403});
+  }
   const pending=verifiedRegistrationPhone(profile?.pendingPhoneVerification);
   if (!pending && (!requiresRegistrationPhone(profile)||verifiedRegistrationPhone(identity.phone_number))) return;
   const user = await store.auth.getUser(identity.uid);

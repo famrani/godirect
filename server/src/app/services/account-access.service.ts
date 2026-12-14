@@ -1,4 +1,4 @@
-import {hasOptionalRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
+import {verifiedRegistrationPhone} from './registration-phone.js';
 import {identityVerified, ownerIdentityPath, ownerIdentityRecord, OwnerIdentityService, ownerPublicationChecks} from './owner-identity.service.js';
 import {Storage} from '@google-cloud/storage';
 import {storageNamespace,storageObjectPath} from './storage-namespace.js';
@@ -264,8 +264,7 @@ export class AccountAccessService {
       // Re-evaluate the stored role on every retry; profile editing must not revoke an administrator.
       const role=accountRole(old?.role)==='admin'?'admin':requested==='admin'?accountRole(old?.role):requested;
       return {...(old||{phoneVerificationRequired:true}),...input,
-        ...(hasOptionalRegistrationPhone({...old,role}) ? {pendingPhoneVerification:null} :
-            input.phone!==undefined?{pendingPhoneVerification:input.phone&&input.phone!==verifiedPhone?input.phone:null}:{}),
+        ...(input.phone!==undefined?{pendingPhoneVerification:input.phone&&input.phone!==verifiedPhone?input.phone:null}:{}),
         role,userId:user.uid,email:user.email||old?.email||'',
         emailverified:user.email_verified===true,provider:old?.provider||user.firebase?.sign_in_provider||'firebase',
         state:old?.state||'active',createdTS:old?.createdTS||now,modifiedTS:now};

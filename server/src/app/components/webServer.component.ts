@@ -1,3 +1,4 @@
+import {createPasswordResetHandler} from '../services/password-reset.js';
 import {registrationPhoneGuard} from '../services/registration-phone.js';
 import {OwnerIdentityService} from '../services/owner-identity.service.js';
 import {PlatformRentalPayment} from '../services/platform-rental-payment.js';
@@ -117,6 +118,7 @@ export class WebServerComponent {
     this.app.post('/api/contact',express.json({limit:'32kb'}),this.asyncRoute(createContactHandler(undefined,slug=>ownerContactRecipient(this.accounts.store,slug))));
     this.app.use(express.json({ limit: '2mb' }));
     this.app.use(express.urlencoded({ extended: true }));
+    this.app.post('/api/account/password-reset',this.asyncRoute(createPasswordResetHandler(this.accounts.store)));
     this.app.use('/api',registrationPhoneGuard(this.accounts.store));
     installManagementEntry(this.app,this.accounts.store,express.urlencoded({extended:false,limit:'1kb'}));
     installPush(this.app,this.accounts.store,()=>!!this.messaging?.ready);

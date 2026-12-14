@@ -1,13 +1,7 @@
-import {hasOptionalRegistrationPhone,requiresRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
+import {profilePhone,customerPhoneTarget,hasOptionalRegistrationPhone,requiresRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
 import type {Request,Response} from 'express';import type {FirebaseService} from './firebase.service.js';
 const fail=(status:number,code:string)=>Object.assign(Error(code),{status});
 const blocked=(p:any)=>['disabled','blocked','suspended','deleted'].includes(String(p?.state||'').toLowerCase());
-function profilePhone(profile:any, fallback:string):string {
- const saved=profile?.phone;
- if(typeof saved!=='string')return fallback;
- const clean=saved.trim().replace(/[\s().-]/g,'');
- return /^0[1-9]\d{8}$/.test(clean)?'+33'+clean.slice(1):clean;
-}
 /** Authentication metadata only. Business roles, Stripe links and legal acceptance are never client inputs. */
 export class AuthSessionService {
  constructor(private store:FirebaseService){}
@@ -34,11 +28,14 @@ export class AuthSessionService {
    }
    profile=result.snapshot.val();
   }
-  const target=profilePhone(profile,phone);
+  const optional=hasOptionalRegistrationPhone(profile);
+  const target=optional?customerPhoneTarget(profile):profilePhone(profile,phone);
   const verified=!!phone&&target===phone;
   return res.setHeader('Cache-Control','no-store').json({
+   canRestoreCustomer:!profile && !identity.admin && !user.customClaims?.admin &&
+     [identity.role,user.customClaims?.role].every(r=>!r||r==='customer'),
    phoneVerificationOptional:hasOptionalRegistrationPhone(profile),
-   required:!hasOptionalRegistrationPhone(profile)&&!verified&&(!!target||requiresRegistrationPhone(profile)),
+   required:!verified&&(!!target||requiresRegistrationPhone(profile)),
    verified,
    phone:target
   });

@@ -1,7 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {domainScope} from './portal-sites.js';
 import {isTestSite,portalFor} from './portal-policy.js';
-import {hasOptionalRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
+import {customerPhoneTarget,hasOptionalRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
 
 const centralOrigin=(host:string)=>isTestSite(host)?'https://test-platform.godirect.fr':'https://godirect.fr';
 const randomCode=()=>randomBytes(32).toString('hex');
@@ -50,7 +50,10 @@ export function installCustomerEntry(app:any,store:any){
   ]);
   if(['disabled','blocked','suspended','deleted'].includes(String(profile?.state||'').toLowerCase()))return res.sendStatus(403);
   if(user.disabled)return res.sendStatus(403);
-  if(!hasOptionalRegistrationPhone(profile)&&(!verifiedRegistrationPhone(user.phoneNumber)||profile?.pendingPhoneVerification&&profile.pendingPhoneVerification!==user.phoneNumber))return res.status(403).json({error:'phone_verification_required'});
+  const confirmed=verifiedRegistrationPhone(user.phoneNumber);
+  const target=customerPhoneTarget(profile);
+  if(hasOptionalRegistrationPhone(profile) ? (!!target && confirmed!==target) :
+     (!confirmed || (profile?.pendingPhoneVerification && profile.pendingPhoneVerification!==confirmed)))return res.status(403).json({error:'phone_verification_required'});
   if(pending.get(key)!==flow||flow.uid&&flow.uid!==identity.uid)return res.sendStatus(403);
   flow.uid=identity.uid;
   flow.expires=Date.now()+60_000;

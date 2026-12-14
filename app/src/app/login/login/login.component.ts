@@ -1,3 +1,5 @@
+import {requestPasswordReset} from '../request-password-reset';
+import {gdPhonePolicy} from '../../services/gd-phone-policy';
 import {signInWithCustomToken} from 'firebase/auth';
 import {adminLoginDestination, isLegacySpacesUrl} from '../../services/login-destination';
 import {AssetAccessService} from '../../services/asset-access.service';
@@ -179,7 +181,7 @@ export class LoginComponent {
       await this.openLoginDestination(target);
       return;
     }
-    const status=await firstValueFrom(this.http.get<{required:boolean}>('/api/me/phone-verification',{headers:await this.session.headers()}));
+    const status=await gdPhonePolicy(this.http,await this.session.headers());
     if(status.required&&!/^\/account\/verify-phone(?:[/?#]|$)/.test(target)){
       const verificationUrl = this.router.serializeUrl(this.router.createUrlTree(['/account/verify-phone'], {
         queryParams: {returnUrl: target}
@@ -322,7 +324,7 @@ export class LoginComponent {
     }
     this.resetSending = true;
     try {
-      await this.users.resetPwdUser(this.resetEmail);
+      await requestPasswordReset(this.http,this.resetEmail);
       this.resetSent = true;
     } catch (e: any) {
       this.openError(e?.message || 'Failed to send reset email.', 'Password reset');

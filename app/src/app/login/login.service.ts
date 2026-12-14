@@ -1,3 +1,4 @@
+import {requestPasswordReset} from './request-password-reset';
 /* eslint-disable @typescript-eslint/member-ordering */
 /* eslint-disable @typescript-eslint/naming-convention */
 /* eslint-disable max-len */
@@ -63,15 +64,15 @@ export class LoginService {
   }
 
   forgotPwd(emailPwdRecovery) {
-    this.usersSvc.resetPwdUser(emailPwdRecovery).then(
+    requestPasswordReset(this.http,emailPwdRecovery).then(
       () => {
         this.localUtilsSvc.showModalNoButton('password reset',
-          'An email for recovering your password has been sent to this email adress.');
+          'If the account exists, check your inbox for a password reset link.');
         this.router.navigate(['/login']);
       },
       error => {
         this.localUtilsSvc.showModalNoButton('password reset',
-          'no account exists under this email. please check again.');
+          'Please try again in a few minutes.');
         this.router.navigate(['/login']);
       }
     );

@@ -17,8 +17,32 @@ export class MessageNotificationsService {
  start(){if(this.running)return;this.running=true;if(typeof window!=='undefined')window.addEventListener('focus',this.onForeground);if(typeof document!=='undefined')document.addEventListener('visibilitychange',this.onForeground);this.reconcile();this.watcher=setInterval(()=>this.reconcile(),1000);this.poll=setInterval(()=>{if(this.uid)void this.refresh();},15000);}
  stop(){this.running=false;if(typeof window!=='undefined')window.removeEventListener('focus',this.onForeground);if(typeof document!=='undefined')document.removeEventListener('visibilitychange',this.onForeground);clearInterval(this.watcher);clearInterval(this.poll);this.unsubscribe?.();this.authInstance=null;this.switchUser('');}
  private reconcile(){const auth=this.auth();if(auth&&auth!==this.authInstance){this.unsubscribe?.();this.authInstance=auth;if(typeof auth.onAuthStateChanged==='function')this.unsubscribe=auth.onAuthStateChanged(()=>this.zone.run(()=>this.switchUser(this.user()?.uid||'')));}this.switchUser(this.user()?.uid||'');}
- private switchUser(uid:string){if(uid===this.uid)return;this.generation++;this.uid=uid;this.socket?.close();this.socket=undefined;clearTimeout(this.retry);clearTimeout(this.debounce);clearTimeout(this.toastTimer);this.state.reset();this.pending=false;this.queued=false;this.summary.next({unreadMessages:0,unreadThreads:0,latest:[]});this.notice.next(null);this.connection.next('offline');this.delay=1000;if(uid&&this.running){void this.refresh();void this.connect();}}
- async refresh(){if(!this.uid||!this.running)return;if(this.pending){this.queued=true;return;}const generation=this.generation,uid=this.uid,user=this.user(),request=++this.inFlight;if(user?.uid!==uid){this.reconcile();return;}this.pending=true;
+ private messagingReady=false;
+ private async prepareMessaging(generation:number,uid:string){
+  const current=()=>this.running && this.generation===generation && this.user()?.uid===uid;
+  try{
+   const token=await this.user()?.getIdToken();
+   if(!token||!current())return;
+   const policy=await firstValueFrom(this.http.get<{required:boolean;canRestoreCustomer?:boolean}>(
+    '/api/me/phone-verification',{headers:{Authorization:'Bearer '+token}}).pipe(timeout(10000)));
+   if(!current())return;
+   if(policy.required===false && !policy.canRestoreCustomer){
+    this.messagingReady=true;
+    this.delay=1000;
+    void this.refresh();
+    void this.connect();
+    return;
+   }
+  }catch(e:any){
+   if(e?.error?.error==='account_disabled')return;
+  }
+  if(current()){
+   this.retry=setTimeout(()=>{if(current())void this.prepareMessaging(generation,uid);},this.delay);
+   this.delay=Math.min(15000,this.delay*2);
+  }
+ }
+ private switchUser(uid:string){if(uid===this.uid)return;this.generation++;this.uid=uid;this.socket?.close();this.socket=undefined;clearTimeout(this.retry);clearTimeout(this.debounce);clearTimeout(this.toastTimer);this.state.reset();this.pending=false;this.queued=false;this.summary.next({unreadMessages:0,unreadThreads:0,latest:[]});this.notice.next(null);this.connection.next('offline');this.delay=1000;this.messagingReady=false;if(uid&&this.running)void this.prepareMessaging(this.generation,uid);}
+ async refresh(){if(!this.messagingReady||!this.uid||!this.running)return;if(this.pending){this.queued=true;return;}const generation=this.generation,uid=this.uid,user=this.user(),request=++this.inFlight;if(user?.uid!==uid){this.reconcile();return;}this.pending=true;
   try{const token=await user.getIdToken();if(generation!==this.generation)return;const result=await firstValueFrom(this.http.get<MessageSummary>('/api/messaging/unread',{headers:{Authorization:'Bearer '+token}}).pipe(timeout(10000)));if(generation!==this.generation||this.user()?.uid!==uid)return;const notice=this.state.accept(result);this.summary.next(result);if(notice){this.notice.next(notice);clearTimeout(this.toastTimer);this.toastTimer=setTimeout(()=>this.notice.next(null),8000);}this.changes.next();}
   catch(e:any){if(generation===this.generation&&[401,403,503].includes(e.status)){this.state.reset();this.summary.next({unreadMessages:0,unreadThreads:0,latest:[]});this.notice.next(null);}}
   finally{if(generation===this.generation&&request===this.inFlight){this.pending=false;if(this.queued){this.queued=false;void this.refresh();}}}

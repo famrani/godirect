@@ -1,3 +1,7 @@
+import {siteReturn} from '../../services/site-return';
+import {HttpHeaders as GdHeaders} from '@angular/common/http';
+import {gdPhonePolicy} from '../../services/gd-phone-policy';
+import { ChangeDetectorRef, ElementRef, ViewChild, inject } from '@angular/core';
 import {signupConfirmation} from '../../services/signup-confirmation';
 import type { AbstractControl, ValidatorFn } from '@angular/forms';
 import {portalFor} from '../../services/portal-policy';
@@ -58,13 +62,13 @@ function signupRule(key:string):ValidatorFn {
 })
 export class SignupComponent {
   legalCatalog:any;legalLabels:any={};legalError='';private legalLoad=0;private legalLanguageSub:any;
-  get customerRegistration(){return registrationRole(this.form?.value.role)==='customer';}
+  get customerRegistration(){return registrationRole(this.form?.get('role')?.value)==='customer';}
   legalLoading=false;
   submitted=false;
   signupStatus='';
   signupError='';
   get legalSubmitMessage(){
-    if(this.customerRegistration||this.legalCatalog?.accepting)return '';
+    if(this.legalCatalog?.accepting)return '';
     return this.legalLoading?this.legalLoadingText:(this.legalError||this.copy(
       'Les conditions ne sont pas disponibles. Rechargez-les avant de continuer.',
       'The terms are unavailable. Reload them before continuing.'));
@@ -72,18 +76,13 @@ export class SignupComponent {
 
   private copy(fr:string,en:string){return this.legalLanguage.currentLanguage==='fr'?fr:en;}
   async loadLegal(){
-    const request=++this.legalLoad, customer=this.customerRegistration;
+    const request=++this.legalLoad;
     this.legalCatalog=null;
     this.legalError='';
-    this.legalLoading=!customer;
-    for(const key of ['legalName','adultConfirmed','acceptTerms']){
-      const control=this.form.get(key);
-      if(customer)control?.disable({emitEvent:false});else control?.enable({emitEvent:false});
-    }
-    if(customer)return;
-    this.form.patchValue({acceptTerms:false});
+    this.legalLoading=true;
+    this.form.patchValue({acceptTerms:false,adultConfirmed:false,legalName:''},{emitEvent:false});
     try{
-      const catalog=await this.legal.catalog(registrationRole(this.form.value.role));
+      const catalog=await this.legal.catalog(registrationRole(this.form.get('role')?.value));
       if(request!==this.legalLoad)return;
       this.legalCatalog=catalog;
       this.legalLabels=catalog.labels||{};
@@ -101,6 +100,7 @@ export class SignupComponent {
   fieldError(a:AbstractControl){
     if(!a.invalid||!(a.dirty||a.touched))return '';
     const e=a.errors||{};
+    if(e['signatureMismatch'])return this.copy('Retapez le prénom puis le nom indiqués en haut du formulaire.','Retype the first and last names entered above.');
     if(e['duplicate'])return this.copy('Cette adresse possède déjà un compte.','This email is already registered.');
     if(e['required']&&a===this.form.get('acceptTerms'))return this.legalLabels.required;
     if(e['required']&&a===this.form.get('adultConfirmed'))return this.copy('Confirmez votre majorité.','Confirm that you are an adult.');
@@ -122,11 +122,25 @@ export class SignupComponent {
     const fields:[string,string,string][]=[
       ['firstname','Prénom','First name'],['lastname','Nom','Last name'],
       ['email','Adresse e-mail valide','Valid email address'],['password','Mot de passe (6 caractères minimum)','Password (at least 6 characters)'],
-      ['country','Pays','Country'],['displayName','Nom public','Public name'],['phone','Téléphone','Phone'],['socialnetwork','Liens sociaux','Social links'],['role','Rôle','Role'],['legalName','Nom du signataire (2 caractères minimum)','Signer name (at least 2 characters)'],
+      ['country','Pays','Country'],['displayName','Nom public','Public name'],['phone','Téléphone','Phone'],['socialnetwork','Liens sociaux','Social links'],['role','Rôle','Role'],['legalName','Signature','Signature'],
       ['adultConfirmed','Confirmation de la majorité','Confirm you are an adult'],['acceptTerms','Acceptation des conditions','Accept the terms']
     ];
     return fields.filter(([key])=>this.form.get(key)?.invalid).map(([,fr,en])=>this.copy(fr,en));
   }
+  get signatureLabel(){
+    return this.customerRegistration?this.copy('Signature · Retapez votre prénom et votre nom','Signature · Retype your first and last names'):this.legalLabels.name;
+  }
+  private checkSignature():ValidatorFn {
+    return control=>{
+      if(!this.customerRegistration||!control.value)return null;
+      const norm=(s:string)=>String(s||'').normalize('NFC').trim().replace(/\s+/g,' ').replace(/[’ʼ]/g,"'").toLowerCase();
+      const first=norm(this.form.get('firstname')?.value), last=norm(this.form.get('lastname')?.value);
+      return first&&last&&norm(control.value)===first+' '+last?null:{signatureMismatch:true};
+    };
+  }
+  get phoneHint(){return this.copy(
+    'Le téléphone est facultatif. Si vous indiquez un numéro, vous devrez le confirmer avec un code reçu par SMS.',
+    'Your phone number is optional. If you enter one, you must confirm it using a code sent by SMS.');}
   get phoneLabel(){
     if(this.customerRegistration)return this.copy('Téléphone de contact (facultatif)','Contact phone (optional)');
     return this.copy('Téléphone (vérification par SMS après l’inscription)','Phone (verified by SMS after registration)');}
@@ -141,7 +155,17 @@ export class SignupComponent {
    location.replace('/api/customer-entry/start?'+new URLSearchParams({mode:'signup',returnUrl}));
    return;
   }
-  this.publishIntent=this.route?.snapshot.queryParamMap.get('returnUrl')==='/owner/listings';try{this.roles=await this.registrationProfile.roles();this.form.get("role")?.updateValueAndValidity({emitEvent:false});if(this.route.snapshot.queryParamMap.get('returnUrl')==='/concierge'&&this.roles.some(r=>r.id==='concierge'))this.form.patchValue({role:'concierge'});else if(this.publishIntent&&this.roles.some(r=>r.id==='assetOwner'))this.form.patchValue({role:'assetOwner'});}catch{this.error='Le catalogue des rôles est indisponible. Réessayez.';}this.legalLanguageSub=this.legalLanguage.language$.subscribe(()=>{void this.loadLegal();});this.form.get('role')?.valueChanges.subscribe(()=>{void this.loadLegal();});}
+  const params=this.route.snapshot.queryParamMap;
+  const explicitRole=params.get('role');
+  this.publishIntent=explicitRole ? registrationRole(explicitRole)==='assetOwner' : params.get('returnUrl')==='/owner/listings';
+  try{this.roles=await this.registrationProfile.roles();this.form.get("role")?.updateValueAndValidity({emitEvent:false});if((explicitRole==='concierge'||(!explicitRole&&params.get('returnUrl')==='/concierge'))&&this.roles.some(r=>r.id==='concierge'))this.form.patchValue({role:'concierge'});else if(this.publishIntent&&this.roles.some(r=>r.id==='assetOwner'))this.form.patchValue({role:'assetOwner'});}catch{this.error='Le catalogue des rôles est indisponible. Réessayez.';}
+  for(const key of ['firstname','lastname']){
+    this.form.get(key)?.valueChanges.subscribe(()=>this.form.get('legalName')?.updateValueAndValidity({emitEvent:false}));
+  }
+  this.form.get('role')?.valueChanges.subscribe(()=>{void this.loadLegal();});
+  this.legalLanguageSub=this.legalLanguage.language$.subscribe(()=>{void this.loadLegal();});
+  if(!this.legalLoad)void this.loadLegal();
+  }
 
   ngOnDestroy(){this.legalLanguageSub?.unsubscribe();this.legalLoad++;}
   socialControl(index: number, key: 'label' | 'url'): FormControl {
@@ -198,7 +222,7 @@ export class SignupComponent {
       socialnetwork: this.fb.array<ReturnType<typeof this.newSocial>>([]),
 
       acceptTerms: [false, Validators.requiredTrue],
-      legalName: ['', signupRule('legalName')],
+      legalName: ['', [signupRule('legalName'),this.checkSignature()]],
       adultConfirmed: [false, Validators.requiredTrue],
     });
   }
@@ -222,14 +246,39 @@ export class SignupComponent {
     this.showErrorModal = false;
   }
 
+  @ViewChild('gdSignupDialog',{static:true}) gdSignupDialog!:ElementRef<HTMLDialogElement>;
+  private gdChanges=inject(ChangeDetectorRef);
+  private gdPendingTerms='';
   openSuccessModal(message?: string, title = 'Account created successfully') {
     this.successModalTitle = title;
     this.successModalMessage = message || 'Your account has been created successfully. Please sign in to continue.';
     this.showSuccessModal = true;
+    this.gdChanges.detectChanges();
+    const dialog=this.gdSignupDialog.nativeElement;
+    if(!dialog.open)dialog.showModal();
   }
 
+  get gdSpamHint(){return this.copy('Pensez à vérifier vos courriers indésirables.','Please check your spam folder too.');}
+  get gdContinue(){return this.copy('Continuer','Continue');}
+  gdMailSent=false;
+  private gdConfirmationText(status:string){
+    this.gdMailSent=status==='sent';
+    const address=String(this.firebaseUser()?.email||'');
+    return this.gdMailSent
+      ? this.copy('Un e-mail de vérification a été envoyé'+(address?' à '+address:'')+'. Cliquez sur le lien reçu pour confirmer votre adresse e-mail.',
+                  'A verification email has been sent'+(address?' to '+address:'')+'. Click the link to confirm your email address.')
+      : this.copy('Votre adresse e-mail est déjà vérifiée.','Your email address is already verified.');
+  }
   closeSuccessModal() {
+    if(this.verificationBusy || !this.showSuccessModal)return;
     this.showSuccessModal = false;
+    this.gdSignupDialog.nativeElement.close();
+    if(this.gdPendingTerms){
+      const requested=this.route.snapshot.queryParamMap.get('returnUrl');
+      const returnUrl=requested?.startsWith('/account/verify-phone?')?requested:'/account/verify-phone';
+      void this.router.navigate(['/account/accept-terms'],{queryParams:{role:this.gdPendingTerms,returnUrl}});
+      return;
+    }
     void this.openPhoneVerification();
   }
 
@@ -240,6 +289,22 @@ export class SignupComponent {
       return;
     }
     const fallback=this.publishIntent?'/owner/listings':'/account/profile';
+    const current=this.firebaseUser();
+    if(current?.getIdToken){
+      try{
+        const token=await current.getIdToken();
+        const policy=await gdPhonePolicy(this.http,new GdHeaders({Authorization:'Bearer '+token}));
+        if(policy.phoneVerificationOptional===true){
+          const safe=siteReturn(requested,location.hostname,'/account/profile');
+          const dest=/^\/owner(?:[;/?#]|$)/i.test(safe)?'/locations':safe;
+          const returnUrl=dest.split(/[?#]/)[0]==='/account/verify-phone'?'/account/profile':dest;
+          if(policy.required){
+            await this.router.navigate(['/account/verify-phone'],{queryParams:{returnUrl},replaceUrl:true});
+          }else await this.router.navigateByUrl(returnUrl,{replaceUrl:true});
+          return;
+        }
+      }catch{ /* The verification component can retry the same authenticated check. */ }
+    }
     await this.router.navigate(['/account/verify-phone'],{
       queryParams:{returnUrl:requested||fallback,emailSent:emailSent?'1':null},replaceUrl:true
     });
@@ -289,16 +354,22 @@ export class SignupComponent {
   private async sendVerificationEmail(user=this.firebaseUser()){
     return signupConfirmation(this.http,user,this.legalLanguage.currentLanguage);
   }
+  private gdImmediateUid='';
+  private async gdImmediateVerification(user:any){
+    if(!user?.uid||user.uid!==this.gdImmediateUid)throw Error('authentication_changed');
+    return this.sendVerificationEmail(user);
+  }
   async retryVerification(){
     if(this.verificationBusy)return;
     this.verificationBusy=true;
     try{
-      await this.sendVerificationEmail();
+      const result=this.gdImmediateUid ? await this.gdImmediateVerification(this.firebaseUser()) : await this.sendVerificationEmail();
+      this.successModalMessage=this.gdConfirmationText(result);
       this.verificationRetry=false;
-      this.successModalMessage=this.copy('Mail de confirmation envoyé. Vérifiez votre boîte de réception.','Confirmation email sent. Check your inbox.');
+      if(!this.gdPendingTerms)this.successModalTitle=this.copy('Compte créé','Account created');
     }catch{
       this.successModalMessage=this.copy('Le mail n’a pas pu être envoyé. Attendez deux minutes avant de réessayer.','Could not send the email. Wait two minutes before retrying.');
-    }finally{this.verificationBusy=false;}
+    }finally{this.verificationBusy=false;this.gdChanges.markForCheck();}
   }
 
   // ---------- email/password signup
@@ -310,13 +381,16 @@ export class SignupComponent {
     this.signupStatus='';
     this.error = undefined;
     this.success = false;
-    if (this.photoError||this.form.invalid||(!this.customerRegistration&&!this.legalCatalog?.accepting)) {this.form.markAllAsTouched();this.focusError();return;}
+    if (this.photoError||this.form.invalid||!this.legalCatalog?.accepting) {this.form.markAllAsTouched();this.focusError();return;}
 
     this.sending = true;
     this.signupStatus=this.copy('Création du compte…','Creating your account…');
     let createdUid:string|undefined;
+    this.gdImmediateUid='';
+    this.gdMailSent=false;
+    let emailMessage='';
     try {
-      const v = this.form.value;
+      const v = this.form.value, signedCatalog=this.legalCatalog;
 
       const displayName =
         (v.displayName || '').trim() ||
@@ -332,6 +406,14 @@ export class SignupComponent {
       const user=credential.user,uid=user?.uid;
       if(!uid)throw Error('account_creation_failed');
       createdUid=uid;
+      this.gdImmediateUid=uid;
+      this.signupStatus=this.copy('Envoi du mail de confirmation…','Sending your confirmation email…');
+      try{
+        emailMessage=this.gdConfirmationText(await this.gdImmediateVerification(user));
+      }catch{
+        this.verificationRetry=true;
+        emailMessage=this.copy('L’envoi du mail de vérification a échoué. Utilisez le bouton de renvoi.','Verification email failed. Use the resend button.');
+      }
       try{
         if(typeof user.updateProfile==='function')await user.updateProfile({displayName});
         else await updateProfile(user,{displayName});
@@ -364,27 +446,18 @@ export class SignupComponent {
         provider: 'firebase',
       };
 
-      if(!this.customerRegistration)await this.legal.accept(this.legalCatalog,v.legalName,v.adultConfirmed);
+      await this.legal.accept(signedCatalog,v.legalName,v.adultConfirmed);
 
       // 3) save to RTDB
-      await this.registrationProfile.save(profile);
+      await this.registrationProfile.save(profile,true);
       const avatarWarning=await this.saveSelectedAvatar(uid);
       if(avatarWarning)this.emailActionWarning=[this.emailActionWarning,avatarWarning].filter(Boolean).join(' ');
 
-      this.signupStatus=this.copy('Envoi du mail de confirmation…','Sending your confirmation email…');
-      let emailMessage=this.copy('Votre compte est créé. Vérifiez votre boîte de réception pour confirmer votre adresse.','Your account is ready. Check your inbox to confirm your email.');
-      try{
-        await this.sendVerificationEmail(user);
-      }catch{
-        this.verificationRetry=true;
-        emailMessage=this.copy('Votre compte est créé, mais le mail de confirmation n’a pas pu être envoyé. Vous pouvez réessayer ici.','Your account is ready, but the confirmation email could not be sent. You can retry here.');
-      }
       this.success = true;
       this.submitted=false;
       this.socials.clear();
       this.form.reset({ role: 'customer', acceptTerms: false,adultConfirmed:false });
       this.photoUrls = [];
-      if(!this.verificationRetry){await this.openPhoneVerification(true);return;}
       this.openSuccessModal(
         [emailMessage,this.emailActionWarning].filter(Boolean).join(' '),
         this.copy('Compte créé','Account created')
@@ -396,9 +469,18 @@ export class SignupComponent {
         control?.setErrors(e.code==='auth/email-already-in-use'?{duplicate:true}:{format:true});
         control?.markAsTouched();this.focusError();
       }
-      this.signupError=createdUid
-        ? this.copy('Le compte de connexion a été créé, mais le profil n’a pas pu être finalisé. Essayez de vous connecter avant de refaire une inscription.','The sign-in account was created, but profile setup could not be completed. Try signing in before registering again.')
-        : e?.code==='auth/email-already-in-use'
+      if(createdUid){
+        const status=Number(e?.status)||0;
+        console.warn('[GoDirect signup profile]',status);
+        if(status===428)this.gdPendingTerms=e?.error?.requiredRole||'customer';
+        const reason=status===428
+          ?this.copy('Les conditions doivent être acceptées pour finaliser le profil.','Accept the terms to finish setting up your profile.')
+          :this.copy('Profil incomplet. Reconnectez-vous pour terminer.','Profile incomplete. Sign in again to finish.');
+        this.signupError=reason;
+        this.openSuccessModal(emailMessage+' '+reason,this.copy('Profil à finaliser','Finish setting up your profile'));
+        return;
+      }
+      this.signupError=e?.code==='auth/email-already-in-use'
           ? this.copy('Cette adresse possède déjà un compte. Connectez-vous ou utilisez Mot de passe oublié.','This email already has an account. Sign in or reset your password.')
           : e?.message||this.copy('La création du compte a échoué.','Could not create the account.');
     } finally {
@@ -409,19 +491,20 @@ export class SignupComponent {
 
   // ---------- Google signup (IMMEDIATE REDIRECT TO HOME)
   async signupWithGoogle() {
+    this.gdImmediateUid='';
     const keys=['role','country','displayName','phone','socialnetwork','legalName','adultConfirmed','acceptTerms','firstname','lastname'];
     const bad=keys.filter(k=>this.form.get(k)?.invalid && (!['firstname','lastname'].includes(k)||this.form.get(k)?.value));
     if(bad.length||this.photoError){bad.forEach(k=>this.form.get(k)?.markAllAsTouched());this.focusError();return;}
-    if(!this.customerRegistration&&(!this.legalCatalog?.accepting||!this.form.value.acceptTerms||!this.form.value.adultConfirmed||this.form.get('legalName')?.invalid)){this.form.markAllAsTouched();return;}
+    if((!this.legalCatalog?.accepting||!this.form.value.acceptTerms||!this.form.value.adultConfirmed||this.form.get('legalName')?.invalid)){this.form.markAllAsTouched();return;}
     this.error = undefined;
     this.sending = true;
 
     try {
+      const v = this.form.value, signedCatalog=this.legalCatalog;
       const user = await this.googleSession.signIn();
       const uid = user.userId;
       const now = Date.now();
 
-      const v = this.form.value;
       const displayName = (v.displayName || user.displayName || '').trim();
       const firstname = v.firstname || (displayName.split(' ')[0] || '');
       const lastname = v.lastname || (displayName.split(' ').slice(1).join(' ') || '');
@@ -451,12 +534,18 @@ export class SignupComponent {
         provider: 'google',
       };
 
-      if(registrationRole(role)!=='customer'){const catalog=await this.legal.catalog(registrationRole(role));
-      if(catalog.bundleHash!==this.legalCatalog?.bundleHash){await this.router.navigate(['/account/accept-terms'],{queryParams:{role:catalog.role,returnUrl:'/account/verify-phone'}});return;}
+      {const catalog=await this.legal.catalog(registrationRole(role));
+      if(catalog.bundleHash!==signedCatalog?.bundleHash){await this.router.navigate(['/account/accept-terms'],{queryParams:{role:catalog.role,returnUrl:'/account/verify-phone'}});return;}
       await this.legal.accept(catalog,v.legalName,v.adultConfirmed);}
       const savedProfile=await this.registrationProfile.save(profile);this.mainSvc.setLoggedUser(savedProfile);
+      let googleMessage='';
+      this.gdMailSent=false;
+      this.verificationRetry=false;
       if(savedProfile?.emailverified!==true){
-        try{await this.sendVerificationEmail();}
+        try{
+          const result=await this.sendVerificationEmail();
+          if(result==='sent')googleMessage=this.gdConfirmationText(result);
+        }
         catch{
           this.verificationRetry=true;
           this.openSuccessModal(this.copy('Envoi du mail impossible. Réessayez ici ou depuis votre profil.','Email could not be sent. Retry here or from your profile.'));
@@ -464,7 +553,10 @@ export class SignupComponent {
         }
       }
       const avatarWarning=await this.saveSelectedAvatar(uid);
-      if(avatarWarning){this.openSuccessModal(avatarWarning);return;}
+      if(avatarWarning||googleMessage){
+        this.openSuccessModal([googleMessage,avatarWarning].filter(Boolean).join(' '),this.copy('Compte créé','Account created'));
+        return;
+      }
 
       if(this.publishIntent)try{sessionStorage.removeItem('redirectAfterLogin');}catch{}
       await this.openPhoneVerification();

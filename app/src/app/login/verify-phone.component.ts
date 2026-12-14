@@ -1,3 +1,4 @@
+import {gdPhonePolicy} from '../services/gd-phone-policy';
 import {CommonModule} from '@angular/common';
 import {HttpClient} from '@angular/common/http';
 import {Component, ElementRef, OnDestroy, OnInit, ViewChild} from '@angular/core';
@@ -28,7 +29,7 @@ import {siteReturn} from '../services/site-return';
         <input id="verification-phone" name="phone" type="tel" autocomplete="tel" placeholder="+33 6 12 34 56 78"
           [value]="phone" readonly>
         <p *ngIf="!phone">{{copy('Ajoutez votre numéro dans Mon profil avant de demander un SMS.','Add your phone number in My profile before requesting a text message.')}}</p>
-        <a routerLink="/account/profile" [queryParams]="profileVerificationQuery">{{copy(phone ? 'Modifier le numéro dans Mon profil' : 'Ajouter un numéro dans Mon profil',phone ? 'Change the number in My profile' : 'Add a number in My profile')}}</a>
+        <button type="button" class="gd-phone-action" routerLink="/account/profile" [queryParams]="profileVerificationQuery">{{copy(phone ? 'Modifier le numéro dans Mon profil' : 'Ajouter un numéro dans Mon profil',phone ? 'Change the number in My profile' : 'Add a number in My profile')}}</button>
         <button type="submit" [disabled]="busy || !phone.trim()">{{verificationId ? copy('Renvoyer le code','Resend code') : copy('Envoyer le code SMS','Send SMS code')}}</button>
       </form>
       <form *ngIf="ready && verificationId && !verified" (ngSubmit)="confirm()">
@@ -38,9 +39,12 @@ import {siteReturn} from '../services/site-return';
         <button type="submit" [disabled]="busy || !validCode">{{copy('Confirmer le numéro','Verify number')}}</button>
       </form>
       <button *ngIf="!busy && (!ready || verified)" type="button" (click)="load()">{{copy('Réessayer','Retry')}}</button>
-      <a routerLink="/contact">{{copy('Besoin d’aide ?','Need help?')}}</a>
+      <button type="button" class="gd-phone-action" routerLink="/contact">{{copy('Besoin d’aide ?','Need help?')}}</button>
     </main></app-platform-layout>`,
   styles: [`
+    .verify-phone .gd-phone-action{display:block;width:100%;min-height:44px;background:white;color:#173d37;border:1px solid #75968b;border-radius:10px;font-weight:600;cursor:pointer;text-decoration:none}
+    .verify-phone .gd-phone-action:hover{background:#e5eee9}
+    .verify-phone .gd-phone-action:focus-visible{outline:3px solid #387260;outline-offset:3px}
     .verify-phone{box-sizing:border-box;max-width:38rem;margin:2.5rem auto;padding:1.5rem}
     form{display:grid;gap:.65rem;margin:1.5rem 0} input,button{padding:.75rem;border-radius:.5rem}
     input{border:1px solid #718983;font-size:1rem} button{background:#173d37;color:#fff;border:0}
@@ -89,9 +93,12 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
       if(this.destroyed)return;
       if(!user){await this.router.navigate(['/account/login'],{queryParams:{returnUrl:this.router.url},replaceUrl:true});return;}
       this.uid=user.uid;
-      const status=await firstValueFrom(this.http.get<{required:boolean;phone:string;verified?:boolean;phoneVerificationOptional?:boolean}>(this.url,{headers:await this.auth.headers()}));
+      const status=await gdPhonePolicy(this.http,await this.auth.headers());
       if(this.destroyed)return;
-      if(status.phoneVerificationOptional===true){await this.continue();return;}
+      if(status.phoneVerificationOptional===true&&!status.required){await this.continue();return;}
+      if(!status.required && this.route.snapshot.queryParamMap.get('verify')!=='1' && !status.verified){
+        await this.continue();return;
+      }
       this.phone=status.phone||'';
       this.ready=true;
       if(!status.required&&status.phone&&!user.phoneNumber)await user.reload();

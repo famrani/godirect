@@ -29,15 +29,36 @@ export function createSignupEmailHandler(store:FirebaseService){
   const account=await store.auth.getUser(uid);
   if(account.emailVerified)return res.json({status:'already_verified'});
   if(!account.email||account.disabled)return res.status(400).json({error:'email_unavailable'});
-  const origin=String(process.env.GODIRECT_SIGNUP_EMAIL_ORIGIN||'').trim();
+  const env=process.env;
+  const mode=env.STRIPE_OWNER_MODE;
+  const base=godirectHostnameMode('godirect.fr')===mode?'https://godirect.fr':'https://test-platform.godirect.fr';
+  let origin=String(env.GODIRECT_SIGNUP_EMAIL_ORIGIN||base).trim().replace(/\/$/,'');
+  // Recover only from a stale canonical platform URL after a routing swap.
+  if((mode==='live'||mode==='test') && origin!==base &&
+     (origin==='https://godirect.fr'||origin==='https://test-platform.godirect.fr')){
+    console.warn('[GoDirect signup email] canonical_origin_corrected',mode,base);
+    origin=base;
+  }
   let configured:URL;
-  try{configured=new URL(origin);}catch{{console.warn('[GoDirect signup email] signup_email_origin_missing');return res.status(503).json({error:'signup_email_origin_missing'});}}
-  const mode=godirectHostnameMode(configured.hostname);
-  if(configured.protocol!=='https:'||configured.origin!==origin||!mode||mode!==process.env.STRIPE_OWNER_MODE){console.warn('[GoDirect signup email] signup_email_origin_invalid');return res.status(503).json({error:'signup_email_origin_invalid'});}
-  const password=process.env.GODIRECT_SIGNUP_SMTP_PASS||(process.env.SMTP_USER===sender?process.env.SMTP_PASS:undefined);
-  if(!password){console.warn('[GoDirect signup email] signup_email_smtp_missing');return res.status(503).json({error:'signup_email_smtp_missing'});}
-  const profile=(await store.db.ref('backendusers/'+uid).once('value')).val();
-  if(!profile)return res.status(409).json({error:'profile_required'});
+  try{configured=new URL(origin);}catch{console.warn('[GoDirect signup email] invalid_origin');return res.status(503).json({error:'signup_email_origin_invalid'});}
+  if(configured.protocol!=='https:'||configured.origin!==origin||!mode||godirectHostnameMode(configured.hostname)!==mode){
+    console.warn('[GoDirect signup email] origin_mode_mismatch');
+    return res.status(503).json({error:'signup_email_origin_invalid'});
+  }
+  const dedicated=!!env.GODIRECT_SIGNUP_SMTP_PASS;
+  const host=dedicated?'smtp.gmail.com':env.SMTP_HOST;
+  const user=dedicated?sender:env.SMTP_USER;
+  const password=dedicated?env.GODIRECT_SIGNUP_SMTP_PASS:env.SMTP_PASS;
+  const from=dedicated?sender:(env.NOTIFICATIONS_FROM_ADDRESS||env.CONTACT_FROM_ADDRESS||user);
+  const port=dedicated?465:Number(env.SMTP_PORT||587);
+  const secure=dedicated||env.SMTP_SECURE==='true'||(env.SMTP_SECURE===undefined&&port===465);
+  if(!host||!user||!password||!from||!/^\S+@[^\s<>]+\.[^\s<>]+$/.test(from)||!Number.isInteger(port)||port<1||port>65535){
+    console.warn('[GoDirect signup email] invalid_smtp_config');
+    return res.status(503).json({error:'signup_email_smtp_missing'});
+  }
+  // Firebase Auth may have just created the user before the application profile exists.
+  const profile=(await store.db.ref('backendusers/'+uid).once('value')).val()||{};
+  if(['disabled','blocked','deleted','suspended'].includes(String(profile.state||'').toLowerCase()))return res.sendStatus(403);
   const lock=store.db.ref('signupEmailCooldown/'+uid);
   const now=Date.now();
   await lock.once('value');
@@ -47,9 +68,10 @@ export function createSignupEmailHandler(store:FirebaseService){
    const link=await store.auth.generateEmailVerificationLink(account.email,{url:origin+'/account/login'});
    const moduleName='nodemailer';
    const loaded=await import(moduleName), nodemailer=loaded.default||loaded;
-   const transport=nodemailer.createTransport({host:'smtp.gmail.com',port:465,secure:true,auth:{user:sender,pass:password},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:12000});
+   const gdSignupTransport=nodemailer.createTransport({host,port,secure,requireTLS:!secure,auth:{user,pass:password},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:12000});
    const name=typeof profile.firstname==='string'?profile.firstname.trim().slice(0,120):'';
-   const result=await transport.sendMail(signupEmail(account.email,name,link,origin,req.body?.language!=='en'));
+   const mail=signupEmail(account.email,name,link,origin,req.body?.language!=='en');
+   const result=await gdSignupTransport.sendMail({...mail,from:{name:'GoDirect',address:from}});
    if(!result.accepted?.some((address:unknown)=>String(address).toLowerCase()===account.email!.toLowerCase()))throw new Error('recipient_not_accepted');
    console.info('[GoDirect signup email] smtp_accepted');
    return res.json({status:'sent'});
