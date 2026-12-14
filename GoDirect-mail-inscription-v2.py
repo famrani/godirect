@@ -42,7 +42,7 @@ export async function signupConfirmation(http:HttpClient,user:any,language:strin
 """
 if old[helper] and new[helper]!=code:raise SystemExit('Fichier différent : '+str(helper))
 new[helper]=code
-for p,rel in [(signup,'../../'),(profile,'../')]:
+for p,rel in [(signup,'../../')]:
  imp="import {signupConfirmation} from '"+rel+"services/signup-confirmation';\n"
  if imp not in new[p]:new[p]=imp+new[p]
 if 'return signupConfirmation(this.http' not in new[signup]:
@@ -63,7 +63,28 @@ change(signup,"const avatarWarning=await this.saveSelectedAvatar(user.uid);","""
         }
       }
       const avatarWarning=await this.saveSelectedAvatar(uid);""")
-change(profile," verifiedEmail:string|null=null;",""" verifiedEmail:string|null=null;
+def profile_button():
+ if 'resendSignupConfirmation(' in new[html] and 'resendSignupConfirmation(' in new[profile]:
+  return 'déjà installé'
+ text=new[html]
+ target=None
+ for pattern in [
+     r'<(?:p|div|section)\b[^>]*\*ngIf="[^"]*verifiedEmail[^"]*"[^>]*>',
+     r'<input\b[^>]*(?:id="profile-email"|profile\.email)[^>]*>(?:\s*</label>)?',
+     r'<ng-template\b[^>]*#unverifiedEmail\b[^>]*>',
+     r'<div\b[^>]*class="profile-phone"[^>]*>']:
+  matches=list(re.finditer(pattern,text))
+  if len(matches)==1:
+   m=matches[0]
+   target=m.start() if 'profile-phone' in m[0] else m.end()
+   break
+ if target is None or 'resendSignupConfirmation(' in text:
+  return 'non installé (structure HTML inconnue)'
+ if 'resendSignupConfirmation(' not in new[profile]:
+  anchor=re.search(r'(?m)^\s*verifiedEmail\s*:\s*(?:string\s*\|\s*null|null\s*\|\s*string)\s*=\s*null\s*;',new[profile])
+  if not anchor or not all(k in new[profile] for k in ['get emailVerified','this.auth.user(', 'this.changeDetector','this.language','this.http','this.uid','fr(']):
+   return 'non installé (structure TypeScript inconnue)'
+  method="""
  confirmationBusy=false;
  confirmationNotice='';
  async resendSignupConfirmation(){
@@ -83,16 +104,31 @@ change(profile," verifiedEmail:string|null=null;",""" verifiedEmail:string|null=
     ?this.fr('Please wait before retrying.','Patientez avant de réessayer.')
     :this.fr('Unable to send the email. Please retry.','Envoi impossible. Veuillez réessayer.');
   }finally{this.confirmationBusy=false;this.changeDetector.markForCheck();}
- }""")
-change(html,'<ng-template #unverifiedEmail>',"""<span *ngIf="confirmationNotice">{{confirmationNotice}}</span>
-  <ng-template #unverifiedEmail>
+ }
+"""
+  pos=anchor.end()
+  new[profile]=new[profile][:pos]+method+new[profile][pos:]
+  imp="import {signupConfirmation} from '../services/signup-confirmation';\n"
+  if imp not in new[profile]:new[profile]=imp+new[profile]
+ block="""
+  <span *ngIf="verifiedEmail!==null && profile.email && !emailVerified">
     <button type="button" [disabled]="confirmationBusy" (click)="resendSignupConfirmation()">
       {{confirmationBusy ? fr('Sending…','Envoi…') : fr('Resend confirmation email','Renvoyer le mail de confirmation')}}
-    </button>""")
-for k in ['signup_email_origin_missing','signup_email_origin_invalid','signup_email_smtp_missing']:
- a="return res.status(503).json({error:'"+k+"'});"
- change(server,a,"{console.warn('[GoDirect signup email] "+k+"');"+a+"}")
-change(server,"return res.json({status:'sent'});","console.info('[GoDirect signup email] smtp_accepted');\n   return res.json({status:'sent'});")
+    </button>
+  </span>
+  <span role="status" *ngIf="confirmationNotice">{{confirmationNotice}}</span>
+"""
+ new[html]=text[:target]+block+text[target:]
+ return 'emplacement identifié'
+print('Bouton du profil :',profile_button())
+try:
+ for k in ['signup_email_origin_missing','signup_email_origin_invalid','signup_email_smtp_missing']:
+  a="return res.status(503).json({error:'"+k+"'});"
+  change(server,a,"{console.warn('[GoDirect signup email] "+k+"');"+a+"}")
+ change(server,"return res.json({status:'sent'});","console.info('[GoDirect signup email] smtp_accepted');\n   return res.json({status:'sent'});")
+except SystemExit:
+ new[server]=old[server].replace('\r\n','\n')
+ print('Journaux supplémentaires non installés (version serveur différente).')
 patch=''
 for p,s in new.items():
  if '\r\n' in old[p]:s=s.replace('\n','\r\n')
@@ -108,3 +144,5 @@ if not patch:
 cmd=['git','apply','--whitespace=nowarn']
 subprocess.run(cmd+['--check','-'],input=patch.encode(),check=True)
 if not args.check:subprocess.run(cmd+['-'],input=patch.encode(),check=True)
+
+print('Contrôle réussi, sans écriture.' if args.check else 'Correctif appliqué.')

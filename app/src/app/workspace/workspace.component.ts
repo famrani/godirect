@@ -1,3 +1,4 @@
+import {signupConfirmation} from '../services/signup-confirmation';
 import {bookingReference,bookingReferenceQuery,matchesBookingReference} from '../services/booking-reference';
 import {portfolioCover} from '../services/management-entry.service';
 import {OwnerIdentityComponent} from './owner-identity.component';
@@ -17,6 +18,27 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  verifiedPhone:string|null=null;
  phoneVerificationOptional:boolean|null=null;
  verifiedEmail:string|null=null;
+ confirmationBusy=false;
+ confirmationNotice='';
+ async resendSignupConfirmation(){
+  if(this.confirmationBusy||this.emailVerified)return;
+  this.confirmationBusy=true;
+  this.confirmationNotice='';
+  try{
+   const user=await this.auth.user();
+   if(user.uid!==this.uid)throw Error('authentication_changed');
+   const result=await signupConfirmation(this.http,user,this.language.currentLanguage);
+   if(result==='already_verified'){
+    this.verifiedEmail=String(user.email||'').trim().toLowerCase();
+    this.confirmationNotice=this.fr('Email already verified.','Adresse déjà vérifiée.');
+   }else this.confirmationNotice=this.fr('Email sent. Check your spam folder too.','E-mail envoyé. Pensez à vérifier vos spams.');
+  }catch(e:any){
+   this.confirmationNotice=e?.status===429||e?.code==='auth/too-many-requests'
+    ?this.fr('Please wait before retrying.','Patientez avant de réessayer.')
+    :this.fr('Unable to send the email. Please retry.','Envoi impossible. Veuillez réessayer.');
+  }finally{this.confirmationBusy=false;this.changeDetector.markForCheck();}
+ }
+
  get emailVerified(){return !!this.verifiedEmail && this.verifiedEmail===(this.profile.email||'').trim().toLowerCase();}
  savedPhone='';
  normalizePhone(value:string):string {

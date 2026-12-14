@@ -31,11 +31,11 @@ export function createSignupEmailHandler(store:FirebaseService){
   if(!account.email||account.disabled)return res.status(400).json({error:'email_unavailable'});
   const origin=String(process.env.GODIRECT_SIGNUP_EMAIL_ORIGIN||'').trim();
   let configured:URL;
-  try{configured=new URL(origin);}catch{return res.status(503).json({error:'signup_email_origin_missing'});}
+  try{configured=new URL(origin);}catch{{console.warn('[GoDirect signup email] signup_email_origin_missing');return res.status(503).json({error:'signup_email_origin_missing'});}}
   const mode=godirectHostnameMode(configured.hostname);
-  if(configured.protocol!=='https:'||configured.origin!==origin||!mode||mode!==process.env.STRIPE_OWNER_MODE)return res.status(503).json({error:'signup_email_origin_invalid'});
+  if(configured.protocol!=='https:'||configured.origin!==origin||!mode||mode!==process.env.STRIPE_OWNER_MODE){console.warn('[GoDirect signup email] signup_email_origin_invalid');return res.status(503).json({error:'signup_email_origin_invalid'});}
   const password=process.env.GODIRECT_SIGNUP_SMTP_PASS||(process.env.SMTP_USER===sender?process.env.SMTP_PASS:undefined);
-  if(!password)return res.status(503).json({error:'signup_email_smtp_missing'});
+  if(!password){console.warn('[GoDirect signup email] signup_email_smtp_missing');return res.status(503).json({error:'signup_email_smtp_missing'});}
   const profile=(await store.db.ref('backendusers/'+uid).once('value')).val();
   if(!profile)return res.status(409).json({error:'profile_required'});
   const lock=store.db.ref('signupEmailCooldown/'+uid);
@@ -51,6 +51,7 @@ export function createSignupEmailHandler(store:FirebaseService){
    const name=typeof profile.firstname==='string'?profile.firstname.trim().slice(0,120):'';
    const result=await transport.sendMail(signupEmail(account.email,name,link,origin,req.body?.language!=='en'));
    if(!result.accepted?.some((address:unknown)=>String(address).toLowerCase()===account.email!.toLowerCase()))throw new Error('recipient_not_accepted');
+   console.info('[GoDirect signup email] smtp_accepted');
    return res.json({status:'sent'});
   }catch(e:any){
    const code=typeof e?.code==='string'&&/^[a-zA-Z0-9/_-]{1,60}$/.test(e.code)?e.code:'send_failed';

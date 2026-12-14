@@ -1,3 +1,4 @@
+import {signupConfirmation} from '../../services/signup-confirmation';
 import type { AbstractControl, ValidatorFn } from '@angular/forms';
 import {portalFor} from '../../services/portal-policy';
 import {HttpClient} from '@angular/common/http';
@@ -12,7 +13,7 @@ import { FormBuilder, Validators, FormArray, FormGroup } from '@angular/forms';
 import {ActivatedRoute,Router } from '@angular/router';
 
 import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
-import { timeout } from 'rxjs';
+
 import { StoreDbService, OBJECTNAME } from 'godigital-lib'; // adjust path if needed
 import { UtilsService } from 'godigital-lib';
 
@@ -285,12 +286,8 @@ export class SignupComponent {
   verificationRetry=false;
   verificationBusy=false;
   get verificationRetryText(){return this.copy('Renvoyer le mail de confirmation','Resend confirmation email');}
-  private async sendVerificationEmail(){
-    const user=this.firebaseUser();
-    if(!user?.getIdToken)throw Error('authentication_required');
-    await firstValueFrom(this.http.post('/api/me/verification-email',
-      {language:this.legalLanguage.currentLanguage},
-      {headers:{Authorization:'Bearer '+await user.getIdToken()}}).pipe(timeout(45000)));
+  private async sendVerificationEmail(user=this.firebaseUser()){
+    return signupConfirmation(this.http,user,this.legalLanguage.currentLanguage);
   }
   async retryVerification(){
     if(this.verificationBusy)return;
@@ -377,7 +374,7 @@ export class SignupComponent {
       this.signupStatus=this.copy('Envoi du mail de confirmation…','Sending your confirmation email…');
       let emailMessage=this.copy('Votre compte est créé. Vérifiez votre boîte de réception pour confirmer votre adresse.','Your account is ready. Check your inbox to confirm your email.');
       try{
-        await this.sendVerificationEmail();
+        await this.sendVerificationEmail(user);
       }catch{
         this.verificationRetry=true;
         emailMessage=this.copy('Votre compte est créé, mais le mail de confirmation n’a pas pu être envoyé. Vous pouvez réessayer ici.','Your account is ready, but the confirmation email could not be sent. You can retry here.');
@@ -458,7 +455,15 @@ export class SignupComponent {
       if(catalog.bundleHash!==this.legalCatalog?.bundleHash){await this.router.navigate(['/account/accept-terms'],{queryParams:{role:catalog.role,returnUrl:'/account/verify-phone'}});return;}
       await this.legal.accept(catalog,v.legalName,v.adultConfirmed);}
       const savedProfile=await this.registrationProfile.save(profile);this.mainSvc.setLoggedUser(savedProfile);
-      const avatarWarning=await this.saveSelectedAvatar(user.uid);
+      if(savedProfile?.emailverified!==true){
+        try{await this.sendVerificationEmail();}
+        catch{
+          this.verificationRetry=true;
+          this.openSuccessModal(this.copy('Envoi du mail impossible. Réessayez ici ou depuis votre profil.','Email could not be sent. Retry here or from your profile.'));
+          return;
+        }
+      }
+      const avatarWarning=await this.saveSelectedAvatar(uid);
       if(avatarWarning){this.openSuccessModal(avatarWarning);return;}
 
       if(this.publishIntent)try{sessionStorage.removeItem('redirectAfterLogin');}catch{}

@@ -84,6 +84,13 @@
 <p *ngIf="avatarUnavailable" role="alert">{{fr('Profile photos are unavailable right now.','La photo de profil est indisponible pour le moment.')}}</p>
 <p *ngIf="!avatarUnavailable&&!avatar.googleAvailable">{{fr('Google import requires a linked Google account with a profile photo.','Pour importer une photo, ton compte GoDirect doit être lié à un compte Google qui possède une photo de profil.')}}</p>
 <p *ngIf="avatarNotice" role="status">{{avatarNotice}}</p></section><label>{{t('firstname')}}<input name="firstname" [(ngModel)]="profile.firstname" maxlength="120"></label><label>{{t('lastname')}}<input name="lastname" [(ngModel)]="profile.lastname" maxlength="120"></label><label for="profile-email">Email<input id="profile-email" type="email" autocomplete="email" [value]="profile.email||''" readonly></label>
+  <span *ngIf="verifiedEmail!==null && profile.email && !emailVerified">
+    <button type="button" [disabled]="confirmationBusy" (click)="resendSignupConfirmation()">
+      {{confirmationBusy ? fr('Sending…','Envoi…') : fr('Resend confirmation email','Renvoyer le mail de confirmation')}}
+    </button>
+  </span>
+  <span role="status" *ngIf="confirmationNotice">{{confirmationNotice}}</span>
+
 <label for="profile-phone">{{t('phone')}}
   <input id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32">
 </label>
