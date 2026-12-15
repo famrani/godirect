@@ -195,3 +195,32 @@
 @media (min-width: 761px) {
   .owner-comparison .outreach-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.owner-landing .owner-hero h1 {max-width:16ch; font-size:clamp(2rem,4.6vw,4rem); line-height:1.07; text-wrap:balance}
+.owner-landing .owner-lead {max-width:46ch; margin:12px 0 18px}
+.gd-owner-start {display:flex; flex-direction:column; align-items:flex-start; gap:4px}
+.owner-landing .gd-owner-start a {
+  display:inline-flex; align-items:center; justify-content:center; min-height:44px;
+  text-align:center; box-sizing:border-box; text-decoration:none; border-radius:12px;
+}
+.owner-landing .gd-owner-start a.gd-start {
+  color:white!important; background:#15493e!important; padding:14px 18px;
+  font-size:1rem; line-height:1.3; font-weight:700; border:0!important;
+}
+.owner-landing .gd-owner-start a.gd-start:hover {background:#0d352e!important}
+.owner-landing .gd-owner-start a.gd-login {font-size:.92rem; color:#15493e; font-weight:600; padding:6px 0; background:transparent!important; border:0!important}
+.owner-landing .gd-owner-start a.gd-login:hover {text-decoration:underline}
+.owner-landing .owner-terms {margin:6px 0 0; font-size:.86rem}
+.owner-landing .owner-guide {margin:20px 0 32px}
+@media(max-width:700px){
+ .owner-landing .owner-hero {padding:22px 0 0; gap:18px}
+ .owner-landing .owner-hero .eyebrow {margin:0; font-size:.76rem}
+ .owner-landing .owner-lead {font-size:1rem}
+ .owner-landing .gd-owner-start a {width:100%}
+ .owner-landing .showcase img {aspect-ratio:2/1}
+ .owner-landing .showcase div {padding:8px 12px}
+ .owner-landing .owner-guide {margin-top:24px}
+ .owner-landing .guide-steps li {display:grid; grid-template-columns:2rem 1fr; gap:4px 12px; padding:14px}
+ .owner-landing .guide-steps li::before {grid-row:1/3}
+ .owner-landing .guide-steps li h3,.owner-landing .guide-steps li p {margin:0}
+}

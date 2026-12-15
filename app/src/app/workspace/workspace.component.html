@@ -75,6 +75,8 @@
     </div>
   </section>
 <form class="profile-panel" [hidden]="profileSection!=='personal'" (ngSubmit)="save()"><app-profile-roles [refreshKey]="uid"></app-profile-roles>
+<gd-access-settings *ngIf="uid" [uid]="uid"></gd-access-settings>
+
 <section class="profile-avatar"><h2>{{fr('Profile photo','Photo de profil')}}</h2>
 <img *ngIf="avatar.photo; else initials" [src]="avatar.photo" alt="" referrerpolicy="no-referrer">
 <ng-template #initials><span class="avatar-initials" aria-hidden="true">{{(profile.firstname||'?').slice(0,1)}}{{(profile.lastname||'').slice(0,1)}}</span></ng-template>

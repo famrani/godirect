@@ -9,7 +9,7 @@
       </span>
     </a>
 
-      <span class="account-identity" *ngIf="assetAccess.isAuthenticated"><strong [title]="assetAccess.displayName">{{assetAccess.displayName}}</strong><small>{{accountText(assetAccess.accountMode)}}</small></span>
+      <span class="account-identity" *ngIf="assetAccess.isAuthenticated"><strong [title]="assetAccess.displayName">{{assetAccess.displayName}}</strong><small>{{accountText(assetAccess.gdIdentityRole)}}</small></span>
 <div class="language-switcher">
         <select [value]="currentLanguage" (change)="changeLanguage($any($event.target).value)" [attr.aria-label]="t('nav.languageSelector')">
           <option value="fr">{{ 'layout.languages.fr' | siteText:'Français' }}</option>

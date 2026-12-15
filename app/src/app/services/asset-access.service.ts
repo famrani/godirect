@@ -1,3 +1,4 @@
+import {signal as gdSignal} from '@angular/core';
 import {assetDomainSlug,dedicatedAsset} from './asset-domain';
 import {portalFor,portalOrigin} from './portal-policy';
 import {identityName,workspaceView,viewDestination,WorkspaceView} from './session-presentation';
@@ -10,6 +11,58 @@ import {StoreDbService,ServicesService} from 'godigital-lib';
 import {ResourceContextService} from './resource-context.service';
 @Injectable({providedIn:'root'})
 export class AssetAccessService{
+ private readonly gdHint=gdSignal<{uid:string;role:string}|null>(null);
+ private readonly gdStatus=gdSignal({uid:'',failed:false});
+ private gdContextFlight?:{key:string;task:Promise<void>};
+ private gdSessionUid='';
+ get gdContextFailed():boolean{
+   const status=this.gdStatus();
+   return status.failed && !!status.uid && status.uid===this.authenticatedUid;
+ }
+ get gdIdentityRole():string{
+   const failed=this.gdContextFailed;
+   const role=this.gdOriginalIdentity;
+   if(!failed && role!=='loading')return role;
+   const hint=this.gdHint();
+   return hint && hint.uid===this.authenticatedUid?hint.role:failed?'gdUnavailable':'loading';
+ }
+ // Profile roles are for display only. They never grant access.
+ gdProfileRole(uid:string,roles:string[]){
+   if(!uid||uid!==this.authenticatedUid||!roles.length)return;
+   const role=roles.includes('admin')?'admin':roles.includes('assetOwner')?'owner':roles.includes('concierge')?'concierge':'client';
+   this.gdHint.set({uid,role});
+ }
+ async refresh(...args:Parameters<AssetAccessService['gdOriginalRefresh']>):Promise<void>{
+   const uid=this.authenticatedUid||'';
+   if(uid!==this.gdSessionUid){this.gdHint.set(null);this.gdSessionUid=uid;}
+   const key=JSON.stringify([uid,this.router?.url,args]);
+   if(this.gdContextFlight?.key===key)return this.gdContextFlight.task;
+   const flight={key,task:Promise.resolve()};
+   this.gdContextFlight=flight;
+   this.gdStatus.set({uid,failed:false});
+   flight.task=this.gdCheckContext(flight,uid,args);
+   return flight.task;
+ }
+ private async gdCheckContext(flight:{key:string;task:Promise<void>},uid:string,args:Parameters<AssetAccessService['gdOriginalRefresh']>){
+   let timer:ReturnType<typeof setTimeout>|undefined;
+   let failed=false;
+   try{
+     await Promise.race([this.gdOriginalRefresh(...args),new Promise<never>((_,reject)=>{
+       timer=setTimeout(()=>reject(new Error('context_timeout')),18000);
+     })]);
+     failed=!!uid && this.gdOriginalIdentity==='loading';
+   }catch(e:any){
+     failed=!!uid;
+     console.warn('[GoDirect] /api/me/context',e?.status??e?.name??'failed');
+   }finally{
+     if(timer!==undefined)clearTimeout(timer);
+     if(this.gdContextFlight===flight){
+       this.gdContextFlight=undefined;
+       if(uid===(this.authenticatedUid||''))this.gdStatus.set({uid,failed});
+     }
+   }
+ }
+ 
  private previewingSite = false;
  private accessState:any=null;
  private readonly contextUpdated=new Subject<void>();
@@ -20,11 +73,13 @@ export class AssetAccessService{
   this.contextUpdated.next();
  }
  private request=0;private profile:any=null;private preferredView:WorkspaceView='owner';switchingView=false;
- constructor(private http:HttpClient,private store:StoreDbService,private ctx:ResourceContextService,private router:Router,@Optional() private main?:ServicesService){router.events.subscribe(event=>{if(event instanceof NavigationEnd){this.updateSitePreview(event.urlAfterRedirects);void this.refresh();}});const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.onAuthStateChanged)auth.onAuthStateChanged(()=>{this.state=null;void this.refresh();});const service:any=this.main;const stream=typeof service?.getLoggedUser==='function'?service.getLoggedUser():service?.bnUserO;stream?.subscribe?.((profile:any)=>{this.profile=profile||null;void this.refresh();});void this.refresh();}
- async signOut():Promise<void>{const current=this.user();try{if(current?.uid&&localStorage.getItem('gd.push.uid')===current.uid){const sdk=await import('firebase/messaging');const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;const m=sdk.getMessaging(auth.app?._delegate||auth.app);await sdk.deleteToken(m);localStorage.removeItem('gd.push.uid');}}catch{}this.request++;this.avatarRequest++;this.avatarUid='';this.photo='';this.state=null;this.profile=null;this.preferredView='owner';this.previewingSite=false;const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.signOut)await auth.signOut();}
+ constructor(private http:HttpClient,private store:StoreDbService,private ctx:ResourceContextService,private router:Router,@Optional() private main?:ServicesService){router.events.subscribe(event=>{if(event instanceof NavigationEnd){this.updateSitePreview(event.urlAfterRedirects);void this.refresh();}});const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.onAuthStateChanged)auth.onAuthStateChanged(()=>{window.dispatchEvent(new Event('gd-session-check'));this.state=null;void this.refresh();});const service:any=this.main;const stream=typeof service?.getLoggedUser==='function'?service.getLoggedUser():service?.bnUserO;stream?.subscribe?.((profile:any)=>{this.profile=profile||null;void this.refresh();});void this.refresh();}
+ async signOut():Promise<void>{
+   this.gdContextFlight=undefined;this.gdSessionUid='';this.gdHint.set(null);this.gdStatus.set({uid:'',failed:false});
+ const current=this.user();try{if(current?.uid&&localStorage.getItem('gd.push.uid')===current.uid){const sdk=await import('firebase/messaging');const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;const m=sdk.getMessaging(auth.app?._delegate||auth.app);await sdk.deleteToken(m);localStorage.removeItem('gd.push.uid');}}catch{}this.request++;this.avatarRequest++;this.avatarUid='';this.photo='';this.state=null;this.profile=null;this.preferredView='owner';this.previewingSite=false;const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.signOut)await auth.signOut();}
  private user():any{const a:any=this.store;return a.firebaseauth?.currentUser||a.firebaseAuth?.currentUser||a.auth?.currentUser;}
  private get scope(){return `${this.ctx.resourceType}/${this.ctx.resourceId}`;}
- async refresh(type?:string,id?:string):Promise<void>{const request=++this.request;const u=this.user();if(!u?.getIdToken){this.state=null;return;}const target=type&&id?{assetType:type,assetId:id}:explicitAsset(typeof window==='undefined'?'/':window.location.pathname)||dedicatedAsset();try{const value=await firstValueFrom(this.http.get<any>('/api/me/context',{headers:{Authorization:`Bearer ${await u.getIdToken()}`},params:target?{type:target.assetType,id:target.assetId}:{}}).pipe(timeout(10000)));if(request===this.request&&this.user()?.uid===u.uid){this.state=value;if(this.avatarUid!==u.uid)void this.refreshAvatar();}}catch{if(request===this.request)this.state=null;}}
+ async gdOriginalRefresh(type?:string,id?:string):Promise<void>{const request=++this.request;const u=this.user();if(!u?.getIdToken){this.state=null;return;}const target=type&&id?{assetType:type,assetId:id}:explicitAsset(typeof window==='undefined'?'/':window.location.pathname)||dedicatedAsset();try{const value=await firstValueFrom(this.http.get<any>('/api/me/context',{headers:{Authorization:`Bearer ${await u.getIdToken()}`},params:target?{type:target.assetType,id:target.assetId}:{}}).pipe(timeout(10000)));if(request===this.request&&this.user()?.uid===u.uid){this.state=value;if(this.avatarUid!==u.uid)void this.refreshAvatar();}}catch{if(request===this.request)this.state=null;}}
  adminAccessFailure: string = "";
  async checkPlatformAdmin():Promise<boolean>{
   this.adminAccessFailure="";
@@ -50,6 +105,7 @@ export class AssetAccessService{
  get firstListingView():boolean{return this.router.url.split(/[?#]/)[0]==='/owner/start';}
  get siteHomeHref(){
   if(typeof window==='undefined')return '/';
+  if(this.onOwnerSite)return window.location.origin+'/';
   const {hostname,origin}=window.location;
   if(hostname==='owner.godirect.fr'||(this.isOwner&&!this.isPlatformAdmin&&this.viewMode==='owner'&&!this.sitePreview)){
    const ownerOrigin=hostname==='localhost'||hostname==='127.0.0.1'?origin:portalOrigin('owner',hostname);
@@ -89,6 +145,8 @@ export class AssetAccessService{
  get siteManagerMode():boolean{return this.onOwnerSite&&!!this.authenticatedUid&&this.state?.uid===this.authenticatedUid&&this.state?.ownsSite===true;}
  get canSwitchView():boolean{return !this.onOwnerSite&&this.isManager&&(typeof window==='undefined'||portalFor(window.location.hostname)!=='client');}
  get displayedRole():string{
+  if(this.gdContextFailed)return 'gdUnavailable';
+ 
   if(this.onOwnerSite)return this.viewMode==='owner'?'owner':'client';
   if(this.firstListingView)return 'owner';
   if(this.viewMode==='client'&&this.isManager&&!this.isPlatformAdmin)return 'client';
@@ -114,6 +172,16 @@ export class AssetAccessService{
   }catch{if(request===this.avatarRequest)this.avatarUid='';}
  }
  async switchView():Promise<void>{if(this.switchingView||!this.canSwitchView)return;this.switchingView=true;try{await this.refresh();if(!this.canSwitchView)return;const next:WorkspaceView=this.viewMode==='owner'?'client':'owner';const url=this.router.url||'/';const scope=explicitAsset(url);const target=viewDestination(url,next,!!scope&&this.canManageFor(scope.assetType,scope.assetId),this.isPlatformAdmin,this.isConcierge&&(!scope||!this.isOwnerOf(scope.assetType,scope.assetId)));const previous=this.viewMode;this.rememberSiteMode(next);try{const changed=await this.router.navigate([target.path],{queryParams:target.query||{}});if(changed===false){this.rememberSiteMode(previous);}}catch(error){this.rememberSiteMode(previous);throw error;}}finally{this.switchingView=false;}}
+ // Account identity only. Navigation and permissions use their own context.
+ get gdOriginalIdentity():string {
+   const uid=this.authenticatedUid;
+   if(!uid)return 'guest';
+   if(this.state?.uid!==uid)return 'loading';
+   if(this.isPlatformAdmin)return 'admin';
+   if(this.state.role==='assetOwner')return 'owner';
+   if(this.state.role==='concierge')return 'concierge';
+   return this.isOwner?'owner':this.isConcierge?'concierge':'client';
+ }
  get accountMode():string{if(!this.isAuthenticated)return 'guest';if(this.state?.uid!==this.user()?.uid)return 'loading';const path=this.router?.url||'',scope=explicitAsset(path);return this.isPlatformAdmin?'admin':this.isConcierge&&(!this.isOwner||path.startsWith('/concierge')||!!scope&&!this.isOwnerOf(scope.assetType,scope.assetId))?'concierge':this.isOwner?'owner':'client';}
  get authenticatedUid():string{return this.user()?.uid||'';}
  get isAuthenticated():boolean{return !!this.user()?.uid;}

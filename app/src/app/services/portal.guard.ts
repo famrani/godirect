@@ -6,6 +6,8 @@ import {dedicatedAsset} from './asset-domain';import {ReservationAuthService} fr
 @Injectable({providedIn:'root'})export class PortalGuard implements CanActivate {
  constructor(private router:Router,private http:HttpClient,private auth:ReservationAuthService){}
  async canActivate(_route:any,state:any):Promise<boolean|UrlTree>{
+  if(state.url.split(/[?#]/)[0]==='/account/confirm-email-change')return true;
+
   if(typeof window==='undefined')return true;const host=window.location.hostname,portal=portalFor(host),url=state.url,path=url.split(/[?#]/)[0];if(portal==='local')return true;
   const wanted=workspacePortal(path);if(wanted==='admin'&&portal!=='admin'){window.location.assign(portalOrigin(wanted,host)+url);return false;}
   const home=dedicatedPortalHome(host);

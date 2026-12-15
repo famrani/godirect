@@ -44,7 +44,7 @@ export class ListingPublicationGuard implements CanActivateChild{
   if(manager)return true;
   // Existing customer and owner reservations, payments and account pages remain available.
   if(section&&(/^(my-|login|signup|forgotpwd|bookings|booking-detail|payment|deposit|offer|proposal|owner)/.test(section)))return true;
-  if(landing)return this.router.createUrlTree(['/__asset_unavailable'],{queryParams:publicLookupFailed?{reason:'lookup'}:{}});
+  if(landing)return this.router.createUrlTree(['/__asset_unavailable'],{queryParams:publicLookupFailed?{reason:'lookup',type,id}:{type,id}});
   try{const v=await firstValueFrom(this.http.get<any>(`/api/listings/${encodeURIComponent(type)}/${encodeURIComponent(id)}/visibility`,{headers}));return v.public||v.owner?true:this.router.parseUrl(dedicatedAsset()?'/__asset_unavailable':v.owner?'/owner/listings':'/?listing=offline');}catch{return this.router.parseUrl(dedicatedAsset()?'/__asset_unavailable':'/?listing=unavailable');}
  }
 }

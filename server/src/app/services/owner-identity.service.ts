@@ -10,6 +10,13 @@ const fail = (status: number, message: string) => Object.assign(new Error(messag
 const secretKey = () => process.env.STRIPE_IDENTITY_SECRET_KEY || process.env.STRIPE_SECRET_KEY || '';
 const mode = () => /^(sk|rk)_live_/.test(secretKey()) ? 'live' : 'test';
 export const ownerIdentityPath = (uid: string) => `ownerIdentityVerifications/${mode()}/${uid}`;
+export const gdIdGatePath=()=> 'gdIdentityWaivers/'+mode();
+export function gdIdGate(root:any,uid:string):boolean{
+  return root?.gdIdentityWaivers?.[mode()]?.[uid]?.active===true;
+}
+export async function gdWaived(store:FirebaseService,uid:string):Promise<boolean>{
+  return (await store.db.ref(gdIdGatePath()+'/'+uid+'/active').once('value')).val()===true;
+}
 export function ownerIdentityRecord(root: any, uid: string) {
   return root?.ownerIdentityVerifications?.[mode()]?.[uid];
 }
@@ -22,6 +29,9 @@ const normalizeName = (value: string) => value.normalize('NFKD').replace(/\p{M}/
 const normalizePhone = (value: string) => value.replace(/[\s().-]/g, '');
 
 export interface OwnerPublicationEvidence {
+  documentFirst?:string;
+  documentLast?:string;
+  disabled?:boolean;
   sessionId?: string;
   firstName?: string;
   lastName?: string;
@@ -41,6 +51,13 @@ export function ownerPublicationChecks(evidence: OwnerPublicationEvidence, profi
   };
 }
 
+export function gdPublishChecks(evidence:OwnerPublicationEvidence,profile:any,identity:any,waived:boolean){
+ const checks=ownerPublicationChecks(evidence,profile,identity);
+ return {...checks,nameVerified:!evidence.disabled&&(checks.nameVerified||waived)};
+}
+export function gdCanCreate(root:any,uid:string,evidence:OwnerPublicationEvidence){
+ return !evidence.disabled && (gdIdGate(root,uid)||ownerPublicationChecks(evidence,root.backendusers?.[uid],ownerIdentityRecord(root,uid)).nameVerified);
+}
 export class OwnerIdentityService {
   constructor(private store: FirebaseService) {}
 
@@ -60,6 +77,7 @@ export class OwnerIdentityService {
       record === undefined ? this.store.db.ref(ownerIdentityPath(uid)).once('value').then(s=>s.val()) : record,
     ]);
     const evidence: OwnerPublicationEvidence = {
+      disabled:account.disabled===true,
       emailVerified: !account.disabled && !!account.email && account.emailVerified,
       phoneNumber: account.disabled ? undefined : account.phoneNumber,
     };
@@ -73,6 +91,8 @@ export class OwnerIdentityService {
       const output=session.verified_outputs;
       if(session.status==='verified' && output?.first_name && output?.last_name){
         evidence.sessionId=session.id;
+        evidence.documentFirst=output.first_name;
+        evidence.documentLast=output.last_name;
         evidence.firstName=normalizeName(output.first_name);
         evidence.lastName=normalizeName(output.last_name);
       }
@@ -109,6 +129,8 @@ export class OwnerIdentityService {
     ]);
     res.setHeader('Cache-Control', 'no-store');
     return res.json({
+      waived: await gdWaived(this.store,user.uid),
+      documentFirst:evidence.documentFirst||'',documentLast:evidence.documentLast||'',
       checks: ownerPublicationChecks(evidence, profile.val(), record),
       status: identityVerified(record) ? 'verified' : record?.status || 'not_started',
       available: !!(secretKey() && process.env.FRONTEND_URL && process.env.STRIPE_IDENTITY_WEBHOOK_SECRET),

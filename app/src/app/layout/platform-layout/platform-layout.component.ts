@@ -32,7 +32,8 @@ export class PlatformLayoutComponent implements OnInit {
     {path:'/owner/customers', fr:'Clients', en:'Customers', icon:'bi-people'},
     {path:'/owner/activity/ratings', fr:'Mes avis', en:'Reviews', icon:'bi-star'},
     {path:'/owner/activity/payments', fr:'Paiements', en:'Payments', icon:'bi-credit-card'},
-    {path:'/account/profile', fr:'Mon profil', en:'My profile', icon:'bi-person'}
+    {path:'/account/profile', fr:'Mon profil', en:'My profile', icon:'bi-person'},
+    {path:'/owner/site-settings', fr:'Configuration du site', en:'Site settings', icon:'bi-gear'}
   ];
   readonly ownerNavigationMatch = {paths:'subset',queryParams:'ignored',matrixParams:'ignored',fragment:'ignored'} as const;
 

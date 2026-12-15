@@ -1,14 +1,20 @@
 import {Component,Input,OnInit} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
+import {RouterLink} from '@angular/router';
 import {HttpClient} from '@angular/common/http';
 import {firstValueFrom} from 'rxjs';
 import {ReservationAuthService} from '../services/reservation-auth.service';
-@Component({standalone:true,imports:[CommonModule,FormsModule],template:`
+@Component({standalone:true,imports:[CommonModule,FormsModule,RouterLink],template:`
 <div class="site-settings" [class.embedded]="prefixOnly"><h1 *ngIf="!prefixOnly">Paramètres de mon site</h1>
 <p *ngIf="loading" role="status">Chargement des réglages…</p>
 <p *ngIf="loadError" role="alert">Impossible de charger les réglages. <button type="button" (click)="ngOnInit()">Réessayer</button></p>
 <ng-container *ngIf="!loading && !loadError"><p>GoDirect vérifie vos modifications avant publication. La version actuelle reste en ligne pendant la vérification.</p>
+<section *ngIf="!prefixOnly" style="background:#eff6f2;padding:1rem;border-radius:.75rem" aria-live="polite">
+ <h2>Modération du site</h2>
+ <p *ngFor="let item of gdSiteChecks"><strong>{{item.name}}</strong> · {{gdStatus(item.key)||'Aucune demande enregistrée'}}</p>
+ <a class="preview-button" routerLink="/owner/listings">Consulter la modération des biens</a>
+</section>
 <p *ngIf="!canEditPrefix && !siteUrl">Créez votre première annonce pour obtenir l’adresse de votre vitrine.</p>
 <nav *ngIf="!prefixOnly && siteUrl" aria-label="Pages publiques">
   <a class="preview-button" [href]="siteUrl+'/?preview=renter'" target="_blank" rel="noopener">Voir mon accueil public <span aria-hidden="true">↗</span></a>
@@ -35,12 +41,22 @@ import {ReservationAuthService} from '../services/reservation-auth.service';
 <p role="status" *ngIf="preparingCover">Préparation de la photo…</p>
 <div *ngIf="home.coverImage">
 <img [src]="home.coverImage" alt="Aperçu de la couverture" style="display:block;width:100%;max-height:18rem;object-fit:cover;border-radius:12px">
-<button type="button" [disabled]="!!saving || preparingCover" (click)="home.coverImage=''; success.home=''; error.home=''">Retirer la couverture</button>
 </div>
-<button [disabled]="!!saving || preparingCover">Soumettre l’accueil</button><p role="status">{{success.home}}</p><p *ngIf="error.home" role="alert">{{error.home}}</p></form>
+<div class="home-actions" aria-label="Actions de la page d’accueil" role="group">
+  <button type="submit" [disabled]="!!saving || preparingCover">Soumettre l’accueil</button>
+  <button *ngIf="home.coverImage" class="remove-cover" type="button" [disabled]="!!saving || preparingCover" (click)="home.coverImage=''; success.home=''; error.home=''">Retirer la couverture</button>
+</div>
+<p role="status">{{success.home}}</p><p *ngIf="error.home" role="alert">{{error.home}}</p></form>
 <form *ngIf="!prefixOnly" (ngSubmit)="save('contact')"><h2>Coordonnées publiques</h2><p role="status">{{gdStatus('contact')}}</p><p>Ces informations seront visibles sur la page Contact de votre vitrine.</p><label>Email<input name="email" type="email" email maxlength="254" [(ngModel)]="contact.email"></label><label>Téléphone<input name="phone" type="tel" maxlength="40" [(ngModel)]="contact.phone"></label><label>Adresse<input name="address" maxlength="300" [(ngModel)]="contact.address"></label><button [disabled]="!!saving">Soumettre les coordonnées</button><p role="status">{{success.contact}}</p><p *ngIf="error.contact" role="alert">{{error.contact}}</p></form>
+<footer *ngIf="!prefixOnly && !saving && !preparingCover">
+  <a *ngIf="siteUrl; else noSite" class="preview-button" [href]="siteUrl+'/?preview=renter'">Terminer et revenir à mon site</a>
+  <ng-template #noSite><a class="preview-button" routerLink="/owner/listings">Retour à mes biens</a></ng-template>
+</footer>
 </ng-container></div>`,styles:[`.site-settings{max-width:48rem;margin:auto;padding:1.2rem;color:#173d37}nav{display:flex;gap:1rem;flex-wrap:wrap}form{padding:1rem;margin:1rem 0;background:white;border:1px solid #d0dfd8;border-radius:12px}label{display:grid;gap:.35rem;margin:.7rem 0}input,textarea{padding:.6rem;border:1px solid #acbdb6;border-radius:6px;min-width:0}button{background:#175348;color:white;border:0;border-radius:8px;padding:.65rem}p[role=alert]{color:#9c2519}
 .site-settings.embedded{max-width:none;padding:0}
+.home-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin-top:1rem}
+.home-actions .remove-cover{background:white;color:#175348;border:1px solid #a9c5b9}
+.home-actions .remove-cover:hover:not(:disabled){background:#eff6f2}
 .preview-button{display:inline-flex;align-items:center;gap:.45rem;padding:.65rem .85rem;border:1px solid #a9c5b9;border-radius:8px;background:#eff6f2;color:#173d37;font-weight:600;text-decoration:none}
 .preview-button:hover{background:#e2f0e9}
 .preview-button:focus-visible,button:focus-visible{outline:2px solid #175348;outline-offset:3px}
@@ -49,6 +65,7 @@ import {ReservationAuthService} from '../services/reservation-auth.service';
 `]})
 export class OwnerSiteSettingsComponent implements OnInit{
  gdModeration:any={};
+ readonly gdSiteChecks=[{key:'home',name:'Accueil et couverture'},{key:'contact',name:'Coordonnées'},{key:'prefix',name:'Adresse du site'}];
  gdStatus(part:string){
   const r=this.gdModeration[part];
   return r?.status==='pending'?'En attente de validation par GoDirect.':r?.status==='rejected'?'Modification refusée · '+r.reason:r?.status==='approved'?'Dernière demande approuvée.':'';

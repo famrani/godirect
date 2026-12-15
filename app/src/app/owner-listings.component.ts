@@ -1,3 +1,4 @@
+import {gdListingHref} from './services/asset-prefix';
 import {OwnerIdentityComponent} from './workspace/owner-identity.component';
 import {accountHeaderText} from './services/account-header';
 import {dedicatedAsset} from './services/asset-domain';
@@ -29,6 +30,8 @@ import {firstValueFrom} from 'rxjs';
 import {ReservationAuthService} from './services/reservation-auth.service';
 @Component({selector:'app-owner-listings',standalone:true,imports:[OwnerIdentityComponent,MessageLinkComponent,AssetCalendarLinkComponent,ListingDescriptionEditorComponent,AssetDocumentsComponent,CommonModule,FormsModule,RouterModule,SiteTextPipe],templateUrl:'./owner-listings.component.html',styleUrls:['./owner-listings.component.scss']})
 export class OwnerListingsComponent implements OnInit,OnDestroy{
+ gdOpenListing(a:any):string {return gdListingHref(a,a.id,a.prefix,false);}
+
  accountText(key: string): string { return accountHeaderText(this.language.currentLanguage, key); }
  get onDedicatedSite(){return !!dedicatedAsset();}
  showSiteLink(prefix?:string):boolean{return !!prefix&&(typeof location==='undefined'||location.hostname.toLowerCase().replace(/\.$/,'')!==prefix.trim().toLowerCase()+'.godirect.fr');}
@@ -37,6 +40,7 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
 
  @Input() adminScope:{type:string,id:string}|null=null;@Output() editorClosed=new EventEmitter<void>();@Output() listingSaved=new EventEmitter<void>();
  async loadAdminEditor(){this.error='';try{const headers=await this.auth.headers();const scope=this.adminScope!;const data=await firstValueFrom(this.http.get<any>('/api/manage/assets/'+[scope.type,scope.id].map(encodeURIComponent).join('/')+'/content',{headers:headers.set('X-Skip-Media-Resolution','true')}));await this.prepare({...data.asset,id:scope.id,assetType:scope.type},'edit');}catch(e:any){this.error=this.err(e);}}
+ gdIdGate=false;
  needsOwnerIdentity=false;
  creationChoice=false;importBusy=false;importUrl='';importAssetType='';importText='';importRights=false;importResult:any=null;importError='';importPhotoChoices:boolean[]=[];importPreviews:Array<{url:string,file?:File,state:'loading'|'ready'|'error'}>=[];importPreviewsLoading=false;private importPreviewRequest=0;
  reviewImportAsset:any=null;
@@ -63,9 +67,12 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
    this.reviewImportStatus=this.prefixText('Impossible de récupérer une note publique. Vérifiez le lien direct de l’annonce.','Unable to retrieve a public rating. Check the direct listing link.');
   }finally{this.reviewImportBusy=false;}
  }
- get readyImportPhotos(){return this.importPreviews.some(p=>p.state==='ready');}
+ get readyImportPhotos(){return this.importPreviews.filter(p=>p.state==='ready').length;}
+ get selectedImportPhotos(){return this.importPreviews.filter((p,i)=>p.state==='ready'&&this.importPhotoChoices[i]).length;}
  selectAllImportPhotos(){
-  this.importPhotoChoices=this.importPreviews.map(p=>p.state==='ready');
+  if(this.importBusy||this.importPreviewsLoading||!this.readyImportPhotos)return;
+  const select=this.selectedImportPhotos<this.readyImportPhotos;
+  this.importPhotoChoices=this.importPreviews.map(p=>select&&p.state==='ready');
  }
  ix(key:string){const lang=this.language.currentLanguage;return this.text('ui.listingImport.'+key,LISTING_IMPORT_TEXT[lang]?.[key]||LISTING_IMPORT_TEXT.en[key]||key);}
  startManual(){this.clearImportPreviews();this.creationChoice=false;this.closeEditor(true);this.creating=true;this.focusWizard();}
@@ -89,6 +96,36 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
  async loadPrefixes(request:number,value:string){try{const headers=await this.auth.headers();if(request!==this.prefixRequest)return;const query=prefixQuery(value);const result=await firstValueFrom(this.http.get<{suggestions:string[],available?:boolean,reason?:string}>((this.adminScope?this.url(this.editing)+'/prefixes':'/api/owner/prefixes'),{headers,params:{q:query,...(this.editing?{type:this.editing.assetType,id:this.editing.id}:{})}}));if(request!==this.prefixRequest)return;this.prefixChoices=result.suggestions||[];this.prefixChecked=query;const available=result.available??this.prefixChoices.includes(query);this.prefixTaken=result.reason==='taken'||(!available&&result.reason!=='invalid');if(result.reason==='invalid')this.prefixError=this.prefixText('Utilisez au moins six lettres, avec des chiffres ou tirets si nécessaire.','Use at least six letters, with optional digits or hyphens.');if(available&&this.prefixChoices.includes(query))this.form.prefix=query;}catch{if(request===this.prefixRequest)this.prefixError=this.prefixText('Impossible de vérifier la disponibilité. Réessayez.','Could not check availability. Please retry.');}finally{if(request===this.prefixRequest)this.prefixLoading=false;}}
  prefixValid(){if(!this.editing&&this.sitePrefix)return true;if(this.editing?.prefix&&this.form.prefix===this.editing.prefix&&prefixQuery(this.prefixInput)===this.editing.prefix&&!this.prefixLoading)return true;if(this.editing&&!this.editing.prefix&&!this.prefixInput&&!this.form.prefix&&!this.prefixTouched)return true;return !this.prefixLoading&&!this.prefixInvalid&&this.prefixChecked===prefixQuery(this.prefixInput)&&prefixSelectionValid(this.form.prefix,this.prefixChoices);}
  stripeKnown=false;stripeLoading=false;stripeConnecting=false;stripeStatus:any=null;stripeError='';private stripeOwnerId='';private stripeRequest=0;private submittedDocumentFingerprint='';
+ reservationStripe:'checking'|'unknown'|'missing'|'incomplete'|'ready'='checking';
+ private async refreshReservationStripe(){
+  this.reservationStripe='checking';
+  try{
+   const user=await this.auth.user();
+   const status=await firstValueFrom(this.http.get<any>('/api/owners/'+encodeURIComponent(user.uid)+'/stripe/status',{headers:await this.auth.headers()}));
+   this.reservationStripe=status?.connected===true?(status.chargesEnabled===true?'ready':'incomplete'):status?.connected===false?'missing':'unknown';
+  }catch{this.reservationStripe='unknown';}
+ }
+ reservationDocuments(a:any){
+  return ['exempted','validated'].includes(a.documents?.status);
+ }
+ reservationDocumentLabel(a:any){
+  const status=a.documents?.status;
+  const labels:Record<string,[string,string]>={
+   validated:['Dossier validé','Documents approved'],exempted:['Dispense accordée','Exemption granted'],
+   pendingReview:['En cours de validation GoDirect','Under review by GoDirect'],
+   refused:['Dossier refusé · à corriger','Documents rejected · changes needed'],
+   expiredDossier:['Dossier expiré · à renouveler','Documents expired · renewal needed']
+  };
+  return this.prefixText(...(labels[status]||['Dossier à compléter','Documents to complete']));
+ }
+ reservationStripeLabel(){
+  const labels:Record<typeof this.reservationStripe,[string,string]>={
+   checking:['Vérification en cours…','Checking…'],unknown:['État non vérifié','Status could not be verified'],
+   missing:['Compte à connecter','Account not connected'],incomplete:['Configuration à terminer','Setup incomplete'],
+   ready:['Compte opérationnel','Account ready']
+  };
+  return this.prefixText(...labels[this.reservationStripe]);
+ }
  sx(key:string){const lang=this.language.currentLanguage;return this.text('ui.wizardStripe.'+key,WIZARD_STRIPE_TEXT[lang]?.[key]||WIZARD_STRIPE_TEXT.en[key]||key);}
  async loadWizardStripe(){const request=++this.stripeRequest;this.stripeLoading=true;this.stripeKnown=false;this.stripeError='';try{const user=await this.auth.user();const result=await firstValueFrom(this.http.get<any>('/api/owners/'+encodeURIComponent(user.uid)+'/stripe/status',{headers:await this.auth.headers()}));if(request!==this.stripeRequest)return;if(typeof result?.connected!=='boolean')throw Error('invalid_stripe_status');this.stripeOwnerId=user.uid;this.stripeStatus=result;this.stripeKnown=true;}catch(e:any){if(request===this.stripeRequest)this.stripeError=this.sx(e?.error?.error==='legal_documents_not_published'?'legalUnavailable':'statusError');}finally{if(request===this.stripeRequest)this.stripeLoading=false;}}
  async connectWizardStripe(){if(this.adminScope||!this.editing||this.stripeLoading||this.stripeConnecting||!this.stripeKnown)return;this.stripeConnecting=true;const asset=this.editing;try{await this.loadWizardStripe();if(!this.stripeKnown||this.stripeStatus.connected)return;const uid=(await this.auth.user()).uid;if(uid!==this.stripeOwnerId)throw Error('account_changed');const result=await firstValueFrom(this.http.post<any>('/api/owners/'+encodeURIComponent(uid)+'/stripe/connect',{assetType:asset.assetType,assetId:asset.id,resumeWizard:true,returnOrigin:window.location.origin},{headers:await this.auth.headers()}));if(!result?.url)throw Error('stripe_url_missing');const url=new URL(result.url);if(url.protocol!=='https:'||!(url.hostname==='stripe.com'||url.hostname.endsWith('.stripe.com')))throw Error('invalid_stripe_url');window.location.assign(url.href);}catch{this.stripeError=this.sx('connectError');}finally{this.stripeConnecting=false;}}
@@ -145,7 +182,7 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
   }
   if(q.get("create")!=="1")return;if(!this.creating&&!this.editing&&!this.deleting)this.creationChoice=true;void this.router.navigate([],{relativeTo:this.route,queryParams:{create:null},queryParamsHandling:"merge",replaceUrl:true});});this.uiContent=await this.siteContent?.getContent();if(this.adminScope)await this.loadAdminEditor();else {await this.refresh();const params=new URLSearchParams(window.location.search);const a=this.rows.find(x=>x.assetType===params.get('editType')&&x.id===params.get('editId'));if(a){await this.prepare(a,'edit');if(params.get('wizard')==='stripe'){this.step=4;await this.loadWizardStripe();}}}}
  private deepLinkHandled=false;
- async refresh(){if(this.adminScope)return;if(this.busy)return;this.busy=true;this.error='';try{this.rows=await firstValueFrom(this.http.get<any[]>('/api/owner/listings',{headers:await this.auth.headers(),params:{includeRatings:'1'}}));const site=await firstValueFrom(this.http.get<any>('/api/owner/site-settings',{headers:await this.auth.headers()}));this.sitePrefix=site.prefix||'';}catch(e:any){this.error=this.err(e);}finally{this.busy=false;}await this.applyDeepLink();}
+ async refresh(){if(this.adminScope)return;if(this.busy)return;this.busy=true;this.error='';try{this.rows=await firstValueFrom(this.http.get<any[]>('/api/owner/listings',{headers:await this.auth.headers(),params:{includeRatings:'1'}}));const site=await firstValueFrom(this.http.get<any>('/api/owner/site-settings',{headers:await this.auth.headers()}));this.sitePrefix=site.prefix||'';}catch(e:any){this.error=this.err(e);}finally{this.busy=false;}void this.refreshReservationStripe();await this.applyDeepLink();}
  private async applyDeepLink(){if(this.deepLinkHandled||this.error||!this.rows.length)return;const params=new URLSearchParams(window.location.search),id=params.get('asset'),action=params.get('action');if(!id||!action)return;const asset=this.rows.find(a=>a.id===id&&!a.deletedAt);if(!asset)return;this.deepLinkHandled=true;if(action==='edit')await this.prepare(asset,'edit');}
  changeType(){this.form.properties={};this.form.pricing.pricingUnit=this.form.assetType==='property'?'night':'day';}
  closeEditor(force=false):boolean{if(!force&&this.stripeConnecting)return false;const hadEditor=this.creating||!!this.editing;if(!force&&this.wizardDirty&&typeof window!=='undefined'&&!window.confirm(this.wx('discard')))return false;this.stripeRequest++;this.stripeKnown=false;this.stripeLoading=false;this.stripeStatus=null;this.stripeError='';this.submittedDocumentFingerprint='';clearTimeout(this.prefixTimer);this.prefixRequest++;this.prefixInput='';this.prefixChoices=[];this.prefixLoading=false;this.prefixError='';this.prefixTaken=false;this.prefixChecked='';this.prefixTouched=false;this.clearPhotoPreviews();this.creating=false;this.editing=null;this.deleting=null;this.impact=null;this.acknowledged=false;this.step=0;this.documentsSummary=null;this.documentBusy=false;this.photosLoaded=true;this.photosDirty=false;this.wizardDirty=false;this.form=this.empty();if(this.adminScope&&!force&&hadEditor)this.editorClosed.emit();return true;}
@@ -178,6 +215,8 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
  async create(){if(this.step<2){this.nextStep();return;}if(this.step===2){await this.saveWizard(true);return;}await this.finishWizard();}
  async finishWizard(){if(this.busy||this.documentBusy||!this.editing||(!this.adminScope&&!this.documentsReady))return;this.busy=true;this.error='';try{const fingerprint=this.documentsSummary?.fingerprint||'';if(!this.adminScope&&!this.documentsSummary?.approved&&(!fingerprint||fingerprint!==this.submittedDocumentFingerprint)){const scope=this.documentScope!;await firstValueFrom(this.http.post('/api/manage/assets/'+[scope.type,scope.id].map(encodeURIComponent).join('/')+'/documents/submit',{}, {headers:await this.auth.headers()}));this.submittedDocumentFingerprint=fingerprint;}if(!this.adminScope){this.step=4;this.wizardDirty=false;}else{this.closeEditor(true);this.message=this.wx('finishedWithDocuments');this.listingSaved.emit();}}catch(e:any){this.error=this.err(e);}finally{this.busy=false;}if(this.creating&&this.step===4)await this.loadWizardStripe();else if(!this.creating)await this.refresh();}
  async saveWizard(keepOpen=false){
+  if(!this.editing&&!this.gdIdGate){this.needsOwnerIdentity=true;this.error=this.prefixText('Vérifiez votre identité avant d’enregistrer ce bien.','Verify your identity before saving this listing.');return;}
+
   if(this.busy)return;
   if(!this.photosLoaded){this.step=1;return;}
   if(!this.stepValid(0)){this.step=0;this.focusWizard();return;}
@@ -218,5 +257,5 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
   finally{this.busy=false;}
   await this.refresh();
  }
- err(e:any){const code=e?.error?.error;if(code==='owner_identity_required'){this.needsOwnerIdentity=true;return this.prefixText('Vérifiez votre nom, votre e-mail et votre téléphone avant de demander la publication.','Verify your name, email and phone before requesting publication.');}if(code==='asset_prefix_unavailable'){if(!this.editing?.prefix){this.form.prefix='';this.step=0;this.prefixChanged(this.prefixInput);}return this.prefixText('Ce préfixe vient d’être pris. Choisissez une autre proposition.','This prefix is no longer available. Choose another suggestion.');}if(code==='asset_prefix_immutable')return this.prefixText('L’adresse de cette annonce est déjà définie. Actualisez la page.','This listing address is already set. Refresh the page.');if(code==='invalid_asset_prefix')return this.prefixText('Choisissez un préfixe disponible contenant au moins six lettres.','Choose an available prefix containing at least six letters.');if(code==='test_onboarding_requires_test_billing')return this.onb('billingError');if(code==='listing_changed_reload_required')return this.lx('changed');if(code==='listing_archived')return this.lx('notEditable');if(code==='asset_type_immutable')return this.lx('typeImmutable');if(code==='reservations_acknowledgement_required')return this.lx('acknowledge');return ({authentication_required:'Connectez-vous pour gérer vos annonces.',subscription_exists_use_manage:'Un abonnement existe déjà. Utilisez « Factures et paiement ».',subscription_confirmation_pending:'Paiement en cours de confirmation : actualisez dans quelques instants.',checkout_in_progress:'Une ouverture Stripe est déjà en cours. Réessayez dans quelques instants.',billing_return_url_required:'Le serveur doit configurer BILLING_RETURN_URL.',billing_mode_mismatch:'Le mode Stripe facturation a changé. Contactez l’administrateur.'} as Record<string,string>)[code]||(e?.error?.issues?.some((i:any)=>i.path?.[0]==='location')?'Indiquez la ville et le pays pour ce bien.':null)||e?.error?.message||code||e?.message||'Opération impossible.';}
+ err(e:any){const code=e?.error?.error;if(code==='owner_creation_identity_required'){this.gdIdGate=false;this.needsOwnerIdentity=true;return this.prefixText('Vérifiez votre identité avant d’enregistrer ce bien. Actualisez les vérifications.','Verify your identity before saving this listing. Refresh the verification status.');}if(code==='owner_identity_required'){this.needsOwnerIdentity=true;return this.prefixText('Vérifiez votre nom, votre e-mail et votre téléphone avant de demander la publication.','Verify your name, email and phone before requesting publication.');}if(code==='asset_prefix_unavailable'){if(!this.editing?.prefix){this.form.prefix='';this.step=0;this.prefixChanged(this.prefixInput);}return this.prefixText('Ce préfixe vient d’être pris. Choisissez une autre proposition.','This prefix is no longer available. Choose another suggestion.');}if(code==='asset_prefix_immutable')return this.prefixText('L’adresse de cette annonce est déjà définie. Actualisez la page.','This listing address is already set. Refresh the page.');if(code==='invalid_asset_prefix')return this.prefixText('Choisissez un préfixe disponible contenant au moins six lettres.','Choose an available prefix containing at least six letters.');if(code==='test_onboarding_requires_test_billing')return this.onb('billingError');if(code==='listing_changed_reload_required')return this.lx('changed');if(code==='listing_archived')return this.lx('notEditable');if(code==='asset_type_immutable')return this.lx('typeImmutable');if(code==='reservations_acknowledgement_required')return this.lx('acknowledge');return ({authentication_required:'Connectez-vous pour gérer vos annonces.',subscription_exists_use_manage:'Un abonnement existe déjà. Utilisez « Factures et paiement ».',subscription_confirmation_pending:'Paiement en cours de confirmation : actualisez dans quelques instants.',checkout_in_progress:'Une ouverture Stripe est déjà en cours. Réessayez dans quelques instants.',billing_return_url_required:'Le serveur doit configurer BILLING_RETURN_URL.',billing_mode_mismatch:'Le mode Stripe facturation a changé. Contactez l’administrateur.'} as Record<string,string>)[code]||(e?.error?.issues?.some((i:any)=>i.path?.[0]==='location')?'Indiquez la ville et le pays pour ce bien.':null)||e?.error?.message||code||e?.message||'Opération impossible.';}
 }

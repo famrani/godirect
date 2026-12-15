@@ -96,6 +96,7 @@ export function installPortalPages(app:any,store:any){
     }
    }
   }
+  if(path==='/account/confirm-email-change')return next();
   const wanted=workspacePortal(path);
   if(wanted==='admin'&&portal!=='admin')return res.redirect(302,portalOrigin('admin',host)+req.originalUrl);
   if(portal==='admin'||portal==='concierge'||host.toLowerCase().replace(/:\d+$/,'').replace(/\.$/,'')==='owner.godirect.fr')return next();

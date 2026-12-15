@@ -35,7 +35,8 @@ export class LegalAcceptanceService{
   const u=await this.identity(req),body=req.body||{},bundle=await this.bundle(body.role,body.language),name=typeof body.signerName==='string'?body.signerName.trim():'';
   if(!bundle.accepting)throw fail(503,'legal_documents_not_published');
   if(body.accepted!==true||body.adultConfirmed!==true||name.length<2||name.length>240)throw fail(400,'legal_explicit_acceptance_required');
-  if(bundle.role==='customer'&&name.split(/\s+/).filter((part: string)=>/\p{L}/u.test(part)).length<2)throw fail(400,'legal_full_name_required');
+
+  if(bundle.role==='customer'&&name.split(/\s+/).filter((part:string)=>/\p{L}/u.test(part)).length<2)throw fail(400,'legal_full_name_required');
   const proof=bundle.documents.map(d=>({id:d.id,version:d.version,sha256:d.sha256,revisionKey:d.revisionKey}));
   if(body.bundleHash!==bundle.bundleHash||!Array.isArray(body.documents)||JSON.stringify(body.documents)!==JSON.stringify(proof))throw fail(409,'legal_version_changed_reload');
   for(const d of bundle.documents){const saved=await this.store.db.ref(`legalDocumentVersions/${d.sha256}`).transaction((old:any)=>old||d);const value=saved.snapshot.val();const payload=value&&{id:value.id,title:value.title,version:value.version,language:value.language,text:value.text,referenceText:value.referenceText,sourceVersion:value.sourceVersion,...(value.attachment?{attachment:value.attachment}:{}),releaseId:value.releaseId,revisionKey:value.revisionKey};if(!payload||sha(JSON.stringify(payload))!==d.sha256)throw fail(409,'legal_snapshot_conflict');}
@@ -45,6 +46,16 @@ export class LegalAcceptanceService{
   const result=await ref.transaction((old:any)=>old||receipt);res.setHeader('Cache-Control','no-store');return res.json({accepted:true,receipt:result.snapshot.val()});
  };
  receipt=async(req:Request,res:Response)=>{const u=await this.identity(req),hash=String(req.params.hash||'');if(!/^[a-f0-9]{64}$/.test(hash))throw fail(400,'invalid_receipt');const record=(await this.store.db.ref(`legalAcceptances/${u.uid}/${hash}`).once('value')).val();if(!record)throw fail(404,'receipt_not_found');const documents=await Promise.all(record.documents.map(async(d:any)=>(await this.store.db.ref(`legalDocumentVersions/${d.sha256}`).once('value')).val()));res.setHeader('Cache-Control','no-store');return res.json({receipt:record,documents});};
+ async gdRequireCustomerSignature(uid:string,first:unknown,last:unknown){
+  const bundle=await this.bundle('customer','fr');
+  if(!bundle.accepting)throw fail(503,'legal_documents_not_published');
+  const records=(await this.store.db.ref(`legalAcceptances/${uid}`).once('value')).val();
+  const receipt=this.matching(Object.values<any>(records||{}).filter(r=>r?.role==='customer'&&r.adultConfirmed===true),bundle);
+  if(!receipt)throw fail(428,'legal_acceptance_required');
+  const norm=(v:unknown)=>String(v??'').normalize('NFC').trim().replace(/\s+/g,' ').replace(/[’ʼ]/g,"'").toLowerCase();
+  const a=norm(first),b=norm(last);
+  if(!/\p{L}/u.test(a)||!/\p{L}/u.test(b)||norm(receipt.signerName)!==a+' '+b)throw fail(400,'legal_signature_mismatch');
+ }
  async require(uid:string,role:unknown){const bundle=await this.bundle(role,'fr');if(!bundle.accepting)throw fail(503,'legal_documents_not_published');const records=(await this.store.db.ref(`legalAcceptances/${uid}`).once('value')).val();if(!this.matching(records,bundle))throw Object.assign(fail(428,'legal_acceptance_required'),{requiredRole:bundle.role});}
  guard=async(req:Request,res:Response,next:NextFunction)=>{try{
   const p=req.path;

@@ -42,10 +42,23 @@ export async function assertRegistrationPhone(store: FirebaseService, identity: 
   throw Object.assign(Error('phone_verification_required'), {status: 403});
 }
 
+// Only downgrade requests for public listing data. The normal route still
+// checks the hostname, publication status and visibility as for any visitor.
+function gdPublicListingRead(req:Request):boolean {
+  if(req.method!=='GET'||req.query?.preview!==undefined||req.query?.excludeBookingId!==undefined)return false;
+  const path=req.path.replace(/\/$/,'');
+  return path==='/assets'||path==='/asset-types'||
+    /^\/assets\/[a-zA-Z0-9_-]{1,180}(?:\/faqs)?$/.test(path)||
+    /^\/resources\/(?:property|boat|car|parking|pool)(?:\/[a-zA-Z0-9_-]{1,180})?$/.test(path)||
+    /^\/listing-content\/(?:property|boat|car|parking|pool)\/[a-zA-Z0-9_-]{1,180}$/.test(path)||
+    /^\/listings\/(?:property|boat|car|parking|pool)\/[a-zA-Z0-9_-]{1,180}\/visibility$/.test(path)||
+    /^\/assets\/(?:property|boat|car|parking|pool)\/[a-zA-Z0-9_-]{1,180}\/calendar$/.test(path);
+}
+
 export function registrationPhoneGuard(store: FirebaseService) {
   const onboarding = new Set([
     'POST /customer-entry/complete','POST /customer-entry/redeem','POST /me/session','GET /me/phone-verification','POST /me/phone-verification',
-    'GET /me/profile','GET /me/roles','GET /me/avatar','GET /me/context',
+    'POST /me/change-email','GET /me/profile','GET /me/roles','GET /me/avatar','GET /me/context',
     'PUT /me/profile','PUT /me/avatar','POST /me/verification-email',
     'GET /me/legal','POST /me/legal/accept'
   ]);
@@ -55,6 +68,13 @@ export function registrationPhoneGuard(store: FirebaseService) {
     const identity = await store.auth.verifyIdToken(token).catch(()=>null);
     if (!identity) return next();
     try { await assertRegistrationPhone(store, identity); next(); }
-    catch (error) { next(error); }
+    catch (error) {
+      if((error as any)?.status===403 && (error as any)?.message==='phone_verification_required' && gdPublicListingRead(req)){
+        // Do not pass an authenticated preview or private calendar to the next handler.
+        delete req.headers.authorization;
+        return next();
+      }
+      return next(error);
+    }
   };
 }

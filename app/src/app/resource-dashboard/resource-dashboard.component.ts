@@ -3,7 +3,7 @@ import {accountHeaderText} from '../services/account-header';
 import {BOOKING_FEE_COPY_KEYS,OWNER_OFFER_TEXT} from '../services/owner-offer-text';
 import {SiteContentService} from '../home/site-content-service/site-content.service';
 import {AssetAccessService} from '../services/asset-access.service';
-import { Component, ElementRef, ViewChild, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, inject, Component, ElementRef, ViewChild, OnDestroy, OnInit } from '@angular/core';
 import {DISCOVERY_TEXT} from '../services/discovery-text';
 import {DiscoveryFilters,discoveryFilters,localDateTime} from '../services/discovery-search';
 import { ActivatedRoute,Router } from '@angular/router';
@@ -73,6 +73,43 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
     private route:ActivatedRoute
 ) {}
 
+  keyword='';radius='';
+  gdSearchFilters():DiscoveryFilters{
+    const f=discoveryFilters(this.selectedType,this.location,this.startDate,this.endDate);
+    if(this.radius&&!this.location.trim())throw Error('unknownCity');
+    return {...f,directory:'1',q:this.keyword.trim()||undefined,radius:this.radius||undefined};
+  }
+  private readonly gdChange=inject(ChangeDetectorRef);
+  gdRequested=false;
+  gdSites:Array<{host:string;site:string;owner:string;count:number}>=[];
+  gdVisibleRows:ResourceRegistryItem[]=[];
+  gdVisibleSites:typeof this.gdSites=[];
+  gdMoreRows(){this.gdVisibleRows=this.results.slice(0,this.gdVisibleRows.length+12);}
+  gdMoreSites(){this.gdVisibleSites=this.gdSites.slice(0,this.gdVisibleSites.length+12);}
+  gdSiteKey(_:number,s:{host:string}){return s.host;}
+  private gdReset(){
+    this.searchRequest++;this.lastSearch='';this.appliedFilters={};
+    this.searching=false;this.searched=false;this.gdRequested=false;this.searchError='';
+    this.results=[];this.gdSites=[];this.gdVisibleSites=[];this.gdVisibleRows=[];
+    this.gdChange.markForCheck();
+  }
+  private gdGroupSites(){
+    const sites=new Map<string,{host:string;site:string;owner:string;count:number}>();
+    for(const a of this.results){
+      const info=a.discovery;
+      if(!info?.host)continue;
+      if(!sites.has(info.host))sites.set(info.host,{...info,count:0});
+      sites.get(info.host)!.count++;
+    }
+    this.gdSites=Array.from(sites.values());
+    this.gdVisibleSites=this.gdSites.slice(0,12);this.gdVisibleRows=this.results.slice(0,12);
+  }
+  gdMessage(k:string){
+    const fr=this.lang==='fr';
+    if(k==='unknownCity')return fr?'Précisez une commune française, avec son code postal en cas d’homonymie.':'Enter a French town and add its postcode if needed.';
+    if(k==='geoUnavailable')return fr?'Recherche par rayon indisponible. Réessayez sans rayon.':'Distance search unavailable. Try without a radius.';
+    return this.d(k);
+  }
   async ngOnInit() {
     if(typeof document!=='undefined')document.title='GoDirect | Trouver une location';
 
@@ -80,11 +117,12 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
     void this.siteContent.getContent().then(c=>this.uiContent=c);void this.assetAccess.refresh();
     this.querySub=this.route.queryParamMap.subscribe(params=>{
       this.browseAsCustomer=params.get('view')==='rentals';
-      this.selectedType=params.get('type')||'';this.location=params.get('location')||'';
+      this.keyword=params.get('q')||'';this.radius=params.get('radius')||'';this.selectedType=params.get('type')||'';this.location=params.get('location')||'';
       const a=params.get('startAt')||'',b=params.get('endAt')||'';this.startDate=localDateTime(a);this.endDate=localDateTime(b);
-      try{if((a&&!this.startDate)||(b&&!this.endDate))throw Error('invalidDates');const filters=discoveryFilters(this.selectedType,this.location,this.startDate,this.endDate);if(JSON.stringify(filters)!==this.lastSearch)void this.runSearch(filters);}catch(e:any){this.lastSearch='';this.searchRequest++;this.searching=false;this.searchError=e.message;this.results=[];}
+      try{if((a&&!this.startDate)||(b&&!this.endDate))throw Error('invalidDates');const filters=this.gdSearchFilters();if(params.get('all')!=='1'&&!this.gdFiltered(filters)){this.gdReset();return;}
+      if(JSON.stringify(filters)!==this.lastSearch)void this.runSearch(filters);}catch(e:any){this.gdReset();this.searchError=e.message;}
     });
-    try{const rows=await this.registry.search();this.locationOptions=[...new Set(rows.map(a=>a.locationLabel).filter((v):v is string=>!!v))].sort();}catch{}this.loading=false;
+    this.loading=false;
 
     const svc = this.mainSvc as any;
     const userObservable = typeof svc.getLoggedUser === 'function'
@@ -106,14 +144,32 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
   o(key:string):string{const lang=this.lang;if(BOOKING_FEE_COPY_KEYS.has(key))return OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key];return this.siteContent.tFromContent(this.uiContent,'ui.ownerOffer.'+key,lang,OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key]||key);}
   d(key:string):string {const live=this.uiContent?.[this.lang]?.ui?.discovery?.[key];return typeof live==='string'?live:DISCOVERY_TEXT[this.lang]?.[key]||DISCOVERY_TEXT.en[key]||key;}
   open(type:string){this.selectedType=type;void this.search();}
-  async search(){this.searchError='';let filters:DiscoveryFilters;try{filters=discoveryFilters(this.selectedType,this.location,this.startDate,this.endDate);}catch(e:any){this.searchError=e.message;return;}void this.runSearch(filters);await this.router.navigate(['/'],{queryParams:{...filters,...(this.isOwner&&this.browseAsCustomer?{view:'rentals'}:{})},fragment:'results'});}
-  async runSearch(filters:DiscoveryFilters){const request=++this.searchRequest;this.lastSearch=JSON.stringify(filters);this.appliedFilters={...filters};this.searching=true;this.searchError='';this.searched=Object.values(filters).some(Boolean);try{const rows=await this.registry.search(filters);if(request===this.searchRequest)this.results=rows;}catch{if(request===this.searchRequest){this.results=[];this.searchError='searchFailed';}}finally{if(request===this.searchRequest)this.searching=false;}}
-  clearSearch(){this.selectedType='';this.location='';this.startDate='';this.endDate='';void this.search();}
+  gdFiltered(f:DiscoveryFilters){return !!(f.q||f.type||f.location||f.startAt||f.endAt||f.radius);}
+  async search(){this.searchError='';let filters:DiscoveryFilters;try{filters=this.gdSearchFilters();}catch(e:any){this.searchError=e.message;return;}void this.runSearch(filters);await this.router.navigate(['/locations'],{queryParams:{...filters,directory:undefined,all:this.gdFiltered(filters)?undefined:"1",...(this.isOwner&&this.browseAsCustomer?{view:'rentals'}:{})},fragment:'results'});}
+  async runSearch(filters:DiscoveryFilters){if(this.searching&&this.lastSearch===JSON.stringify(filters))return;
+    this.gdRequested=true;
+    const request=++this.searchRequest;this.lastSearch=JSON.stringify(filters);this.appliedFilters={...filters};this.searching=true;this.searchError='';this.searched=Object.entries(filters).some(([k,v])=>k!=='directory'&&!!v);try{const rows=await this.registry.search(filters);if(request===this.searchRequest){
+    this.results=rows;this.gdGroupSites();
+    if(!this.searched||!this.locationOptions.length)this.locationOptions=[...new Set(rows.map(a=>a.city).filter((v):v is string=>!!v))].sort();
+  }}catch(e:any){if(request===this.searchRequest){this.results=[];this.gdGroupSites();const code=e?.error?.error;this.searchError=['unknownCity','geoUnavailable'].includes(code)?code:'searchFailed';}}finally{if(request===this.searchRequest){this.searching=false;this.gdChange.markForCheck();}}}
+  clearSearch(){this.keyword='';this.radius='';this.selectedType='';this.location='';this.startDate='';this.endDate='';this.gdReset();
+    void this.router.navigate(['/locations'],{queryParams:this.isOwner&&this.browseAsCustomer?{view:'rentals'}:{}});
+  }
+  gdAll(){this.keyword=this.radius=this.location=this.selectedType=this.startDate=this.endDate='';void this.search();}
   get appliedPeriod(){return this.appliedFilters;}
   get hasDates(){return !!this.appliedFilters.startAt&&!!this.appliedFilters.endAt;}
-  openResult(item:ResourceRegistryItem){if(item.siteUrl){const u=new URL(item.siteUrl);if(u.protocol==='https:'&&u.hostname==='godirect.fr'){Object.entries(this.appliedFilters).forEach(([k,v])=>{if(v)u.searchParams.set(k,String(v));});window.location.assign(u.href);return;}}void this.router.navigate(['/',item.resourceType,item.resourceId,'home'],{queryParams:this.appliedFilters});}
+  openResult(item:ResourceRegistryItem){
+    const {startAt,endAt}=this.appliedFilters;
+    const period={startAt,endAt};
+    const host=item.discovery?.host;
+    if(host&&/^[a-z0-9-]+[.]godirect[.]fr$/.test(host)&&location.hostname==='godirect.fr'){
+      const u=new URL('https://'+host+'/'+encodeURIComponent(item.resourceType||'')+'/'+encodeURIComponent(item.resourceId||'')+'/home');
+      if(startAt&&endAt){u.searchParams.set('startAt',startAt);u.searchParams.set('endAt',endAt);}
+      window.location.assign(u.href);return;
+    }
+    if(item.siteUrl){const u=new URL(item.siteUrl);if(u.protocol==='https:'&&u.hostname==='godirect.fr'){Object.entries(period).forEach(([k,v])=>{if(v)u.searchParams.set(k,String(v));});window.location.assign(u.href);return;}}void this.router.navigate(['/',item.resourceType,item.resourceId,'home'],{queryParams:period});}
   title(item:ResourceRegistryItem){return item.translations?.[this.lang]?.name||item.name;}
-  description(item:ResourceRegistryItem){return item.translations?.[this.lang]?.headline||item.translations?.[this.lang]?.description||item.description;}
+  description(item:ResourceRegistryItem){return String(item.translations?.[this.lang]?.headline||item.translations?.[this.lang]?.description||item.description||'').slice(0,600);}
   priceUnit(unit:string){return this.d(unit==='night'?'night':unit==='hour'?'hour':'day');}
   registryMedia(path:string){return this.registry.mediaUrl(path);}
   imageFailed(event:Event){(event.target as HTMLImageElement).style.display='none';}

@@ -20,6 +20,8 @@ import { OwnerPaymentsComponent } from './owner-payments.component';
 const legacy = ['home','sorties','bateau','galerie','reserver','book-online','contact','crew','terms','safety','deposit','booking-process','sea-toys','faq','how-it-works','my-bookings','calendar','my-offers','my-proposals','my-payments','my-profile','my-feedbacks','leave-feedback','my-external-bookings','signup','login','forgotpwd'];
 
 const routes: Routes = [
+ {path:'account/confirm-email-change',pathMatch:'full',loadComponent:()=>import('./workspace/gd-access-settings.component').then(m=>m.GdEmailConfirmation)},
+
  {path:'espaces',pathMatch:'full',children:[],canActivate:[LegacySpacesGuard]},
  {path:'managed-portfolio',loadComponent:()=>import('./workspace/concierge.component').then(m=>m.ConciergeComponent),canActivate:[ManagementWorkspaceGuard]},
  {path:'site-management',loadComponent:()=>import('./workspace/site-management.component').then(m=>m.SiteManagementComponent)},
@@ -51,7 +53,9 @@ const routes: Routes = [
   {path:'concierge',pathMatch:'full',loadComponent:()=>import('./workspace/concierge.component').then(m=>m.ConciergeComponent),canActivate:[ManagementWorkspaceGuard]},
   {path:'concierge/customers',loadComponent:()=>import('./workspace/owner-customers.component').then(m=>m.OwnerCustomersComponent),data:{concierge:true},canActivate:[ManagementWorkspaceGuard]},
   {path:'concierge/activity/:section',loadComponent:()=>import('./workspace/workspace.component').then(m=>m.WorkspaceComponent),data:{owner:true,concierge:true},canActivate:[ManagementWorkspaceGuard]},
-  {path:'owner/site-settings',loadComponent:()=>import('./workspace/owner-site-settings.component').then(m=>m.OwnerSiteSettingsComponent),canActivate:[OwnerWorkspaceGuard]},
+  {path:'owner/site-settings',component:PlatformLayoutComponent,canActivate:[OwnerWorkspaceGuard],children:[
+    {path:'',loadComponent:()=>import('./workspace/owner-site-settings.component').then(m=>m.OwnerSiteSettingsComponent)}
+  ]},
   {path:'owner/customers',loadComponent:()=>import('./workspace/owner-customers.component').then(m=>m.OwnerCustomersComponent),canActivate:[OwnerWorkspaceGuard]},
   {path:'owner/activity/:section',loadComponent:()=>import('./workspace/workspace.component').then(m=>m.WorkspaceComponent),data:{owner:true}},
   {path:'__asset_unavailable',loadComponent:()=>import('./workspace/asset-unavailable.component').then(m=>m.AssetUnavailableComponent)},

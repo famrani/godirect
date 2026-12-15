@@ -127,3 +127,14 @@
   .owner-workspace { display: flex; }
   .owner-sidebar { display: none; }
 }
+
+.platform-header.gd-welcome .pwa-history {display:none!important}
+@media (max-width: 700px) {
+  .platform-header.gd-welcome .platform-header-inner {
+    display:flex; flex-wrap:nowrap; align-items:center; gap:8px; padding:8px 14px;
+  }
+  .gd-welcome .platform-header-inner>.platform-brand {margin-right:auto; font-size:20px}
+  .gd-welcome .platform-header-inner .wide-controls {width:auto; flex:0 0 auto; margin:0}
+  .gd-welcome .platform-header-inner .platform-account>summary {padding:10px 4px; font-size:14px}
+  .gd-welcome .header-language select {width:auto; min-width:0; padding:6px}
+}

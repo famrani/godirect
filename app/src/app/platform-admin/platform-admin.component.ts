@@ -1,3 +1,5 @@
+import {SiteSummaryComponent} from './site-summary.component';
+import {gdListingHref} from '../services/asset-prefix';
 import {inject as gdInject} from '@angular/core';
 import {Router as GdRouter} from '@angular/router';
 import {assetPhotoPaths} from '../services/asset-photos';
@@ -10,19 +12,28 @@ import {ListingDescriptionComponent} from '../shared/listing-description.compone
 import {SiteTextPipe} from '../home/site-text.pipe';
 import {ActivatedRoute} from '@angular/router';import {Subscription} from 'rxjs';import {PrivateMediaService} from '../services/private-media.service';
 import {Component,OnInit,OnDestroy} from '@angular/core';import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {RouterModule} from '@angular/router';import {HttpClient} from '@angular/common/http';import {firstValueFrom,timeout} from 'rxjs';import {ReservationAuthService} from '../services/reservation-auth.service';import {SiteContentService} from '../home/site-content-service/site-content.service';import {LanguageService} from '../services/language.service';import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout.component';import {PLATFORM_ADMIN_TEXT} from './platform-admin.text';
-@Component({selector:'app-platform-admin',standalone:true,imports:[AdminSuccessComponent,MessageLinkComponent,AssetListFiltersComponent,AssetCalendarLinkComponent,ListingDescriptionComponent,SiteTextPipe,CommonModule,FormsModule,RouterModule,PlatformLayoutComponent],templateUrl:'./platform-admin.component.html',styleUrls:['./platform-admin.component.scss']})
+@Component({selector:'app-platform-admin',standalone:true,imports:[SiteSummaryComponent,AdminSuccessComponent,MessageLinkComponent,AssetListFiltersComponent,AssetCalendarLinkComponent,ListingDescriptionComponent,SiteTextPipe,CommonModule,FormsModule,RouterModule,PlatformLayoutComponent],templateUrl:'./platform-admin.component.html',styleUrls:['./platform-admin.component.scss']})
 export class PlatformAdminComponent implements OnInit,OnDestroy{
+ gdOpenListing(a:any,id:string):string {
+  const site=this.data?.sites?.find((x:any)=>x.uid===a.ownerId);
+  return gdListingHref(a,id,site?.prefix||a.prefix,true);
+ }
+
  success='';
  filters=emptyAssetFilters();
  showArchived=false;data:any=null;loading=false;error='';query='';ownerId='';tab='requests';page=0;readonly pageSize=20;content:any;selected:any=null;reason='';working=false;private querySub?:Subscription;private destroyed=false;private request=0;
  constructor(private http:HttpClient,private auth:ReservationAuthService,public language:LanguageService,private texts:SiteContentService,private route:ActivatedRoute,private media:PrivateMediaService){}
  t(k:string){const lang=this.language.currentLanguage;return this.texts.tFromContent(this.content,'ui.platformAdmin.'+k,lang,PLATFORM_ADMIN_TEXT[lang]?.[k]||PLATFORM_ADMIN_TEXT.en[k]||k);}
  ngOnInit(){this.querySub=this.route?.queryParamMap.subscribe(p=>{const tab=p.get('tab');this.ownerId=p.get('owner')||'';this.query='';this.select(tab==='owners'?'users':tab==='subscriptions'?'assets':tab&&['assets','requests','users','trips','sites'].includes(tab)?tab:'assets');
+ if(p.get('review')==='pending'){
+  if(this.tab==='assets')this.gdAssetState='pending';
+  if(this.tab==='sites')this.gdSiteFilter='pending';
+ }
  if(this.tab==='users'&&p.get('user')){this.gdPerson=p.get('user')||'';this.gdFilter=this.gdPerson;}
  this.gdBrowse();});void this.texts.getContent().then(c=>{if(!this.destroyed)this.content=c;}).catch(()=>{});void this.refresh();}
  ngOnDestroy(){this.querySub?.unsubscribe();this.destroyed=true;this.request++;this.data=null;}
  async refresh(){if(this.loading)return;this.loading=true;this.data=null;this.error='';const request=++this.request;try{const uid=(await this.auth.user()).uid;const value=await firstValueFrom(this.http.get<any>('/api/platform/admin/overview',{headers:await this.auth.headers()}).pipe(timeout(20000)));if(!this.destroyed&&request===this.request&&(await this.auth.user()).uid===uid){this.data=value;this.page=0;this.gdPhotos={};this.gdBrowse(Math.min(this.gdPage,Math.max(0,Math.ceil(this.gdList.length/20)-1)));}}catch(e:any){if(!this.destroyed&&request===this.request)this.error=this.t(e.status===403?'forbidden':'error');}finally{if(!this.destroyed&&request===this.request)this.loading=false;}}
- select(tab:string){this.gdPerson='';this.gdAssetState='';this.gdPlace=this.gdUnit=this.gdKind='';this.gdArchive=false;this.filters=emptyAssetFilters();this.showArchived=false;this.gdFilter='';this.gdPage=0;this.gdRole='';this.selected=null;this.tab=tab;this.page=0;}
+ select(tab:string){this.gdSiteFilter='';this.gdPerson='';this.gdAssetState='';this.gdPlace=this.gdUnit=this.gdKind='';this.gdArchive=false;this.filters=emptyAssetFilters();this.showArchived=false;this.gdFilter='';this.gdPage=0;this.gdRole='';this.selected=null;this.tab=tab;this.page=0;}
  inspect(uid:string){this.ownerId=uid;this.query='';void this.gdRouter.navigate(['/platform/admin'],{queryParams:{tab:'assets',owner:uid}});}
  reset(){this.gdAssetState='';this.showArchived=false;this.filters=emptyAssetFilters();this.ownerId='';this.query='';this.page=0;}
  get rows():any[]{const q=this.query.trim().toLocaleLowerCase();const includeArchived=this.showArchived||this.filters.state==='archived';const rows=(this.tab==='requests'?(this.data?.assets||[]).filter((a:any)=>!a.archived&&a.moderation?.status==='pending'):(this.data?.[this.tab]||[])).filter((r:any)=>(this.tab!=='assets'||includeArchived||!r.archived)&&(!this.ownerId||(this.tab==='owners'?r.uid:r.ownerId)===this.ownerId)&&(!q||[r.name,r.email,r.uid,r.id,r.assetId,r.assetName,r.assetType,r.ownerId,this.ownerName(r.ownerId),this.ownerEmail(r.ownerId),r.status,r.subscriptionStatus].some(v=>String(v||'').toLocaleLowerCase().includes(q))));
@@ -97,16 +108,29 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
   const list=this.tab==='users'?this.data?.directory:this.tab==='sites'?this.data?.sites:this.data?.trips;
   const units=this.tab==='trips'?new Set(this.gdUnits.map(a=>a.assetType+'/'+a.id)):null;
   const rows=(list||[]).filter((x:any)=>{
+   if(this.tab==='sites'&&this.gdSiteFilter&&x.moderation?.status!==this.gdSiteFilter)return false;
    if(this.tab==='users'&&this.gdRole&&!x.roles.includes(this.gdRole))return false;
    if(units&&(!units.has(x.type+'/'+x.id)||this.gdUnit&&this.gdUnit!==x.type+'/'+x.id||this.gdArchive!==this.gdPast(x)))return false;
    return !q||this.gdNorm([x.uid,x.name,x.email,x.prefix,x.home?.title,x.asset,x.owner,x.customer,x.status,x.key,x.key?'GD-'+x.key.slice(-8):'',x.start].join(' ')).includes(q);
   });
   return units&&!this.gdArchive?rows.reverse():rows;
  }
+ gdSiteFilter='';
+ readonly gdParts:Record<string,string>={home:'Accueil et couverture',contact:'Coordonnées',prefix:'Adresse du site'};
+ readonly gdLabels:Record<string,string>={pending:'En attente',approved:'Approuvée',rejected:'Refusée',none:'Aucune demande'};
+ get gdPendingSites(){return (this.data?.sites||[]).filter((x:any)=>x.moderation?.pending>0).length;}
+ gdPendingFor(uid:string):any[]{return (this.data?.siteReviews||[]).filter((r:any)=>r.ownerId===uid);}
  gdCurrent(uid:string){return this.data?.sites?.find((s:any)=>s.uid===uid);}
  gdTripPhoto(x:any){const a=this.data?.assets?.find((r:any)=>r.assetType===x.type&&r.id===x.id);return a?this.assetThumbnail(a):'';}
  gdTripStatus(x:any){return ({cancelled:'Annulée',canceled:'Annulée',rejected:'Refusée',declined:'Refusée',pending:'En attente',expired:'Expirée'} as Record<string,string>)[x.status]||(this.gdPast(x)?'Terminée':x.status==='confirmed'||x.status==='completed'?'Confirmée':x.status);}
   gdMoney(value:any,b:any,minor=false){return value==null?'—':(Number(value)/(minor?100:1)).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+b.currency;}
+ gdIdGate(x:any){
+  const active=!x.gdWaived;
+  const note=window.prompt((active?'Autoriser l’enregistrement de biens sans vérification d’identité pour ':'Retirer la dérogation pour ')+x.name+' ? Motif obligatoire (500 caractères maximum)')?.trim();
+  if(!note)return;
+  if(note.length>500){window.alert('Limitez le motif à 500 caractères.');return;}
+  void this.gdPost({action:'gdIdGate',uid:x.uid,active,version:x.gdVersion||'',note});
+ }
  async gdPost(body:any,url='/api/platform/admin/operations'){
   if(this.working)return;
   this.working=true;this.error='';
@@ -119,7 +143,11 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
  }
  gdHide(action:string,x:any){
   const note=window.prompt((x.hidden?'Rétablir ':'Suspendre ')+(action==='site'?x.prefix+'.godirect.fr et ses biens':x.name)+' ? Indiquez le motif.')?.trim();
-  if(note)void this.gdPost({action,uid:x.uid,type:x.assetType,id:x.id,hidden:!x.hidden,note});
+  if(!note)return;
+  const steps=x.hidden?'':window.prompt('Que doit faire le propriétaire pour lever la suspension ?','Corrigez les éléments signalés puis répondez à ce message pour demander un réexamen à GoDirect.')?.trim();
+  if(!x.hidden&&!steps)return;
+  if(note.length>1000||(steps||'').length>1000){window.alert('Limitez chaque champ à 1 000 caractères.');return;}
+  void this.gdPost({action,uid:x.uid,type:x.assetType,id:x.id,hidden:!x.hidden,note,steps});
  }
  gdReview(x:any,state:string){
   const note=window.prompt('Note interne sur les frais, le versement ou la caution')?.trim();

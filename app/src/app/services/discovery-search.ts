@@ -1,4 +1,4 @@
-export interface DiscoveryFilters {type?:string;location?:string;startAt?:string;endAt?:string;}
+export interface DiscoveryFilters {directory?:string;q?:string;radius?:string;type?:string;location?:string;startAt?:string;endAt?:string;}
 export function localDateTime(iso:string):string {
  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(iso))return '';
  const day=new Date(iso.slice(0,10)+'T00:00:00Z');if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==iso.slice(0,10))return '';

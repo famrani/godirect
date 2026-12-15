@@ -82,12 +82,35 @@ export class SignupComponent {
   }
 
   private copy(fr:string,en:string){return this.legalLanguage.currentLanguage==='fr'?fr:en;}
+  private gdEditedSignature=false;
+  get gdSignaturePrompt(){
+    return this.copy('Signature des conditions générales · Retapez votre prénom puis votre nom','Sign the terms · Retype your first and last names');
+  }
+  get gdSignedInForm():boolean {
+    if(!this.customerRegistration)return true;
+    const field=this.form.get('legalName');
+    const norm=(value:unknown)=>String(value??'').normalize('NFC').trim().replace(/\s+/g,' ').replace(/[’ʼ]/g,"'").toLowerCase();
+    const first=norm(this.form.get('firstname')?.value),last=norm(this.form.get('lastname')?.value);
+    return this.gdEditedSignature && !!field?.enabled && field.valid && /\p{L}/u.test(first) && /\p{L}/u.test(last) && norm(field.value)===first+' '+last;
+  }
+  gdSignatureInput(event:Event){
+    const type=(event as InputEvent).inputType;
+    this.gdEditedSignature=type!=='insertReplacementText' && !!(event.target as HTMLInputElement)?.value;
+  }
+  private gdConfirmTerms(){
+    if(!this.gdSignedInForm||!this.legalCatalog?.accepting||this.form.value.adultConfirmed!==true||this.form.value.acceptTerms!==true){
+      this.form.markAllAsTouched();
+      if(!this.gdSignedInForm && typeof document!=='undefined')document.getElementById('legalName')?.focus();
+      return false;
+    }
+    return true;
+  }
   async loadLegal(){
     const request=++this.legalLoad;
-    this.legalCatalog=null;
-    this.legalError='';
-    this.legalLoading=true;
-    this.form.patchValue({acceptTerms:false,adultConfirmed:false,legalName:''},{emitEvent:false});
+    this.legalCatalog=null;this.legalError='';this.legalLoading=true;this.gdEditedSignature=false;
+    for(const key of ['legalName','adultConfirmed','acceptTerms']){
+      this.form.get(key)?.reset({value:key==='legalName'?'':false,disabled:false},{emitEvent:false});
+    }
     try{
       const catalog=await this.legal.catalog(registrationRole(this.form.get('role')?.value));
       if(request!==this.legalLoad)return;
@@ -166,6 +189,14 @@ export class SignupComponent {
     this.form.get(key)?.valueChanges.subscribe(()=>this.form.get('legalName')?.updateValueAndValidity({emitEvent:false}));
   }
   this.form.get('role')?.valueChanges.subscribe(()=>{void this.loadLegal();});
+  for(const key of ['firstname','lastname']){
+    this.form.get(key)?.valueChanges.subscribe(()=>{
+      if(!this.customerRegistration)return;
+      this.gdEditedSignature=false;
+      this.form.get('legalName')?.reset('',{emitEvent:false});
+      this.form.get('acceptTerms')?.reset(false,{emitEvent:false});
+    });
+  }
   this.legalLanguageSub=this.legalLanguage.language$.subscribe(()=>{void this.loadLegal();});
   if(!this.legalLoad)void this.loadLegal();
   }
@@ -415,6 +446,7 @@ export class SignupComponent {
   async signupWithEmail() {
     if(this.sending)return;
     this.submitted=true;
+    if(!this.gdConfirmTerms())return;
     this.verificationRetry=false;
     this.signupError='';
     this.signupStatus='';
@@ -530,6 +562,9 @@ export class SignupComponent {
 
   // ---------- Google signup (IMMEDIATE REDIRECT TO HOME)
   async signupWithGoogle() {
+    if(this.sending)return;
+    this.submitted=true;
+    if(!this.gdConfirmTerms())return;
     this.gdImmediateUid='';
     const keys=['role','country','displayName','phone','socialnetwork','legalName','adultConfirmed','acceptTerms','firstname','lastname'];
     const bad=keys.filter(k=>this.form.get(k)?.invalid && (!['firstname','lastname'].includes(k)||this.form.get(k)?.value));

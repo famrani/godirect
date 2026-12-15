@@ -1,12 +1,12 @@
 <main class="listings-shell">
-  <app-owner-identity *ngIf="!adminScope && (creationChoice || creating || needsOwnerIdentity)"
+  <app-owner-identity *ngIf="!adminScope" (gdIdGate)="gdIdGate=$event"
     [context]="creationChoice || creating ? 'new_listing' : 'listings'"></app-owner-identity>
   <p *ngIf="error" class="error" role="alert">{{error | siteText}}</p>
   <p *ngIf="message" role="status">{{message | siteText}}</p>
   <p *ngIf="busy" role="status">{{uploadProgress || ('ui.labels.t01cba1dfba2e' | siteText:'Chargement…')}}</p>
 
 
-  <section class="listing-import wizard" *ngIf="creationChoice && !creating && !adminScope" aria-labelledby="import-title">
+  <section class="listing-import wizard" *ngIf="creationChoice && !creating && !adminScope && gdIdGate" aria-labelledby="import-title">
     <h2 id="import-title">{{ix('title')}}</h2><p>{{ix('introExpanded')}}</p>
     <form (ngSubmit)="previewImport()"><fieldset [disabled]="importBusy">
       <label>{{ix('url')}}<input type="url" name="importUrl" [(ngModel)]="importUrl" required maxlength="2048" placeholder="https://…"></label>
@@ -20,7 +20,12 @@
       <h4>{{importResult.draft.name}}</h4><p class="import-description">{{importResult.draft.description}}</p><p>{{importResult.draft.location.city}} {{importResult.draft.location.country}}</p>
       <p *ngIf="importResult.draft.referencePrice">{{ix('referencePrice')}} : {{importResult.draft.referencePrice.amount}} {{importResult.draft.referencePrice.currency}}</p><p>{{ix('priceNoticeExpanded')}}</p>
       <fieldset [disabled]="importBusy"><legend>{{ix('photos')}}</legend><p>{{ix('photosHint')}}</p><p *ngIf="!importPreviews.length">{{ix('noPhotos')}}</p>
-      <button *ngIf="importPreviews.length" type="button" class="quiet" (click)="selectAllImportPhotos()" [disabled]="!readyImportPhotos || importPreviewsLoading">{{prefixText('Sélectionner toutes les photos','Select all photos')}}</button>
+      <div class="import-photo-tools" *ngIf="importPreviews.length">
+        <button type="button" class="quiet" (click)="selectAllImportPhotos()" [disabled]="!readyImportPhotos || importPreviewsLoading">
+          {{readyImportPhotos && selectedImportPhotos===readyImportPhotos ? prefixText('Tout désélectionner','Deselect all') : prefixText('Sélectionner toutes les photos','Select all photos')}}
+        </button>
+        <span aria-live="polite">{{selectedImportPhotos}} / {{readyImportPhotos}} {{prefixText('photos sélectionnées','photos selected')}}</span>
+      </div>
       <div class="import-photo-grid"><label class="import-photo-card" *ngFor="let photo of importPreviews; let i=index" [class.selected]="importPhotoChoices[i]">
         <img *ngIf="photo.url" [src]="photo.url" [alt]="ix('photo')+' '+(i+1)" (error)="importPreviewFailed(i)" decoding="async">
         <span class="import-photo-placeholder" *ngIf="!photo.url" role="status">{{ix(photo.state==='error'?'photoUnavailable':'photoLoading')}}</span>
@@ -33,6 +38,11 @@
 
   <section id="listing-editor" class="wizard" tabindex="-1" *ngIf="creating" aria-labelledby="wizard-title">
     <header><h2 id="wizard-title">{{editing ? wx('manage') : wx('new')}}</h2><button class="quiet" type="button" (click)="closeEditor()" [disabled]="busy||documentBusy||stripeConnecting">{{wx('close')}}</button></header>
+    <div class="wizard-progress">
+      <span aria-live="polite">{{prefixText('Étape','Step')}} {{step+1}} / {{steps.length}}</span>
+      <progress [value]="step+1" [max]="steps.length" [attr.aria-label]="prefixText('Étape actuelle de l’assistant','Current wizard step')"></progress>
+      <progress *ngIf="busy || stripeLoading" [attr.aria-label]="prefixText('Chargement en cours','Loading')"></progress>
+    </div>
     <nav class="steps" [attr.aria-label]="wx('steps')"><button *ngFor="let key of steps;let i=index" type="button" [class.current]="step===i" [attr.aria-current]="step===i?'step':null" [disabled]="busy || documentBusy || stripeConnecting" (click)="goToStep(i)"><span>{{i+1}}</span>{{key==='stripe'?sx('step'):wx(key)}}</button></nav>
     <form *ngIf="step<3" (ngSubmit)="create()" (input)="wizardDirty=true" (change)="wizardDirty=true">
       <fieldset [disabled]="busy">
@@ -114,7 +124,7 @@
           <ng-container *ngIf="editing"><ng-container *ngTemplateOutlet="impactWarning"></ng-container></ng-container>
         </div>
       </fieldset>
-      <footer class="wizard-footer"><button type="button" class="quiet" *ngIf="step>0" (click)="previousStep()" [disabled]="busy">{{wx('previous')}}</button><button type="button" class="quiet" *ngIf="step===1" (click)="goToStep(2)" [disabled]="busy">{{sx('skipPhotos')}}</button><span>{{step+1}} / {{steps.length}}</span><button type="submit" *ngIf="step<2" [disabled]="busy || !stepValid(step)">{{wx('next')}}</button><button type="submit" *ngIf="step===2" [disabled]="busy || !photosLoaded || !stepValid(2) || (!!editing && (!impact || (impact.active>0 && !acknowledged)))">{{wx('saveAndDocuments')}}</button></footer>
+      <footer class="wizard-footer"><button type="button" class="quiet" *ngIf="step>0" (click)="previousStep()" [disabled]="busy">{{wx('previous')}}</button><button type="button" class="quiet" *ngIf="step===1" (click)="goToStep(2)" [disabled]="busy">{{sx('skipPhotos')}}</button><span>{{step+1}} / {{steps.length}}</span><button type="submit" *ngIf="step<2" [disabled]="busy || !stepValid(step)">{{wx('next')}}</button><button type="submit" *ngIf="step===2" [disabled]="busy || (!editing && !gdIdGate) || !photosLoaded || !stepValid(2) || (!!editing && (!impact || (impact.active>0 && !acknowledged)))">{{wx('saveAndDocuments')}}</button></footer>
     </form>
     <div *ngIf="step===3 && editing"><h3>{{wx('documents')}}</h3><p>{{wx('draftBeforeDocuments')}}</p><app-asset-documents [scope]="documentScope" [embedded]="true" (summaryChanged)="documentsUpdated($event)" (busyChanged)="documentBusy=$event"></app-asset-documents><p *ngIf="!documentsReady && !adminScope">{{sx('documentsOptional')}}</p><footer class="wizard-footer"><button type="button" class="quiet" (click)="previousStep()" [disabled]="busy||documentBusy">{{wx('previous')}}</button><span>4 / {{steps.length}}</span><button type="button" class="quiet" *ngIf="!adminScope" (click)="skipDocuments()" [disabled]="busy||documentBusy||stripeConnecting">{{sx('skipDocuments')}}</button><button type="button" (click)="finishWizard()" [disabled]="busy||documentBusy||(!adminScope&&!documentsReady)">{{adminScope?wx('finish'):sx('next')}}</button></footer></div>
     <section *ngIf="step===4 && editing && !adminScope" class="wizard-stripe" aria-labelledby="wizard-stripe-title">
@@ -138,7 +148,7 @@
 
   <ng-container *ngIf="!adminScope && !creating && !deleting">
   <nav class="list-toolbar desktop-list-toolbar">
-    <button *ngIf="!creationChoice && !editing" type="button" (click)="toggleCreate()" [disabled]="busy">{{accountText('registerListing')}}</button>
+    <button *ngIf="!creationChoice && !editing" type="button" (click)="toggleCreate()" [disabled]="busy || (!creating && !gdIdGate)">{{accountText('registerListing')}}</button>
     <button class="quiet" type="button" (click)="refresh()" [disabled]="busy">{{'ui.labels.t9d3b2a7d8b0d' | siteText:'Actualiser'}}</button></nav>
   <p *ngIf="!busy && !error && !visibleRows.length">{{'ui.labels.t8a71f9afe03f' | siteText:'Vous n’avez pas encore d’annonce.'}}</p>
   <article class="owner-listing-card" *ngFor="let a of visibleRows">
@@ -156,12 +166,34 @@
         <p *ngIf="a.location?.city" class="listing-location">{{a.location.city}} · {{a.location.country}}</p>
       </header>
     </a>
-    <nav class="listing-checks" aria-label="État du bien">
-    <a [routerLink]="['/owner/listings',a.assetType,a.id,'documents']" [class.ready]="['exempted','validated'].includes(a.documents?.status)">{{['exempted','validated'].includes(a.documents?.status)?'✓':'○'}} Justificatifs</a>
-    <span *ngIf="a.moderation?.status==='approved';else needsReview" class="ready">✓ Modération</span>
-    <ng-template #needsReview><a *ngIf="!a.deletedAt;else archived" routerLink="/messages" [queryParams]="{kind:'subscription',audience:'management',type:a.assetType,assetId:a.id,open:'moderation'}" [title]="moderationLabel(a)">○ {{moderationLabel(a)}} ↗</a><ng-template #archived><span>○ Modération</span></ng-template></ng-template>
-    </nav>
-    <p class="listing-moderation-note" *ngIf="a.moderation?.reason">{{moderationLabel(a)}} — {{a.moderation.reason}}</p>
+    <section class="reservation-activation" *ngIf="!adminScope && !a.deletedAt">
+      <h3>{{prefixText('Activation des réservations','Booking activation')}}</h3>
+      <p *ngIf="!a.public || !reservationDocuments(a) || a.moderation?.status!=='approved' || reservationStripe!=='ready'">
+        {{prefixText('Pour que les clients puissent réserver, le bien doit être en ligne, ses justificatifs validés, sa publication approuvée par GoDirect et votre compte Stripe opérationnel.','To accept bookings, the listing must be online, its documents and publication approved by GoDirect, and your Stripe account ready.')}}
+      </p>
+      <p *ngIf="a.public && reservationDocuments(a) && a.moderation?.status==='approved' && reservationStripe==='ready'">
+        <strong>{{prefixText('Réservations activées','Bookings enabled')}}</strong>
+      </p>
+      <ul>
+        <li [class.ready]="reservationDocuments(a)">
+          <strong>{{prefixText('Justificatifs du bien','Listing documents')}}</strong>
+          <span>{{reservationDocumentLabel(a)}}</span>
+          <a [routerLink]="['/owner/listings',a.assetType,a.id,'documents']">{{prefixText('Gérer les justificatifs','Manage documents')}}</a>
+        </li>
+        <li [class.ready]="a.moderation?.status==='approved'">
+          <strong>{{prefixText('Modération GoDirect','GoDirect review')}}</strong>
+          <span>{{a.moderation?.status==='approved'?prefixText('Publication approuvée','Publication approved'):a.moderation?.status==='pending'?prefixText('En attente de validation GoDirect','Awaiting GoDirect approval'):a.moderation?.status==='rejected'?prefixText('Publication refusée · à corriger','Publication rejected · changes needed'):prefixText('Publication à demander','Publication request needed')}}</span>
+          <span *ngIf="a.moderation?.reason">{{a.moderation.reason}}</span>
+          <button type="button" *ngIf="a.moderation?.status!=='pending' && (!a.published || a.moderation?.status==='rejected' || a.moderation?.status==='draft')" (click)="action(a,'resubmit')" [disabled]="busy">{{prefixText('Demander la publication','Request publication')}}</button>
+          <a *ngIf="a.moderation?.status==='pending' || a.moderation?.status==='rejected'" routerLink="/messages" [queryParams]="{kind:'subscription',audience:'management',type:a.assetType,assetId:a.id,open:'moderation'}">{{prefixText('Suivre la modération','View review conversation')}}</a>
+        </li>
+        <li [class.ready]="reservationStripe==='ready'">
+          <strong>{{prefixText('Compte Stripe','Stripe account')}}</strong>
+          <span>{{reservationStripeLabel()}}</span>
+          <a *ngIf="reservationStripe!=='ready'" routerLink="/owner/payments">{{prefixText('Configurer les paiements','Set up payments')}}</a>
+        </li>
+      </ul>
+    </section>
     <div class="listing-rating-links" *ngIf="!a.deletedAt && !adminScope">
       <a *ngIf="!a.ratings?.goDirect" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{language.currentLanguage==='fr'?'Voir les avis':'View reviews'}}</a>
       <a *ngIf="a.ratings?.goDirect as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · GoDirect · {{score.count}} {{language.currentLanguage==='fr'?'avis':'reviews'}}</a>
@@ -172,7 +204,7 @@
     <div class="actions"><app-message-link *ngIf="!a.deletedAt" kind="subscription" audience="management" [type]="a.assetType" [assetId]="a.id"></app-message-link><app-asset-calendar-link *ngIf="!a.deletedAt" [type]="a.assetType" [assetId]="a.id"></app-asset-calendar-link><details #actionsMenu class="more-actions"><summary>{{prefixText('Actions du bien','Listing actions')}}</summary><div (click)="actionsMenu.open=false">
       <button *ngIf="!onDedicatedSite" type="button" (click)="openManaged(a)">{{prefixText('Ouvrir mon site','Open my site')}}</button><a [routerLink]="['/owner/listings',a.assetType,a.id,'documents']">{{ 'ui.documents.title' | siteText }}</a>
       <button *ngIf="!a.deletedAt" type="button" (click)="prepare(a,'edit')" [disabled]="busy">{{wx('manage')}}</button>
-      <a *ngIf="!a.deletedAt" class="secondary" [routerLink]="path(a,'home')">{{'ui.labels.ta79cb6e52048' | siteText:'Voir l’annonce'}}</a>
+      <a *ngIf="!a.deletedAt" class="secondary" [href]="gdOpenListing(a)" target="_blank" rel="noopener noreferrer">{{'ui.labels.ta79cb6e52048' | siteText:'Voir l’annonce'}}</a>
       
         <a routerLink="/owner/activity/reservations" [queryParams]="{type:a.assetType,id:a.id}">{{'ui.labels.t3571ba76f535' | siteText:'Réservations'}}</a>
         <button type="button" *ngIf="!a.deletedAt" (click)="action(a,a.moderation?.status==='rejected'?'resubmit':'publication')" [disabled]="busy">{{a.moderation?.status==='rejected'?wx('requestPublication'):(a.published?('ui.labels.tadb05f2ba3e9' | siteText:'Masquer'):('ui.labels.tac3d5933ad45' | siteText:'Demander la publication'))}}</button>

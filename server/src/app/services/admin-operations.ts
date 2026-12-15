@@ -83,6 +83,16 @@ const roles=(p:any,owns:boolean)=>{
  if(p?.roles?.customer||['customer','client','renter','tenant','locataire'].includes(r)||(!out.length&&!r))out.push('customers');
  return out;
 };
+export function gdSiteState(records:any){
+ const sections=['home','contact','prefix'].map(part=>{
+  const r=records?.[part];
+  const status=['pending','rejected','approved'].includes(r?.status)?String(r.status):'none';
+  return {part,status,reason:status==='rejected'?String(r.reason||''):''};
+ });
+ const pending=sections.filter(x=>x.status==='pending').length;
+ const status=pending?'pending':sections.some(x=>x.status==='rejected')?'rejected':sections.some(x=>x.status==='approved')?'approved':'none';
+ return {status,pending,sections};
+}
 export function gdOverview(root:any,rows:any[]){
  const {assets,backendusers,owners,bookings,gdVisibility:v,gdReviews}=root;
  const ownerIds=new Set<string>([...Object.keys(owners||{}),...rows.map(a=>a.ownerId)].filter(Boolean));
@@ -97,10 +107,10 @@ export function gdOverview(root:any,rows:any[]){
  const directory=Object.entries<any>(backendusers||{}).filter(([uid,p])=>p&&!platformManagement(root,uid)).map(([uid,p])=>({
   uid,name:name(p)||uid,email:p.email||'',roles:roles(p,ownerIds.has(uid)),rating:stats('u/'+uid)
  })).sort((a,b)=>a.name.localeCompare(b.name));
- const sites=Array.from(ownerIds).map(uid=>{
+ const sites=Array.from(new Set([...ownerIds,...Object.keys(root.gdSiteRecords||{})])).map(uid=>{
   const o=owners?.[uid]||{};
-  return {uid,name:name(backendusers[uid])||uid,prefix:ownerSitePrefix(root,uid),home:o.siteHome||{},contact:o.publicContact||{},hidden:v?.sites?.[uid]?.hidden===true,reason:v?.sites?.[uid]?.reason||''};
- }).filter(s=>s.prefix||s.home.title||s.home.coverImage||s.home.intro);
+  return {uid,name:name(backendusers[uid])||uid,moderation:gdSiteState(root.gdSiteRecords?.[uid]),prefix:ownerSitePrefix(root,uid),home:o.siteHome||{},contact:o.publicContact||{},hidden:v?.sites?.[uid]?.hidden===true,reason:v?.sites?.[uid]?.reason||''};
+ }).filter(s=>s.moderation.status!=='none'||s.prefix||s.home.title||s.home.coverImage||s.home.intro);
  for(const a of rows){
   const type=a.assetType,id=a.id;
   a.rating=stats('a/'+type+'/'+id);
@@ -164,7 +174,21 @@ export function gdApply(root:any,user:any,p:any){
    root.gdVisibility.assets??={};target=root.gdVisibility.assets[type]??={};k=id;Object.assign(log,{type,id});
   }else throw reject(400,'invalid_target');
   if(!!target[k]?.hidden===p.hidden)throw reject(409,'already_changed');
-  target[k]={hidden:p.hidden,at,by,reason:note};log.hidden=p.hidden;
+  const recipient=action==='site'?uid:asset.ownerId;
+  const steps=String(p.steps||'').trim()||'Corrigez les éléments signalés puis répondez à ce message pour demander un réexamen à GoDirect.';
+  if(!valid(recipient)||steps.length>1000)throw reject(400,'invalid_suspension');
+  const subject=action==='site'?'Votre site':'Votre bien « '+String(asset.name||id).slice(0,200)+' »';
+  const text=subject+(p.hidden?' est suspendu.\nMotif : '+note+'\nPour lever la suspension : '+steps:' a été rétabli.\n'+note);
+  const thread=createHash('sha256').update('gd-support/'+recipient).digest('hex');
+  const profile=root.backendusers?.[recipient]||{};
+  root.messageThreads??={};
+  const chat=root.messageThreads[thread]??={kind:'gd_support',audience:'management',type:'support',assetId:recipient,ownerId:recipient,recipientId:recipient,recipientName:name(profile)||recipient,recipientGroup:'owners',title:name(profile)||recipient,assetName:'GoDirect',createdAt:at};
+  const mid=randomUUID();
+  root.messageMessages??={};root.messageMessages[thread]??={};
+  root.messageMessages[thread][mid]={senderId:by,senderName:'GoDirect',text,createdAt:at};
+  Object.assign(chat,{updatedAt:at,lastSenderId:by,lastMessageId:mid,preview:text.slice(0,120),previewDeleted:false});
+  root.messageSignals??={};root.messageSignals[recipient]={at,nonce:mid};
+  target[k]={hidden:p.hidden,at,by,reason:note,steps:p.hidden?steps:'',ownerId:recipient,thread};log.hidden=p.hidden;
  }
  root.managementAudit??={};root.managementAudit[randomUUID()]=log;
  return {ok:true};

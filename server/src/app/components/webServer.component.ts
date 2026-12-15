@@ -1,3 +1,5 @@
+import {gdChangeEmail} from '../services/gd-change-email.js';
+import {gdReviewAccess} from '../services/review-access.js';
 import {createPasswordResetHandler,passwordResetReturn} from '../services/password-reset.js';
 import {registrationPhoneGuard} from '../services/registration-phone.js';
 import {OwnerIdentityService} from '../services/owner-identity.service.js';
@@ -126,14 +128,17 @@ export class WebServerComponent {
       try{
         const store=this.accounts.store;
         const identity=await store.auth.verifyIdToken(token,true);
+        res.locals.gdVerifiedUid=identity.uid;
         const block=(await store.db.ref('gdAccessBlocks/'+identity.uid+'/blocked').once('value')).val();
         if(block===true){res.status(403).json({error:'account_suspended'});return;}
       }catch(err:any){
+        if(err?.code==='auth/id-token-revoked'){res.status(401).json({error:'session_revoked'});return;}
         if(err?.code==='auth/user-disabled'){res.status(403).json({error:'account_suspended'});return;}
         res.status(String(err?.code||'').startsWith('auth/')?401:503).json({error:'account_access_unavailable'});return;
       }
       next();
     });
+    this.app.get('/api/review-access',this.asyncRoute(gdReviewAccess(this.accounts.store)));
     this.app.use('/api',registrationPhoneGuard(this.accounts.store));
     installManagementEntry(this.app,this.accounts.store,express.urlencoded({extended:false,limit:'1kb'}));
     installPush(this.app,this.accounts.store,()=>!!this.messaging?.ready);
@@ -217,6 +222,7 @@ export class WebServerComponent {
     this.app.get('/api/me/roles',this.asyncRoute(this.accounts.accountRoles));
     this.app.get('/api/me/avatar',this.asyncRoute(this.accounts.getAvatar));
     this.app.put('/api/me/avatar',this.asyncRoute(this.accounts.saveAvatar));
+    this.app.post('/api/me/change-email',this.asyncRoute(gdChangeEmail(this.accounts.store)));
     this.app.get('/api/me/profile',this.asyncRoute(this.accounts.getProfile));
     this.app.put('/api/stay-reviews/:type/:id/:bookingId',this.asyncRoute(this.accounts.writeStayReview));
     this.app.get('/api/me/feedbacks',this.asyncRoute(this.accounts.myFeedbacks));

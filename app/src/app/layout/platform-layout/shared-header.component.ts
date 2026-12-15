@@ -42,6 +42,10 @@ export class SharedHeaderComponent implements OnInit {
   return null;
  }
  get site(){return explicitAsset(this.router.url)||dedicatedAsset();}
+ get compactWelcome(): boolean {
+   return !this.authenticated && !this.site && !this.access.onOwnerSite &&
+     this.router.url.split(/[?#]/)[0] === '/';
+ }
  get showMarketplaceSearch(): boolean {
   return !this.site && !this.access.onOwnerSite && !this.access.isPlatformAdmin &&
     (!this.access.isManager || this.access.viewMode === 'client') && !this.access.firstListingView;

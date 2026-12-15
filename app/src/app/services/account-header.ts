@@ -41,3 +41,7 @@ for (const [language, labels] of Object.entries(RENTAL_NAVIGATION_LABELS)) {
  const keys = ['registerListing', 'renterMode', 'enterRenterMode', 'returnToOwner', 'renterPreview', 'exitRenterPreview'];
  keys.forEach((key, index) => ACCOUNT_HEADER_TEXT[language][key] = labels[index]);
 }
+
+for(const [lang,message] of Object.entries({fr:'Mode indisponible',en:'Mode unavailable',es:'Modo no disponible',it:'Modalità non disponibile',de:'Modus nicht verfügbar',nl:'Modus niet beschikbaar',ru:'Режим недоступен'})){
+ ACCOUNT_HEADER_TEXT[lang].gdUnavailable=message;
+}

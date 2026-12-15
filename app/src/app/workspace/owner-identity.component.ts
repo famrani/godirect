@@ -1,3 +1,4 @@
+import {Output as GdOutput,EventEmitter as GdEvent,inject as gdInject,ChangeDetectorRef as GdRef} from '@angular/core';
 import {signupConfirmation} from '../services/signup-confirmation';
 import {linkWithCredential, PhoneAuthProvider, RecaptchaVerifier, updatePhoneNumber} from 'firebase/auth';
 import {StoreDbService} from 'godigital-lib';
@@ -16,16 +17,23 @@ type Status = 'not_started' | 'requires_input' | 'processing' | 'verified' | 'ca
   standalone: true,
   imports: [CommonModule, RouterModule],
   template: `
-    <section *ngIf="status || error || available===false" aria-labelledby="owner-identity-title">
+    <section *ngIf="(status || error || available===false) && (context==='profile' || !checks?.nameVerified || gdWaived || error)" aria-labelledby="owner-identity-title">
       <h2 id="owner-identity-title">{{copy('Identité du propriétaire', 'Owner identity')}}</h2>
+      <div *ngIf="checks && !checks.nameVerified && !gdWaived" role="alert" style="border-left:4px solid #b42318;background:#fff1f0;color:#951c13;padding:12px">
+        <strong>{{copy('Identité à vérifier avant d’enregistrer un bien','Verify your identity before saving a listing')}}</strong>
+        <p>{{copy('Indiquez dans votre profil les prénom et nom figurant sur votre pièce d’identité.','Enter your first and last names exactly as shown on your ID.')}}</p>
+
+      </div>
+      <p *ngIf="gdFirst && gdLast && context==='profile'">{{copy('Prénom sur la pièce d’identité','First name on ID')}} · <strong>{{gdFirst}}</strong><br>{{copy('Nom sur la pièce d’identité','Last name on ID')}} · <strong>{{gdLast}}</strong></p>
+      <p *ngIf="gdWaived" role="status">{{copy('Dérogation GoDirect active. Vous pouvez enregistrer vos biens.','GoDirect exemption active. You may save listings.')}}</p>
       <ul *ngIf="checks">
-        <li>{{checks.nameVerified ? copy('Nom vérifié', 'Name verified') : status==='verified' ? copy('Nom à vérifier. Utilisez les prénom et nom de votre pièce d’identité ou contactez GoDirect.', 'Name needs checking. Use the first and last names shown on your ID, or contact GoDirect.') : copy('Identité à vérifier', 'Identity verification required')}}</li>
+        <li *ngIf="!gdWaived || checks.nameVerified">{{checks.nameVerified ? copy('Nom vérifié', 'Name verified') : status==='verified' ? copy('Nom à vérifier. Utilisez les prénom et nom de votre pièce d’identité ou contactez GoDirect.', 'Name needs checking. Use the first and last names shown on your ID, or contact GoDirect.') : copy('Identité à vérifier', 'Identity verification required')}}</li>
         <li>{{checks.emailVerified ? copy('E-mail vérifié', 'Email verified') : copy('E-mail à vérifier', 'Email verification required')}}</li>
         <li>{{checks.phoneVerified ? copy('Téléphone vérifié', 'Phone verified') : copy('Téléphone à vérifier', 'Phone verification required')}}</li>
       </ul>
-      <ng-container *ngIf="status!=='verified'">
+      <ng-container *ngIf="status!=='verified' && !gdWaived">
         <p *ngIf="context==='profile'; else listingHelp">{{copy('Vérifiez votre identité pour pouvoir publier vos biens.', 'Verify your identity so you can publish your listings.')}}</p>
-        <ng-template #listingHelp><p>{{copy('La publication nécessite une vérification d’identité. Vous pouvez déjà préparer vos annonces.', 'Publishing requires an identity check. You can prepare your listings now.')}}</p></ng-template>
+        <ng-template #listingHelp><p>{{copy('La vérification est nécessaire dès le premier enregistrement.', 'Verification is required before saving a new listing.')}}</p></ng-template>
         <p *ngIf="status==='processing'" role="status">{{copy('Stripe examine votre dossier.', 'Stripe is reviewing your submission.')}}</p>
         <p *ngIf="available===false" role="status">{{copy('La vérification est momentanément indisponible.', 'Verification is currently unavailable.')}}</p>
         <div class="actions">
@@ -36,7 +44,7 @@ type Status = 'not_started' | 'requires_input' | 'processing' | 'verified' | 'ca
       </ng-container>
       <p *ngIf="error" role="alert">{{error}}</p>
       <p *ngIf="notice" role="status">{{notice}}</p>
-      <div class="actions" *ngIf="checks">
+      <button *ngIf="error && !checks" type="button" [disabled]="busy" (click)="refresh()">{{copy('Réessayer','Retry')}}</button><div class="actions" *ngIf="checks">
         <a *ngIf="!checks.nameVerified || !checks.emailVerified || !checks.phoneVerified" class="identity-help" routerLink="/contact">{{copy('Besoin d’aide pour cette vérification ?', 'Need help verifying your identity?')}}</a>
         <button type="button" (click)="refresh()" [disabled]="busy">{{copy('Actualiser les vérifications', 'Refresh verification status')}}</button>
         <ng-container *ngIf="context==='profile'; else profileLink">
@@ -64,6 +72,12 @@ type Status = 'not_started' | 'requires_input' | 'processing' | 'verified' | 'ca
   `],
 })
 export class OwnerIdentityComponent implements OnInit, OnDestroy {
+  @GdOutput() gdIdGate=new GdEvent<boolean>();
+  private readonly gdRef=gdInject(GdRef);
+  gdWaived=false;
+  gdFirst='';
+  gdLast='';
+
   @Input() context: 'profile' | 'new_listing' | 'listings' = 'listings';
   @Input() profilePhone = '';
   @ViewChild('phoneRecaptcha') private phoneRecaptcha?: ElementRef<HTMLElement>;
@@ -140,18 +154,26 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
   copy(fr: string, en: string) { return this.language.currentLanguage === 'fr' ? fr : en; }
 
   async refresh() {
+    this.gdIdGate.emit(false);
+    this.gdFirst=this.gdLast='';this.gdWaived=false;this.checks=undefined;
+
     this.busy = true;
     this.error = '';
     try {
       const headers = await this.auth.headers();
-      const result = await firstValueFrom(this.http.get<{status: Status; available: boolean; checks: NonNullable<OwnerIdentityComponent['checks']>}>(this.url, {headers}));
+      const result = await firstValueFrom(this.http.get<{status: Status; waived?:boolean; documentFirst?:string; documentLast?:string; available: boolean; checks: NonNullable<OwnerIdentityComponent['checks']>}>(this.url, {headers}));
       this.status = result.status;
       this.available = result.available;
       this.checks = result.checks;
+      this.gdWaived=result.waived===true;
+      this.gdFirst=result.documentFirst||'';
+      this.gdLast=result.documentLast||'';
+      this.gdIdGate.emit(result.checks?.nameVerified===true||this.gdWaived);
+
     } catch {
       this.error = this.copy('Impossible de lire le statut. Réessayez.', 'Could not load your status. Please retry.');
     } finally {
-      this.busy = false;
+      this.busy = false;this.gdRef.markForCheck();
     }
   }
 
@@ -172,7 +194,7 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
     } catch {
       this.error = this.copy('Impossible d’ouvrir Stripe Identity. Réessayez ou contactez GoDirect.', 'Could not open Stripe Identity. Please retry or contact GoDirect.');
     } finally {
-      this.busy = false;
+      this.busy = false;this.gdRef.markForCheck();
     }
   }
 }

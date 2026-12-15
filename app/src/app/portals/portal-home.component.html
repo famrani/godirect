@@ -90,22 +90,30 @@
 <section class="owner-hero" aria-labelledby="owner-title">
   <div>
     <p class="eyebrow">{{fr?'Pour les propriétaires':'For rental owners'}}</p>
-    <h1 id="owner-title">{{fr?'Louez en direct, sur un site à votre nom.':'Take direct bookings on a site under your own name.'}}</h1>
-    <p class="owner-lead">{{fr?'Présentez vos logements, bateaux, voitures et parkings à la même adresse. Échangez avec vos clients, envoyez une offre détaillée et suivez le paiement jusqu’à la remise du bien.':'Showcase your properties, boats, cars and parking spaces at one address. Talk to your customers, send an itemised offer and track payment through handover.'}}</p>
-    <div class="actions">
-      <a class="button" routerLink="/account/signup" [queryParams]="{returnUrl:'/owner/listings'}">{{fr?'Créer mon site':'Create my site'}}</a>
-      <a class="button secondary" href="#guide-proprietaire">{{fr?'Voir comment ça marche':'See how it works'}}</a>
-    </div>
-    <div class="pwa-promotion">
-      <p>{{fr?'Installez la PWA GoDirect sur votre téléphone et activez les notifications pour être alerté des nouvelles demandes de réservation, même lorsque vous ne consultez pas le site.':'Install the GoDirect web app on your phone and enable notifications to be alerted to new booking requests, even when you are away from the site.'}}</p>
-      <ng-container *ngTemplateOutlet="installOnPhone"></ng-container>
+    <h1 id="owner-title">{{fr?'Créez votre site de location directe':'Create your direct booking site'}}</h1>
+    <p class="owner-lead">{{fr?'Réunissez vos logements, bateaux, voitures et parkings sur un seul site. Vos clients y consultent vos disponibilités et vous envoient leurs demandes.':'List your homes, boats, cars and parking spaces on one site. Guests can check availability and send you booking requests directly.'}}</p>
+    <div class="gd-owner-start">
+      <ng-container *ngIf="!access.isAuthenticated">
+        <a class="gd-start" routerLink="/account/signup" [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Créer mon compte propriétaire':'Create my owner account'}}</a>
+        <a class="gd-login" routerLink="/account/login" [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Déjà inscrit ? Se connecter':'Already registered? Sign in'}}</a>
+      </ng-container>
+      <a *ngIf="access.isAuthenticated" class="gd-start" [routerLink]="access.isOwner ? '/owner/listings' : '/owner/start'">{{access.isOwner?(fr?'Gérer mes biens':'Manage my rentals'):(fr?'Mettre mon bien en location':'List my rental')}}</a>
     </div>
     <p class="owner-terms">{{fr?'Sans abonnement · 5 % de frais de réservation ajoutés au prix présenté au locataire.':'No subscription · a 5% booking fee is added to the price shown to the renter.'}}</p>
+    <a class="gd-directory-link" routerLink="/locations" style="display:inline-flex;align-items:center;min-height:44px;margin-top:8px;padding:8px 14px;border:1px solid #aac5ba;border-radius:12px;background:#eef5f1;color:#15493e;text-decoration:none;font-weight:600">{{fr?'Locataire ? Trouver un bien ou un site':'Renting? Find a rental or a site'}} →</a>
   </div>
   <div class="showcase">
     <img src="/assets/img/owner-landing/villa.webp" [alt]="fr?'Villa avec piscine':'Villa with a pool'" width="1200" height="800" fetchpriority="high">
-    <div><span>{{fr?'Votre adresse de réservation':'Your booking address'}}</span><strong>chezvous.godirect.fr</strong></div>
+    <div><span>{{fr?'Exemple d’adresse pour votre site':'Example site address'}}</span><strong>chezvous.godirect.fr</strong></div>
   </div>
+</section>
+<section class="owner-guide" id="guide-proprietaire" aria-labelledby="owner-guide-title">
+  <header class="owner-section-heading"><h2 id="owner-guide-title">{{fr?'Comment démarrer en 3 étapes':'Get started in 3 steps'}}</h2></header>
+  <ol class="guide-steps">
+    <li><h3>{{fr?'Créez votre compte':'Create your account'}}</h3><p>{{fr?'Confirmez votre e-mail et votre téléphone, puis vérifiez votre identité.':'Confirm your email and phone number, then verify your identity.'}}</p></li>
+    <li><h3>{{fr?'Préparez votre site':'Set up your site'}}</h3><p>{{fr?'Connectez Stripe pour recevoir vos paiements. Choisissez votre adresse GoDirect et ajoutez vos photos, tarifs et disponibilités.':'Connect Stripe to receive payments. Choose your GoDirect address and add photos, prices and availability.'}}</p></li>
+    <li><h3>{{fr?'Partagez votre lien':'Share your link'}}</h3><p>{{fr?'Soumettez votre site et vos annonces à GoDirect. Après validation, partagez votre lien pour recevoir vos premières demandes.':'Submit your site and listings for review. Once approved, share your link to start receiving booking requests.'}}</p></li>
+  </ol>
 </section>
 <section class="owner-comparison" aria-labelledby="owner-difference-title">
   <header class="owner-section-heading">
@@ -123,6 +131,7 @@
     <article>
       <h3>{{fr?'Vos demandes de réservation sur votre téléphone':'Booking requests straight to your phone'}}</h3>
       <p>{{fr?'Ajoutez GoDirect à votre écran d’accueil et activez les notifications. Quand un locataire vous envoie une demande de réservation, vous recevez une alerte et pouvez ouvrir votre espace pour lui répondre.':'Add GoDirect to your home screen and enable notifications. When a renter sends a booking request, you get an alert and can open your workspace to reply.'}}</p>
+      <ng-container *ngTemplateOutlet="installOnPhone"></ng-container>
     </article>
     <article>
       <h3>{{fr?'Un transfert lié à la remise':'A transfer tied to handover'}}</h3>
@@ -154,14 +163,7 @@
     <article><h3>{{fr?'Vos propres canaux':'Your own channels'}}</h3><p>{{fr?'Ajoutez votre lien à votre signature, à vos réseaux sociaux ou à votre site existant.':'Add your link to your email signature, social profiles or existing website.'}}</p></article>
   </div>
 </section>
-<section class="owner-guide" id="guide-proprietaire" aria-labelledby="owner-guide-title">
-  <header class="owner-section-heading"><h2 id="owner-guide-title">{{fr?'De la mise en ligne à la réservation':'From publishing to booking'}}</h2></header>
-  <ol class="guide-steps">
-    <li><h3>{{fr?'Préparez votre site':'Set up your site'}}</h3><p>{{fr?'Créez un compte propriétaire, vérifiez votre identité, choisissez votre adresse GoDirect et connectez Stripe.':'Create an owner account, verify your identity, choose your GoDirect address and connect Stripe.'}}</p></li>
-    <li><h3>{{fr?'Publiez vos biens':'Publish your rentals'}}</h3><p>{{fr?'Ajoutez les photos, les tarifs et les disponibilités de chaque bien. Envoyez les justificatifs demandés pour faire valider l’annonce.':'Add photos, prices and availability for each rental. Submit the required documents for listing approval.'}}</p></li>
-    <li><h3>{{fr?'Échangez et envoyez une offre':'Talk to customers and send an offer'}}</h3><p>{{fr?'Répondez aux demandes et envoyez une offre avec les dates, le prix et la caution éventuelle. Retrouvez les échanges et la réservation dans votre espace.':'Reply to enquiries and send an offer with dates, pricing and any security deposit. Find the conversation and booking in your workspace.'}}</p></li>
-  </ol>
-</section>
+
 <section class="owner-faq" aria-labelledby="owner-faq-title">
   <h2 id="owner-faq-title">{{fr?'Questions fréquentes':'Frequently asked questions'}}</h2>
   <details><summary>{{fr?'Mes clients doivent-ils installer l’application ?':'Do customers need to install an app?'}}</summary><p>{{fr?'Ils peuvent consulter votre site, vous écrire et réserver depuis leur navigateur. Vous pouvez installer GoDirect sur votre téléphone pour gérer vos biens et recevoir les notifications.':'Customers can browse, message you and book in their browser. You can install GoDirect on your phone to manage rentals and receive notifications.'}}</p></details>

@@ -1,3 +1,4 @@
+import {GdAccessSettings} from './gd-access-settings.component';
 import {signupConfirmation} from '../services/signup-confirmation';
 import {bookingReference,bookingReferenceQuery,matchesBookingReference} from '../services/booking-reference';
 import {portfolioCover} from '../services/management-entry.service';
@@ -8,7 +9,7 @@ import {ProfileRolesComponent} from '../profile-roles/profile-roles.component';
 import {Component,OnInit,OnDestroy,ChangeDetectorRef,ViewChild} from '@angular/core';
 import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {ActivatedRoute,RouterModule} from '@angular/router';import {HttpClient} from '@angular/common/http';import {firstValueFrom,Subscription,combineLatest,from,timeout} from 'rxjs';
 import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout.component';import {ReservationAuthService} from '../services/reservation-auth.service';import {AssetAccessService} from '../services/asset-access.service';import {LanguageService} from '../services/language.service';import {accountHeaderText} from '../services/account-header';import {assetLink,ownedAssets} from '../services/workspace-navigation';
-@Component({selector:'app-workspace',standalone:true,imports:[OwnerIdentityComponent,MessageLinkComponent,CommonModule,FormsModule,RouterModule,PlatformLayoutComponent,ProfileRolesComponent],templateUrl:'./workspace.component.html',styleUrls:['./workspace.component.scss']})
+@Component({selector:'app-workspace',standalone:true,imports:[GdAccessSettings,OwnerIdentityComponent,MessageLinkComponent,CommonModule,FormsModule,RouterModule,PlatformLayoutComponent,ProfileRolesComponent],templateUrl:'./workspace.component.html',styleUrls:['./workspace.component.scss']})
 export class WorkspaceComponent implements OnInit,OnDestroy{
  @ViewChild(OwnerIdentityComponent) private ownerIdentity?: OwnerIdentityComponent;
  readonly assetCover = portfolioCover;
