@@ -77,6 +77,9 @@ export class PropertyHomeComponent implements OnInit, OnDestroy {
  }
  get p(){return this.asset?.properties||{};} get price(){return this.asset?.pricing||{};}
  private assetImages(a:any):string[]{return assetPhotoPaths(a,this.ctx.resourceType,this.ctx.resourceId).map(path=>this.media.objectUrl(path)||(/^https:\/\//i.test(path)?path:'')).filter(Boolean);}
- get facts():string[]{ return [`${this.p.bedrooms||'-'} ${this.t('bedrooms')}`,`${this.p.beds||'-'} ${this.t('beds')}`,`${this.p.bathrooms||'-'} ${this.t('bathrooms')}`,`${this.p.guests||'-'} ${this.t('guests')}`,`${this.p.surfaceM2||'-'} m²`];
+ private gdPropertyFact(key:string,singular:string){
+   return this.language.currentLanguage==='fr' && Number(this.p[key])===1 ? singular : this.t(key);
+ }
+ get facts():string[]{ return [`${this.p.bedrooms||'-'} ${this.gdPropertyFact('bedrooms','chambre')}`,`${this.p.beds||'-'} ${this.gdPropertyFact('beds','lit')}`,`${this.p.bathrooms||'-'} ${this.gdPropertyFact('bathrooms','salle de bain')}`,`${this.p.guests||'-'} ${this.gdPropertyFact('guests','voyageur')}`,`${this.p.surfaceM2||'-'} m²`];
  }
 }

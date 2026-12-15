@@ -1,12 +1,14 @@
 <div class="asset-gallery" *ngIf="images?.length">
-  <div class="asset-gallery-main" (click)="openLightbox()" role="button" tabindex="0" (keyup.enter)="openLightbox()" [attr.aria-label]="'Agrandir ' + title">
-    <img [src]="selected" [alt]="title" />
+  <div class="asset-gallery-main">
+    <a *ngIf="detailsLink; else zoomPhoto" class="gd-gallery-link" [routerLink]="detailsLink" queryParamsHandling="preserve"
+       [attr.aria-label]="detailsLabel + ' · ' + title" [title]="detailsLabel"><img [src]="selected" [alt]="title" /></a>
+    <ng-template #zoomPhoto><button type="button" class="gd-gallery-image" (click)="openLightbox()" [attr.aria-label]="zoomLabel + ' · ' + title"><img [src]="selected" [alt]="title" /></button></ng-template>
     <ng-container *ngIf="images.length > 1">
       <button type="button" class="gallery-nav gallery-nav-prev" [attr.aria-label]="'ui.pages.t8addcb578d81' | siteText" (click)="previous($event)"><span aria-hidden="true">‹</span></button>
       <button type="button" class="gallery-nav gallery-nav-next" [attr.aria-label]="'ui.pages.t4759c4115808' | siteText" (click)="next($event)"><span aria-hidden="true">›</span></button>
       <div class="gallery-counter" aria-live="polite">{{ selectedIndex + 1 }} / {{ images.length }}</div>
     </ng-container>
-    <div class="gallery-zoom-hint" aria-hidden="true">⛶</div>
+    <button type="button" class="gallery-zoom-hint gd-zoom" (click)="openLightbox()" [attr.aria-label]="zoomLabel" [title]="zoomLabel"><span aria-hidden="true">⛶</span></button>
   </div>
 
   <div class="asset-gallery-thumbs" *ngIf="images.length > 1">

@@ -7,6 +7,10 @@ import { Component, HostListener, Input, OnChanges } from '@angular/core';
   standalone: false
 })
 export class AssetGalleryComponent implements OnChanges {
+  @Input() detailsLink = '';
+  @Input() detailsLabel = '';
+  @Input() zoomLabel = 'Agrandir la photo';
+
   @Input() images: string[] = [];
   @Input() title = '';
 

@@ -1,5 +1,5 @@
 <app-platform-layout>
-  <main #shell class="messaging-shell" [class.contact]="contactMode"><a *ngIf="adminInbox" routerLink="/platform/admin" [queryParams]="{tab:'users'}" style="display:inline-flex;align-self:start;padding:.55rem .85rem;background:#165046;color:white;text-decoration:none;border-radius:9px">Nouveau message · Choisir un utilisateur</a>
+  <main #shell class="messaging-shell gd-inbox-view" [class.contact]="contactMode"><a *ngIf="adminInbox" routerLink="/platform/admin" [queryParams]="{tab:'users'}" style="display:inline-flex;align-self:start;padding:.55rem .85rem;background:#165046;color:white;text-decoration:none;border-radius:9px">Nouveau message · Choisir un utilisateur</a>
     <p
       *ngIf="
         openingMessaging ||
@@ -183,7 +183,7 @@
       </button>
     </section>
     <div
-      class="chat-layout"
+      class="chat-layout" *ngIf="!availabilityRequest"
       [class.direct-layout]="contactMode"
       [class.active]="selected && pane !== 'list'"
       [class.show-details]="selected && pane === 'details'"

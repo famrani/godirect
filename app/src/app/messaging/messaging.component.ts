@@ -248,10 +248,38 @@ export class MessagingComponent implements OnInit,OnDestroy{
  audience(t:any){if(t.kind==='gd_support')return 'Conversation privée avec GoDirect';if(t.kind==='concierge')return this.interlocutorCopy(10);if(t.kind==='concierge_admin')return this.language.currentLanguage==='fr'?'Échange entre GoDirect et le concierge désigné.':'Conversation between GoDirect and the selected concierge.';return conversationAudience(t,this.uid,this.language.currentLanguage);}
  pt(i:number){return presentationText(this.language.currentLanguage,i);}
  private async options(){const u=await this.auth.user();if(this.uid&&u.uid!==this.uid){this.threads=[];this.contexts=[];this.messages=[];this.selected=null;this.replyTarget=null;this.readCursors.clear();throw Error('session_changed');}return {headers:await this.auth.headers()};}
- private startCustomerEntry(){
-  if(portalFor(location.hostname)!=='asset')return false;
-  location.replace('/api/customer-entry/start?'+new URLSearchParams({returnUrl:this.router.url}));
-  return true;
+ private gdEntryBusy=false;
+ private async gdLocalMessageEntry(phone:boolean):Promise<boolean>{
+   if(typeof location==='undefined'||portalFor(location.hostname)!=='asset')return false;
+   if(this.destroyed||this.gdEntryBusy)return true;
+   this.gdEntryBusy=true;
+   const returnUrl=this.router.url;
+   try{
+     if(!/^\/messages(?:[?#/]|$)/.test(returnUrl))return false;
+     if(phone){
+       const status=await firstValueFrom(this.http.get<{required:boolean}>(
+         '/api/me/phone-verification',await this.options()).pipe(timeout(12000)));
+       if(this.destroyed||returnUrl!==this.router.url)return true;
+       if(status.required!==true){
+         this.error=this.language.currentLanguage==='fr'
+           ?'La vérification du téléphone ne semble plus nécessaire. Actualisez la messagerie.'
+           :'Phone verification no longer appears necessary. Refresh your inbox.';
+         return true;
+       }
+     }
+     if(this.destroyed||returnUrl!==this.router.url)return true;
+     return await this.router.navigate([phone?'/account/verify-phone':'/account/login'],{
+       queryParams:phone?{returnUrl}:{role:'customer',returnUrl},replaceUrl:true
+     });
+   }catch{
+     if(!this.destroyed)this.error=this.language.currentLanguage==='fr'
+       ?'Impossible de vérifier votre session. Réessayez sur ce site.'
+       :'Unable to check your session. Try again on this site.';
+     return true;
+   }finally{
+     this.gdEntryBusy=false;
+     if(!this.destroyed)this.changeDetector?.markForCheck();
+   }
  }
  get latestReceivedOffer(){
   if(this.selected?.customerId!==this.uid)return undefined;
@@ -277,8 +305,8 @@ export class MessagingComponent implements OnInit,OnDestroy{
  }
  async ngOnInit(){try{
   const user=await this.auth.user().catch(()=>null);
-  if(!user){if(!this.startCustomerEntry())this.error=this.t(26);return;}
-  this.uid=user.uid;this.offerRefreshTimer=setInterval(()=>void this.refreshReceivedOffers(),15000);await this.reload();const q=this.route.snapshot.queryParamMap;await this.contactRoute(q);await this.contextRoute(q);const threadId=q.get('threadId');if(threadId)await this.openRequested(threadId);this.subscriptions.add(this.route.queryParamMap.subscribe(params=>{void this.contactRoute(params);if(!params.get('threadId'))void this.contextRoute(params);const id=params.get('threadId');if(id&&id!==this.selected?.id)void this.openRequested(id);}));this.subscriptions.add(this.notifications.connection.subscribe(value=>this.live=value));this.subscriptions.add(this.notifications.changes.subscribe(()=>{if(!this.foreground())return;clearTimeout(this.debounce);this.debounce=setTimeout(()=>void this.sync(),100);}));window.addEventListener('focus',this.onForeground);window.addEventListener('scroll',this.onViewport,{capture:true,passive:true});window.addEventListener('resize',this.onViewport);document.addEventListener('visibilitychange',this.onForeground);if(this.router?.events)this.subscriptions.add(this.router.events.subscribe(event=>{if(event instanceof NavigationEnd)this.onForeground();}));}catch{this.error=this.t(26);}finally{this.openingMessaging=false;if(!this.destroyed)this.changeDetector?.markForCheck();}}
+  if(!user){if(!(await this.gdLocalMessageEntry(false)))this.error=this.t(26);return;}
+  this.uid=user.uid;this.offerRefreshTimer=setInterval(()=>void this.refreshReceivedOffers(),15000);await this.reload();if(this.destroyed)return;const q=this.route.snapshot.queryParamMap;await this.contactRoute(q);await this.contextRoute(q);const threadId=q.get('threadId');if(threadId)await this.openRequested(threadId);this.subscriptions.add(this.route.queryParamMap.subscribe(params=>{void this.contactRoute(params);if(!params.get('threadId'))void this.contextRoute(params);const id=params.get('threadId');if(id&&id!==this.selected?.id)void this.openRequested(id);}));this.subscriptions.add(this.notifications.connection.subscribe(value=>this.live=value));this.subscriptions.add(this.notifications.changes.subscribe(()=>{if(!this.foreground())return;clearTimeout(this.debounce);this.debounce=setTimeout(()=>void this.sync(),100);}));window.addEventListener('focus',this.onForeground);window.addEventListener('scroll',this.onViewport,{capture:true,passive:true});window.addEventListener('resize',this.onViewport);document.addEventListener('visibilitychange',this.onForeground);if(this.router?.events)this.subscriptions.add(this.router.events.subscribe(event=>{if(event instanceof NavigationEnd)this.onForeground();}));}catch{this.error=this.t(26);}finally{this.openingMessaging=false;if(!this.destroyed)this.changeDetector?.markForCheck();}}
  ngOnDestroy(){this.headerObserver?.disconnect();clearInterval(this.offerRefreshTimer);clearTimeout(this.readTimer);window.removeEventListener('focus',this.onForeground);window.removeEventListener('scroll',this.onViewport,true);window.removeEventListener('resize',this.onViewport);document.removeEventListener('visibilitychange',this.onForeground);this.readCursors.clear();this.subscriptions.unsubscribe();this.destroyed=true;this.contactRequest++;this.selection++;this.loadSequence++;clearTimeout(this.debounce);}
  private async contextRoute(q:ParamMap){
   const managementBooking=q.get('kind')==='reservation'&&(q.get('audience')||'management')==='management';
@@ -310,8 +338,30 @@ export class MessagingComponent implements OnInit,OnDestroy{
  if (selected && !this.availabilityRequest) this.recipientId = recipient;
  if (recipient && !selected) { this.error=this.t(16); return; }
  if (!this.availabilityRequest&&(p || selected)) await this.changeContact();
- }catch(e:any){if(request===this.contactRequest)this.error=this.t(e.status===503?27:16);}finally{if(request===this.contactRequest)this.contactLoading=false;}}
+ }catch(e:any){
+  if(request===this.contactRequest && e?.error?.error==='phone_verification_required' && await this.gdLocalMessageEntry(true))return;
+  if(request===this.contactRequest)this.error=this.t(e.status===503?27:16);}finally{if(request===this.contactRequest)this.contactLoading=false;}}
+ private async gdShowSentThread(id:string){
+  this.contactKey='';this.contactRequest++;this.contactLoading=false;
+  this.contactMode=false;this.availabilityRequest=false;this.bookingContact=false;
+  this.contactInfo=null;this.availabilityMessage='';this.availabilitySent=true;
+  this.resetInbox();this.interlocutorFilter='';this.contextAsset='';
+  this.pane='chat';this.composeOpen=false;
+  this.changeDetector?.markForCheck();
+  try{
+   await this.router.navigate(['/messages'],{queryParams:{threadId:id},replaceUrl:true});
+  }catch{if(!this.destroyed)this.error=this.t(16);}
+  if(this.destroyed||this.selected?.id!==id)return;
+  this.changeDetector?.detectChanges();
+  requestAnimationFrame(()=>{
+   const el=this.stream?.nativeElement;
+   if(!this.destroyed&&this.selected?.id===id&&el&&this.pane==='chat'){
+    el.scrollTop=el.scrollHeight;this.readVisible();
+   }
+  });
+ }
  async sendAvailability(){
+  const initialKey=this.contactKey;
   const message=this.availabilityMessage.trim();
   if(this.availabilitySending||!message||!this.recipientId||!this.inquiryValid)return;
   this.availabilitySending=true;this.availabilitySent=false;
@@ -321,11 +371,15 @@ export class MessagingComponent implements OnInit,OnDestroy{
   const dates=format.format(new Date(period.startAt))+' → '+format.format(new Date(period.endAt));
   try{
    if(!this.selected?.id)await this.changeContact();
-   if(!this.selected?.id||!this.availabilityRequest)return;
+   if(this.destroyed||this.contactKey!==initialKey||!this.selected?.id||!this.availabilityRequest)return;
    this.draft=(fr?'Demande de disponibilité et d’offre':'Availability and quote request')+' · '+dates+'\n\n'+message;
-   await this.send();
-   if(!this.draft&&!this.error){this.availabilityMessage='';this.availabilitySent=true;}
-  }finally{this.availabilitySending=false;}
+   const id=this.selected.id;
+   const seq=this.selection;
+   const sent=await this.sendMessage(this.draft.trim(),undefined,true);
+   if(sent&&!this.destroyed&&this.selection===seq&&this.contactKey===initialKey&&this.availabilityRequest){
+    await this.gdShowSentThread(id);
+   }
+  }finally{this.availabilitySending=false;if(!this.destroyed)this.changeDetector?.markForCheck();}
  }
  async changeContact(){if(!this.contactInfo||this.sending||this.deleting)return;const request=++this.contactRequest;this.contactLoading=true;this.error='';try{const thread=await firstValueFrom(this.http.post<any>('/api/messaging/contact',{type:this.contactInfo.type,assetId:this.contactInfo.assetId,recipientId:this.recipientId,...(this.bookingContact?{}:{prebooking:inquiryFromForm(this.contactInfo.type,this.prebookingForm)})},await this.options()));if(this.destroyed||request!==this.contactRequest)return;await this.options();await this.reload();if(request===this.contactRequest)await this.open(this.threads.find(t=>t.id===thread.id)||thread);}catch(e:any){if(request===this.contactRequest){this.error=e.message==='invalid_prebooking_dates'||e.error?.error?.startsWith('invalid_prebooking')?this.bt(6):this.t(e.status===503?27:16);this.selected=null;this.replyTarget=null;this.messages=[];}}finally{if(request===this.contactRequest)this.contactLoading=false;}}
  async refreshInbox(){await this.sync();}
@@ -347,7 +401,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
  if(this.destroyed||request!==this.inboxRequest)return;
  this.threads=threads;this.contexts=contexts;
  if(contextFailed)this.error=this.language.currentLanguage==='fr'?'Nouveaux destinataires indisponibles. Actualisez pour réessayer.':'New recipients unavailable. Refresh to retry.';
- if(this.selected){const fresh=threads.find(t=>t.id===this.selected.id);if(fresh)this.selected=fresh;else{this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';if(this.draftInput)this.draftInput.nativeElement.style.height='auto';}}}catch(e:any){if(this.destroyed||request!==this.inboxRequest)return;if(e.error?.error==='phone_verification_required'&&this.startCustomerEntry())return;this.error=this.t(e.status===503?27:16);}finally{if(request===this.inboxRequest)this.loading=false;if(!this.destroyed)this.changeDetector?.markForCheck();}}
+ if(this.selected){const fresh=threads.find(t=>t.id===this.selected.id);if(fresh)this.selected=fresh;else{this.selected=null;this.replyTarget=null;this.messages=[];this.draft='';if(this.draftInput)this.draftInput.nativeElement.style.height='auto';}}}catch(e:any){if(this.destroyed||request!==this.inboxRequest)return;if(e.error?.error==='phone_verification_required'&& (await this.gdLocalMessageEntry(true)))return;this.error=this.t(e.status===503?27:16);}finally{if(request===this.inboxRequest)this.loading=false;if(!this.destroyed)this.changeDetector?.markForCheck();}}
  async start(){const c=this.filteredContexts.find(c=>this.contextKey(c)===this.contextIndex);if(!c||this.starting||this.sending||this.deleting)return;this.starting=true;this.error='';try{const t=await firstValueFrom(this.http.post<any>('/api/messaging/threads',c,await this.options()));if(this.destroyed)return;await this.reload();await this.open(this.threads.find(x=>x.id===t.id)||t);}catch{this.error=this.t(16);}finally{this.starting=false;}}
  private async openRequested(id:string){if(this.deleting||this.sending)return;const existing=this.threads.find(t=>t.id===id);if(existing){await this.open(existing);return;}try{const thread=await firstValueFrom(this.http.post<any>(`/api/messaging/threads/${id}/open`,{},await this.options()));if(this.destroyed)return;await this.options();await this.reload();await this.open(this.threads.find(t=>t.id===id)||thread);}catch{this.error=this.t(16);}}
  private confirmingConversationDeletion=false;
