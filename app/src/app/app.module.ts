@@ -5,6 +5,7 @@ import {RentalHistoryComponent} from './workspace/rental-history.component';
 import {SiteManagementComponent} from './workspace/site-management.component';
 import {PortalHomeComponent} from './portals/portal-home.component';
 import {MessageNotificationsComponent} from './messaging/message-notifications.component';
+import {GdLoading} from './services/gd-loading';
 import {LegalInterceptor} from './services/legal.interceptor';
 import {OwnerSitePromoComponent} from './owner-site-promo/owner-site-promo.component';
 import {HomeRolesComponent} from './home-roles/home-roles.component';
@@ -84,6 +85,7 @@ import { OwnerPaymentsComponent } from './owner-payments.component';
     }),
   ],
   providers: [
+    {provide:HTTP_INTERCEPTORS,useExisting:GdLoading,multi:true},
     {provide:HTTP_INTERCEPTORS,useClass:LegalInterceptor,multi:true},
     { provide: UrlSerializer, useClass: AssetUrlSerializer },
     {provide:HTTP_INTERCEPTORS,useClass:AssetOwnerReadInterceptor,multi:true},

@@ -465,11 +465,24 @@ export class MessagingComponent implements OnInit,OnDestroy{
   event.preventDefault();
   if(!event.repeat)void this.send();
  }
- offerForm:{start:string;end:string;amount:number|null;discount:number|null;caution:number|null;note:string;charges:Record<string,number|null>}|null=null;
+ offerForm:{terms:any;start:string;end:string;amount:number|null;discount:number|null;caution:number|null;note:string;charges:Record<string,number|null>}|null=null;
  pendingOffers:{id:string;bookingOffer:any;text?:string}[]=[];
  editingOffer:{id:string;revision:number}|null=null;
  legacyOfferPrice=false;
  offerSent=false;
+ get gdSplitPreview(){
+  const form=this.offerForm;
+  if(!form?.terms.enabled||!this.offerSubtotalMinor||this.offerRentalMinor<=0)return null;
+  const t=form.terms,net=this.offerRentalMinor,gross=this.offerSubtotalMinor;
+  let sum=0,allocated=0,now=0;
+  for(const key of ['rental','cleaning','extras','skipper','hostess','fuel']){
+   sum+=Math.round(Number(key==='rental'?form.amount:form.charges[key]||0)*100);
+   const target=Math.round(sum/gross*net),amount=target-allocated;
+   allocated=target;
+   now+=key==='rental'?Math.round(amount*t.percent/100):t[key]==='now'?amount:0;
+  }
+  return {now:now+this.offerFeeMinor,due:net-now};
+ }
  get offerDiscountMinor(){return Math.round(Number(this.offerForm?.discount||0)*100);}
  trackOfferCharge(_index:number,line:{key:string}):string{return line.key;}
  get offerChargeLines(){
@@ -505,7 +518,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   this.pane='details';this.editingOffer=null;this.legacyOfferPrice=false;
   const details=this.selected.bookingContext||this.selected.prebooking||{};
   const amount=Number(details.rentalAmount??details.amount);
-  this.offerForm={start:localDateTime(details.startAt||''),end:localDateTime(details.endAt||''),
+  this.offerForm={terms:{enabled:true,card:true,percent:30,rental:'online',cleaning:'now',extras:'now',fuel:'cash',skipper:'online',hostess:'online',other:''},start:localDateTime(details.startAt||''),end:localDateTime(details.endAt||''),
    amount:Number.isFinite(amount)&&amount>0?amount:null,discount:null,caution:null,note:'',charges:{}};
   this.offerSent=false;
   this.error='';
@@ -546,7 +559,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
   this.legacyOfferPrice=!breakdown;
   const charges:Record<string,number|null>={};
   for(const line of this.offerChargeLines)charges[line.key]=breakdown?.[line.key]===undefined?null:breakdown[line.key]/100;
-  this.offerForm={start:localDateTime(offer.startAt),end:localDateTime(offer.endAt),
+  this.offerForm={terms:{...{enabled:true,card:true,percent:30,rental:'online',cleaning:'now',extras:'now',fuel:'cash',skipper:'online',hostess:'online',other:''},...{enabled:false},...(offer.plan?.terms||{})},start:localDateTime(offer.startAt),end:localDateTime(offer.endAt),
    amount:(breakdown?.base??subtotal)/100,
    discount:offer.discountMinor?offer.discountMinor/100:null,caution:offer.cautionMinor/100,
    note:offer.note||'',charges};
@@ -620,7 +633,11 @@ export class MessagingComponent implements OnInit,OnDestroy{
   const text=[this.frOffer('Offre de réservation','Booking offer'),
    this.frOffer('Du ','From ')+date.format(start)+this.frOffer(' au ',' to ')+date.format(end),
    ...breakdown,form.note.trim()].filter(Boolean).join('\n');
-  const bookingOffer={startAt:start.toISOString(),endAt:end.toISOString(),rentalMinor:this.offerSubtotalMinor,
+  if(form.terms.enabled&&(!Number.isInteger(form.terms.percent)||form.terms.percent<0||form.terms.percent>100||
+    (Object.values(form.terms).includes('other')&&!form.terms.other.trim()))){
+    this.error='Vérifiez le pourcentage et précisez tout autre moyen de paiement.';return;
+  }
+  const bookingOffer={terms:form.terms,startAt:start.toISOString(),endAt:end.toISOString(),rentalMinor:this.offerSubtotalMinor,
    breakdown:{base:Math.round(amount*100),...Object.fromEntries(this.offerChargeLines.map(line=>
     [line.key,Math.round(Number(form.charges[line.key]??0)*100)]))},
    ...(this.offerDiscountMinor?{discountMinor:this.offerDiscountMinor}:{}),
@@ -670,6 +687,7 @@ export class MessagingComponent implements OnInit,OnDestroy{
    case 'booking_offer_locked':return this.frOffer('Cette offre a déjà été acceptée ou retirée.','This offer has already been accepted or withdrawn.');
    case 'booking_offer_withdrawn':return this.frOffer('Le propriétaire a retiré cette offre.','The owner withdrew this offer.');
    case 'booking_offer_live_limit':return this.frOffer('En essai Stripe live, le total avec frais est limité à 5 €. Saisissez au maximum 4,76 € pour la location.','In the Stripe live pilot, the total including fees is limited to €5. Enter a rental price of €4.76 or less.');
+   case 'invalid_payment_schedule':return 'Prévoyez une part à la réservation et un solde sur place. Minimum par paiement en ligne de 0,50 €.';
    case 'booking_offer_price_invalid':return this.frOffer('Vérifiez le prix et la remise. Le montant de la location après remise doit être d’au moins 1 €.', 'Check the price and discount. The discounted rental amount must be at least €1.');
    case 'booking_offer_dates_invalid':return this.frOffer('Choisissez une date de début future et une date de fin postérieure.','Choose a future start and an end after the start.');
    case 'booking_offer_forbidden':return this.frOffer('Cette conversation ne permet pas l’envoi d’une offre à ce destinataire.','Offers cannot be sent to this recipient in this conversation.');

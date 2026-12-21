@@ -1,3 +1,8 @@
+import {GdLoading} from './services/gd-loading';
+import {LanguageService as GdMenuLanguage} from './services/language.service';
+import {toSignal as gdToSignal} from '@angular/core/rxjs-interop';
+import {map as gdMap} from 'rxjs/operators';
+import {portalOrigin as gdOrigin,portalFor as gdPortal} from './services/portal-policy';
 import {inject as gdInject} from '@angular/core';
 import {AssetAccessService as GdAccess} from './services/asset-access.service';
 import {LegalService} from './services/legal.service';
@@ -30,6 +35,7 @@ declare let what3words: any;
   styleUrls: ['./app.component.css'],
 })
 export class AppComponent implements OnInit, AfterViewInit {
+ readonly gdLoading=gdInject(GdLoading);
  readonly gdAccess=gdInject(GdAccess);
  readonly gdLinks=[
  ['users','Utilisateurs','M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M17 4q6 3 0 7 M18 15q4 1 4 6'],
@@ -39,14 +45,69 @@ export class AppComponent implements OnInit, AfterViewInit {
  ['messages','Messagerie','M3 4h18v13H9l-6 4z M7 9h10 M7 12h6'],
  ['profile','Mon profil','M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21q0-7 8-7t8 7']
  ];
- get gdSection(){
-  const url=this.router.url,path=url.split(/[?#]/)[0];
-  if(!this.gdAccess.isPlatformAdmin||this.gdAccess.onOwnerSite)return '';
-  if(path==='/messages')return 'messages';
-  if(path==='/account/profile')return 'profile';
-  if(!path.startsWith('/platform/admin'))return '';
-  const tab=this.router.parseUrl(url).queryParams['tab'];
-  return ['users','sites','trips'].includes(tab)?tab:'assets';
+ readonly gdMenuLanguage=gdInject(GdMenuLanguage);
+ private readonly gdContextTick=gdToSignal(this.gdAccess.contextUpdates.pipe(gdMap(()=>({}))));
+ private readonly gdAppMode=typeof window!=='undefined'&&
+   (window.matchMedia?.('(display-mode: standalone)').matches||(window.navigator as Navigator & {standalone?:boolean}).standalone===true);
+ private readonly gdHost=typeof window==='undefined'?'':window.location.hostname;
+ get gdManagementRole():string {
+   this.gdContextTick();
+   const a=this.gdAccess;
+   if(this.gdAppMode||!a.isAuthenticated||!a.isManager||a.sitePreview)return '';
+   const url=this.router.url,path=url.split(/[?#;]/,1)[0].replace(/\/$/,'')||'/';
+   const q=new URLSearchParams(url.split('?')[1]?.split('#')[0]||'');
+   if(['client','rentals'].includes(q.get('view')||'')||q.get('preview')==='renter'||
+      /^\/(?:site-client|owner\/client-view|locations|account\/(?:bookings|rental-history))(?:\/|$)/.test(path))return '';
+   const asset=/^\/(boat|property|car|pool|parking)\/([^/]+)\/(?:admin(?:\/|$)|owner\/|calendar(?:\/|$))/.exec(path)||
+     /^\/asset-calendar\/(boat|property|car|pool|parking)\/([^/]+)$/.exec(path);
+   const concierge=/^\/(?:concierge|managed-portfolio)(?:\/|$)/.test(path);
+   const owner=/^\/(?:owner|site-management)(?:\/|$)/.test(path);
+   const admin=/^\/platform\/admin(?:\/|$)/.test(path);
+   if(!asset&&!concierge&&!owner&&!admin&&a.viewMode!=='owner'&&
+      !(gdPortal(this.gdHost)==='admin'&&a.isPlatformAdmin&&/^\/(messages|account\/profile)$/.test(path)))return '';
+   if(admin)return a.isPlatformAdmin?'admin':'';
+   if(concierge&&a.isConcierge)return 'concierge';
+   if(a.isOwner&&(owner||a.siteManagerMode||asset&&a.isOwnerOf(asset[1],asset[2])))return 'owner';
+   if(a.isPlatformAdmin)return 'admin';
+   if(a.isConcierge&&(!a.isOwner||asset||gdPortal(this.gdHost)==='concierge'))return 'concierge';
+   return a.isOwner?'owner':'';
+ }
+ get gdSection():string {
+   const url=this.router.url,p=url.split(/[?#;]/,1)[0].replace(/\/$/,'');
+   if(p==='/platform/admin'){
+     const tab=new URLSearchParams(url.split('?')[1]?.split('#')[0]||'').get('tab')||'';
+     return ['users','sites','trips','messages','profile'].includes(tab)?tab:'assets';
+   }
+   if(p==='/messages')return 'messages';
+   if(/^\/account\//.test(p)||p.endsWith('/alerts'))return 'profile';
+   if(p==='/owner/site-settings'||p==='/site-management')return 'sites';
+   if(/\/(?:payments|warranty-charge)(?:\/|$)/.test(p)||url.endsWith('#payments'))return this.gdManagementRole==='admin'?'trips':'payments';
+   if(/\/(?:reservations|bookings|booking-detail-v2|external-bookings|new-reservation|offers|proposals|calendar|asset-calendar)(?:\/|$)/.test(p))return 'trips';
+   if(p.endsWith('/customers'))return 'customers';
+   if(/\/(?:ratings|feedbacks)$/.test(p)&&this.gdManagementRole==='owner')return 'ratings';
+   return 'assets';
+ }
+ readonly gdWorkLinks=[
+   ['assets','Mes biens','My listings','bi-grid','/owner/listings','/concierge',''],
+   ['trips','Réservations','Bookings','bi-calendar-event','/owner/activity/reservations','/concierge/activity/reservations','bookings'],
+   ['messages','Messagerie','Messages','bi-chat-dots','/messages','/messages',''],
+   ['customers','Clients','Customers','bi-people','/owner/customers','/concierge/customers','customers'],
+   ['ratings','Mes avis','Reviews','bi-star','/owner/activity/ratings','',''],
+   ['payments','Paiements','Payments','bi-credit-card','/owner/activity/payments','/concierge','payments'],
+   ['profile','Mon profil','My profile','bi-person','/account/profile','/account/profile',''],
+   ['sites','Configuration du site','Site settings','bi-gear','/owner/site-settings','','']
+ ];
+ gdWorkLabel(link:string[],role:string){
+   const en=this.gdMenuLanguage.currentLanguage!=='fr';
+   if(role==='concierge'&&link[0]==='assets')return en?'Managed listings':'Biens délégués';
+   return link[en?2:1];
+ }
+ gdWorkAllowed(link:string[],role:string){
+   return role==='owner'||!!link[5]&&(!link[6]||this.gdAccess.canConcierge(link[6])||this.gdAccess.canUse(link[6]));
+ }
+ gdAdminHref(key:string){
+   if(['profile','messages'].includes(key)||['admin','local'].includes(gdPortal(this.gdHost)))return '';
+   return gdOrigin('admin',this.gdHost)+'/platform/admin?tab='+encodeURIComponent(key);
  }
 
   @ViewChild('unknownPrefixDialog') private unknownPrefixDialog?: ElementRef<HTMLDialogElement>;

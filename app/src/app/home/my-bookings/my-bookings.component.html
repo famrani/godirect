@@ -1,25 +1,29 @@
 <section class="customer-bookings">
   <div class="actions"><a class="primary" [routerLink]="admin?'/owner/activity/ratings':'/account/ratings'" [queryParams]="admin?{type:ctx.resourceType,id:ctx.resourceId}:{}">★ {{reviewLabel('Mes avis','My reviews')}}</a></div>
-  <div class="page-heading"><div><span class="eyebrow">GoDirect</span><h1>{{admin?('ui.messages.tf2ccdcd4dd52' | siteText):('ui.pages.t82a698b57518' | siteText)}}</h1><p>{{ "ui.pages.ta5ffc48fb249" | siteText }}</p></div><button type="button" (click)="refresh()" [disabled]="loading || !!busy">{{ "ui.pages.t9d3b2a7d8b0d" | siteText }}</button></div>
+  <div class="page-heading"><div><span class="eyebrow">GoDirect</span><h1>{{admin?('ui.messages.tf2ccdcd4dd52' | siteText):('ui.pages.t82a698b57518' | siteText)}}</h1><p>{{ "ui.pages.ta5ffc48fb249" | siteText }}</p></div><button type="button" (click)="gdReload()" [disabled]="loading || !!busy || gdChecking">{{ "ui.pages.t9d3b2a7d8b0d" | siteText }}</button></div>
   <p *ngIf="error" class="notice error" role="alert">{{ error | siteText }}</p>
   <p *ngIf="paymentMessage" class="notice" role="status">{{ paymentMessage | siteText }}</p>
-  <details *ngIf="admin && !selected" class="booking-card" [open]="createOpen"><summary>{{ "ui.pages.tdb3f8932a7a9" | siteText }}</summary>
+  <details *ngIf="admin && !selected && !openingDetail" class="booking-card" [open]="createOpen"><summary>{{ "ui.pages.tdb3f8932a7a9" | siteText }}</summary>
     <app-generic-asset-booking *ngIf="ctx.resourceType !== 'car'" [kind]="bookingKind" [admin]="true"></app-generic-asset-booking>
     <app-car-booking *ngIf="ctx.resourceType === 'car'"></app-car-booking>
   </details>
   <p *ngIf="loading" aria-live="polite">{{ "ui.pages.t8e22b9999d31" | siteText }}</p>
-  <ng-container *ngIf="!selected">
+  <ng-container *ngIf="!selected && !openingDetail">
   <label>{{reviewLabel('Retrouver une réservation par son numéro','Find by booking reference')}}
     <input type="search" [(ngModel)]="bookingReferenceSearch" placeholder="GD-12345678" autocomplete="off" spellcheck="false">
   </label>
   <p *ngIf="!loading && bookingReferenceSearch.trim() && !referenceMatches.length" role="status">{{reviewLabel('Aucune réservation ne correspond à ce numéro.','No booking matches this reference.')}}</p>
   <h2>{{ "ui.pages.t5ae4e5874c90" | siteText }}</h2><p *ngIf="!loading && !upcoming.length">{{ "ui.pages.tdae685e69915" | siteText }}</p>
   <article *ngFor="let b of upcoming" class="booking-card">
-    <div class="card-heading"><h3>{{ b.assetType | siteText }} · {{b.assetId}}</h3><span class="status" [class.confirmed]="b.status==='confirmed'">{{ reservationStatus(b) | siteText }}</span></div>
+    <div class="card-heading booked-header">
+      <div class="booked-asset">
+        <img *ngIf="bookingCover(b) as photo" [src]="photo" alt="" loading="lazy" (error)="hideBookingCover(photo)">
+        <h3>{{b.assetName || b.assetId}}</h3>
+      </div><span class="status" [class.confirmed]="b.status==='confirmed'">{{ reservationStatus(b) | siteText }}</span></div>
     <p><strong>{{shortBookingReference(b.id || b.bookingId)}}</strong></p><p>{{b.startAt | date:'medium'}} — {{b.endAt | date:'medium'}}</p>
     <app-message-link [threadId]="b.messageThreadId||''" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id"></app-message-link><app-message-link *ngIf="admin" audience="management" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id"></app-message-link><p class="price">{{b.rentalAmount | number:'1.2-2'}} {{b.currency || 'EUR'}}</p>
     <div class="reservation-status-steps"><span *ngIf="!b.platformRental || b.platformRental.handoverV1" [class.done]="depositDone(b)">{{ b.platformBookingFee ? 'Frais de réservation GoDirect' : ('ui.pages.t79f9f1012a3f' | siteText) }} {{depositDone(b)?('ui.pages.t75cc10149318' | siteText):('ui.pages.t3b28057050c4' | siteText)}}</span><span [class.done]="warrantyDone(b)">{{ warrantyLabel(b) | siteText }}</span><span [class.done]="b.workflow?.adminApproved">{{ "ui.pages.td4dbee0f76ac" | siteText }} {{b.workflow?.adminApproved?('ui.messages.te3130f49f2ae' | siteText):('ui.pages.t5fba9c16f0e5' | siteText)}}</span></div>
-    <div class="actions"><button type="button" (click)="open(b)" [disabled]="!!busy">{{ "ui.pages.tc6565c1527e9" | siteText }}</button><button type="button" *ngIf="active(b) && !cancellationLocked(b)" (click)="startEdit(b)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.t6d2f5f3af29a" | siteText }}</span><span class="gd-short">{{compactLabel('Modifier','Edit',('ui.pages.t6d2f5f3af29a' | siteText))}}</span></button><button type="button" class="primary" *ngIf="canPay(b,'booking_deposit')" (click)="pay(b,'booking_deposit')" [disabled]="!!busy">{{ b.platformBookingFee ? 'Payer les frais GoDirect' : ('ui.pages.tad999d81c402' | siteText) }} {{b.bookingDeposit}} {{b.currency}}</button></div>
+    <div class="actions"><button type="button" (click)="open(b)" [disabled]="!!busy">{{ "ui.pages.tc6565c1527e9" | siteText }}</button><button type="button" *ngIf="active(b) && !paymentBlocked(b)" (click)="startEdit(b)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.t6d2f5f3af29a" | siteText }}</span><span class="gd-short">{{compactLabel('Modifier','Edit',('ui.pages.t6d2f5f3af29a' | siteText))}}</span></button><button type="button" class="primary" *ngIf="canPay(b,'booking_deposit')" (click)="pay(b,'booking_deposit')" [disabled]="!!busy">{{ b.platformBookingFee ? 'Payer les frais GoDirect' : ('ui.pages.tad999d81c402' | siteText) }} {{b.bookingDeposit}} {{b.currency}}</button></div>
     <div class="actions" *ngIf="canWriteReview(b)"><button type="button" class="primary" (click)="startReview(b)">{{admin?reviewLabel('Évaluer le locataire','Review the renter'):reviewLabel('Laisser un avis','Leave a review')}}</button></div>
     <ng-container *ngTemplateOutlet="reviewForm; context: {$implicit:b}"></ng-container>
     <p *ngIf="b.financialReviewRequired" class="notice">{{ "ui.pages.t35b8f6a61721" | siteText }}</p>
@@ -27,7 +31,20 @@
 
   </ng-container>
   <section *ngIf="selected" class="booking-card detail" [attr.aria-label]="'ui.pages.t293b5d516377' | siteText">
-    <div class="card-heading"><div><span class="eyebrow">{{ "ui.pages.t293b5d516377" | siteText }}</span><h2>{{selected.customerName}}</h2></div><button type="button" (click)="backToBookings()" [disabled]="!!busy">{{reviewLabel('← Retour aux réservations','← Back to bookings')}}</button></div>
+    <div class="card-heading booked-header">
+      <div class="booked-asset">
+        <img *ngIf="bookingCover(selected) as photo" [src]="photo" alt="" (error)="hideBookingCover(photo)">
+        <div>
+          <span class="eyebrow">{{ "ui.pages.t293b5d516377" | siteText }}</span>
+          <h2>{{selected.assetName || selected.assetId}}</h2>
+          <span>{{selected.customerName}}</span>
+        </div>
+      </div>
+      <button type="button" (click)="backToBookings()" [disabled]="!!busy">{{reviewLabel('← Retour aux réservations','← Back to bookings')}}</button></div>
+    <div *ngIf="!editing && (gdCanSync(selected)||gdDepositNotice)" class="actions">
+      <button *ngIf="gdCanSync(selected)" type="button" (click)="gdSyncDeposit(true)" [disabled]="gdChecking||loading||!!busy">{{gdChecking?reviewLabel('Vérification…','Checking…'):reviewLabel('Vérifier le paiement Stripe','Check Stripe payment')}}</button>
+      <span *ngIf="gdDepositNotice" role="status">{{gdDepositNotice}}</span>
+    </div>
     <p class="reference" >{{shortBookingReference(selected.id || selected.bookingId)}}</p>
     <p>{{selected.customerEmail}} · {{selected.customerPhone}}</p>
     <section class="notice" *ngIf="admin && selected.status==='pending' && selected.renterReviews" aria-label="Avis sur le locataire">
@@ -74,7 +91,7 @@
       <p>{{reviewLabel('Pour toute annulation, contactez Click&Boat.','For cancellations, contact Click&Boat.')}}</p>
     </section>
 
-    <section *ngIf="canProposeDates(selected) || selected.dateChangeProposal" class="notice">
+    <section *ngIf="!paymentBlocked(selected) && (canProposeDates(selected) || selected.dateChangeProposal)" class="notice">
       <strong>{{reviewLabel('Modification des dates','Change booking dates')}}</strong>
       <ng-container *ngIf="selected.dateChangeProposal as proposal">
         <p>{{proposal.startAt | date:'medium'}} — {{proposal.endAt | date:'medium'}}</p>
@@ -104,7 +121,7 @@
     </section>
     <p><span class="status" [class.confirmed]="selected.status==='confirmed'">{{ reservationStatus(selected) | siteText }}</span></p>
     <dl *ngIf="selected.pricing?.breakdown as breakdown">
-      <ng-container *ngFor="let line of [['rental',selected.assetType==='boat'?'Location bateau':selected.assetType==='property'?'Location appartement':selected.assetType==='car'?'Location voiture':'Location parking'],['skipper','Skipper'],['hostess','Hôtesse'],['fuel','Gazole'],['cleaning','Nettoyage'],['extras','Extras']]">
+      <ng-container *ngFor="let line of [['rental',selected.assetType==='boat'?'Location bateau':selected.assetType==='property'?'Location appartement':selected.assetType==='car'?'Location voiture':selected.assetType==='pool'?'Location piscine':'Location parking'],['skipper','Skipper'],['hostess','Hôtesse'],['fuel','Gazole'],['cleaning','Nettoyage'],['extras','Extras']]">
         <ng-container *ngIf="breakdown[line[0]] !== undefined"><dt>{{line[1] | siteText}}</dt><dd>{{breakdown[line[0]] | number:'1.2-2'}} {{selected.currency}}</dd></ng-container>
       </ng-container>
     </dl>
@@ -116,7 +133,7 @@
       <div><span><ng-container *ngIf="selected.acceptedOffer;else rentalLabel">{{reviewLabel('Prix de la location', 'Rental price')}}</ng-container><ng-template #rentalLabel><span class="gd-full">{{ "ui.pages.taf42c6b10bf9" | siteText }}</span><span class="gd-short">{{compactLabel('Location','Rental',('ui.pages.taf42c6b10bf9' | siteText))}}</span></ng-template></span><strong>{{selected.rentalAmount | number:'1.2-2'}} {{selected.currency}}</strong></div>
       <div *ngIf="!selected.platformRental || selected.platformRental.handoverV1"><span>{{ selected.platformBookingFee ? 'Frais de réservation GoDirect' : ('ui.pages.t79f9f1012a3f' | siteText) }}</span><strong>{{selected.bookingDeposit | number:'1.2-2'}} {{selected.currency}}</strong><small>{{depositDone(selected)?('ui.messages.t3893f70d45c4' | siteText):('ui.messages.t4999346b25bc' | siteText)}}</small></div>
       <div *ngIf="!selected.acceptedOffer && (!selected.platformRental || selected.platformRental.handoverV1)"><span><span class="gd-full">{{ "ui.pages.t0b5c7c5e47a7" | siteText }}</span><span class="gd-short">{{compactLabel('Solde','Balance',('ui.pages.t0b5c7c5e47a7' | siteText))}}</span></span><strong>{{selected.balanceAmount | number:'1.2-2'}} {{selected.currency}}</strong><small>{{balanceDone(selected)?('ui.messages.t3893f70d45c4' | siteText):('ui.messages.t4999346b25bc' | siteText)}}</small></div>
-      <div><span><span class="gd-full">{{ "ui.pages.td3e7b46b738f" | siteText }}</span><span class="gd-short">{{compactLabel('Caution max.','Max. deposit',('ui.pages.td3e7b46b738f' | siteText))}}</span></span><strong>{{selected.securityDeposit | number:'1.2-2'}} {{selected.currency}}</strong><small>{{ warrantyLabel(selected) | siteText }}</small></div>
+      <div><span><span class="gd-full">{{ "ui.pages.td3e7b46b738f" | siteText }}</span><span class="gd-short">{{compactLabel('Caution max.','Max. deposit',('ui.pages.td3e7b46b738f' | siteText))}}</span></span><strong>{{(selected.plan?.manualCaution/100 || selected.securityDeposit) | number:'1.2-2'}} {{selected.currency}}</strong><small>{{ warrantyLabel(selected) | siteText }}</small></div>
     </div>
     <section *ngIf="selected.securityDepositProposal?.status==='pending'" class="notice">
       <strong>{{reviewLabel('Nouvelle caution proposée', 'Proposed security deposit')}}</strong>
@@ -127,7 +144,7 @@
         <button type="button" (click)="changeSecurityDeposit(selected,'decline')" [disabled]="!!busy">{{reviewLabel('Garder la caution actuelle','Keep current security deposit')}}</button>
       </div>
     </section>
-    <section *ngIf="canProposeSecurityDeposit(selected)" class="actions">
+    <section *ngIf="!selected.plan && canProposeSecurityDeposit(selected)" class="actions">
       <button *ngIf="!editingSecurityDeposit" type="button" (click)="editingSecurityDeposit=true; securityDepositDraft=selected.securityDeposit" [disabled]="!!busy">{{reviewLabel('Proposer une nouvelle caution','Propose a new security deposit')}}</button>
       <form *ngIf="editingSecurityDeposit" (ngSubmit)="changeSecurityDeposit(selected,'propose')">
         <label>{{reviewLabel('Nouvelle caution','New security deposit')}} ({{selected.currency}})
@@ -137,10 +154,41 @@
         <button type="button" (click)="editingSecurityDeposit=false" [disabled]="!!busy">{{reviewLabel('Annuler','Cancel')}}</button>
       </form>
     </section>
+    <section class="notice" *ngIf="admin && selected.ownerHandoverAccess && selected.platformBookingFee && !selected.platformRental && !paymentBlocked(selected) && (active(selected)||selected.status==='completed') && (!selected.acceptedOffer || selected.plan)">
+      <h3>Encaisser le solde</h3>
+      <p *ngIf="selected.status==='pending'">Terminez les vérifications et approuvez la réservation. Les frais GoDirect ne règlent pas le loyer.</p>
+      <p *ngIf="selected.status==='confirmed' && selected.plan && !selected.acceptedOffer?.handoverAt">À la remise du bien, saisissez ci-dessous le code du locataire pour ouvrir le règlement du solde.</p>
+      <p *ngIf="selected.paymentStatus==='paid'">Solde réglé.</p>
+      <ng-container *ngIf="gdCanCollect(selected)">
+        <p>Le locataire règle par carte dans « Mes réservations » avec le bouton « Payer le solde ».</p>
+        <button type="button" *ngIf="!selected.gdBalanceRequestedAt" [disabled]="!!busy" (click)="gdAsk(selected,'balance')">Demander le solde en ligne · {{selected.balanceAmount | number:'1.2-2'}} €</button>
+        <p *ngIf="selected.gdBalanceRequestedAt" role="status">Demande envoyée au locataire · paiement en attente.</p>
+      </ng-container>
+      <p *ngIf="selected.paymentMode==='cash' && selected.status==='confirmed' && !selected.cashSettlement">Enregistrez les espèces dans « Paiement à la remise du bien » ci-dessous.</p>
+      <p *ngIf="gdRequestError" role="alert">{{gdRequestError}}</p>
+    </section>
+    <section *ngIf="selected.plan as schedule" style="border:1px solid #b9d1c9;border-radius:12px;padding:1rem;margin:.75rem 0;background:#f3faf6;color:#163d34;overflow-wrap:anywhere">
+ <strong>À la réservation · {{schedule.atBooking/100 | number:'1.2-2'}} €</strong>
+ <div>Dont {{(schedule.atBooking-schedule.upfront)/100 | number:'1.2-2'}} € de frais GoDirect</div>
+ <p><strong>Sur place · {{schedule.onsite/100 | number:'1.2-2'}} €</strong></p>
+ <div *ngFor="let item of schedule.items" style="padding:.4rem 0;border-top:1px solid #d2e3db">
+ <b>{{item.key==='rental'?'Location':item.key==='extras'?'Extras et options':item.key==='cleaning'?'Nettoyage':item.key==='fuel'?'Carburant':item.key==='hostess'?'Hôtesse':'Skipper'}}</b>
+ <div *ngIf="item.now">À la réservation · {{item.now/100 | number:'1.2-2'}} €</div>
+ <div *ngIf="item.due">Sur place · {{item.due/100 | number:'1.2-2'}} € · {{item.method==='cash'?'Espèces':item.method==='online'?'Via GoDirect':schedule.terms.other}}</div>
+ </div>
+ <p *ngIf="schedule.online">Le paiement du solde en ligne s’ouvre après confirmation de la remise du bien.</p>
+ <p *ngIf="schedule.manualCaution">Caution de {{schedule.manualCaution/100 | number:'1.2-2'}} € gérée directement par le propriétaire. Aucune carte demandée pour la caution.</p>
+ </section>
+    <section *ngIf="selected.plan as schedule" class="notice">
+      <p>Réservation · {{depositDone(selected)?'Payée':'À payer'}}</p>
+      <p *ngIf="schedule.online">Sur place via GoDirect · {{schedule.online/100 | number:'1.2-2'}} € · {{selected.workflow?.balancePaid?'Payé':'À payer'}}</p>
+      <p *ngIf="schedule.external">Sur place hors GoDirect · {{schedule.external/100 | number:'1.2-2'}} € · {{selected.externalReceipt?'Reçu':'À confirmer par le propriétaire'}}</p>
+      <button *ngIf="admin && selected.ownerHandoverAccess && selected.acceptedOffer?.handoverAt && schedule.external && !selected.externalReceipt && selected.status==='confirmed' && !paymentBlocked(selected)" type="button" [disabled]="!!busy" (click)="recordCash(selected,'receive')">Enregistrer les espèces et autres règlements reçus · {{schedule.external/100 | number:'1.2-2'}} €</button>
+    </section>
     <p *ngIf="selected.acceptedOffer"><strong>{{reviewLabel('Total de la réservation', 'Booking total')}} · {{(selected.rentalAmount + selected.bookingDeposit) | number:'1.2-2'}} {{selected.currency}}</strong></p>
     <section *ngIf="!admin && selected.acceptedOffer" class="notice" aria-labelledby="handover-payment-title">
       <h3 id="handover-payment-title">{{reviewLabel('Le propriétaire est payé après la remise du bien','The owner is paid after handover')}}</h3>
-      <p>{{reviewLabel('Votre paiement est encaissé sur le compte Stripe de GoDirect (All Digital Network). Donnez votre code uniquement lorsque vous prenez possession du bien. Le versement au propriétaire peut être déclenché à partir de 24 h après la remise confirmée, sous réserve des conditions de la réservation.','Your payment is collected on the Stripe account of GoDirect (All Digital Network). Give the owner your code only when you take possession. The owner transfer can begin 24 hours after confirmed handover, subject to the booking conditions.')}}</p>
+      <p>{{reviewLabel('Le paiement à la réservation est encaissé sur le compte Stripe de GoDirect (All Digital Network). Donnez votre code uniquement lorsque vous prenez possession du bien. Le versement au propriétaire peut être déclenché à partir de 24 h après la remise confirmée, sous réserve des conditions de la réservation.','Your payment is collected on the Stripe account of GoDirect (All Digital Network). Give the owner your code only when you take possession. The owner transfer can begin 24 hours after confirmed handover, subject to the booking conditions.')}}</p>
       <p>{{reviewLabel('Un problème à la remise ? Gardez votre code et contactez GoDirect.','Problem at handover? Keep your code and contact GoDirect.')}} <a routerLink="/contact">{{reviewLabel('Contacter GoDirect','Contact GoDirect')}}</a></p>
     </section>
 
@@ -153,7 +201,7 @@
       <dd>{{(selected.acceptedOffer.ownerTransferMinor ?? selected.offerPayout?.ownerTransferMinor) != null
         ? (((selected.acceptedOffer.ownerTransferMinor ?? selected.offerPayout?.ownerTransferMinor) / 100 | number:'1.2-2') + ' ' + selected.currency)
         : '—'}}</dd>
-      <dd *ngIf="selected.acceptedOffer.state!=='transferred'">{{reviewLabel('95 % du total encaissé, moins les frais Stripe.','95% of the amount collected, less the Stripe processing fee.')}}</dd>
+      <dd *ngIf="!selected.plan && selected.acceptedOffer.state!=='transferred'">{{reviewLabel('95 % du total encaissé, moins les frais Stripe.','95% of the amount collected, less the Stripe processing fee.')}}</dd>
     </dl>
     <section *ngIf="admin && selected.ownerHandoverAccess && selected.acceptedOffer" class="notice">
       <h3>{{reviewLabel('Confirmer la remise du bien','Confirm handover')}}</h3>
@@ -184,17 +232,17 @@
     <p *ngIf="selected.reviewEligible===false && !selected.reviewSubmitted && hasEnded(selected) && selected.managementPermissions?.financial!==false && (selected.status==='confirmed'||selected.status==='completed')" class="help">{{reviewLabel('L’avis sera disponible après vérification du règlement complet de la réservation.','You can leave a review once full payment has been verified.')}}</p>
     <p *ngIf="selected.financialReviewRequired" class="notice">{{ "ui.pages.t44300432be8e" | siteText }}</p>
     <div *ngIf="!editing && !selected.airbnb && !selected.externalBooking" class="actions">
-      <button type="button" *ngIf="active(selected) && !cancellationLocked(selected)" (click)="startEdit(selected)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.t6d2f5f3af29a" | siteText }}</span><span class="gd-short">{{compactLabel('Modifier','Edit',('ui.pages.t6d2f5f3af29a' | siteText))}}</span></button>
-      <button type="button" class="primary" *ngIf="canPay(selected,'booking_deposit')" (click)="pay(selected,'booking_deposit')" [disabled]="!!busy">{{ selected.acceptedOffer ? ('Payer le total — ' + ((selected.rentalAmount + selected.bookingDeposit) | number:'1.2-2') + ' ' + selected.currency) : selected.platformBookingFee ? 'Payer les frais de réservation GoDirect' : ('ui.pages.t4d66607dac3a' | siteText) }}</button>
-      <button type="button" class="primary" *ngIf="canPay(selected,'balance')" (click)="pay(selected,'balance')" [disabled]="!!busy">{{offer('payBalance')}}</button>
+      <button type="button" *ngIf="active(selected) && !paymentBlocked(selected)" (click)="startEdit(selected)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.t6d2f5f3af29a" | siteText }}</span><span class="gd-short">{{compactLabel('Modifier','Edit',('ui.pages.t6d2f5f3af29a' | siteText))}}</span></button>
+      <button type="button" class="primary" *ngIf="canPay(selected,'booking_deposit')" (click)="pay(selected,'booking_deposit')" [disabled]="!!busy">{{ selected.plan ? ('Payer à la réservation · ' + (selected.plan.atBooking/100 | number:'1.2-2') + ' €') : selected.acceptedOffer ? ('Payer le total — ' + ((selected.rentalAmount + selected.bookingDeposit) | number:'1.2-2') + ' ' + selected.currency) : selected.platformBookingFee ? 'Payer les frais de réservation GoDirect' : ('ui.pages.t4d66607dac3a' | siteText) }}</button>
+      <button type="button" class="primary" *ngIf="canPay(selected,'balance')" (click)="pay(selected,'balance')" [disabled]="!!busy">{{selected.plan?'Payer sur place via GoDirect':offer('payBalance')}}</button>
       <button type="button" *ngIf="canPay(selected,'security_deposit')" (click)="pay(selected,'security_deposit')" [disabled]="!!busy">{{ "ui.pages.tc19651206d81" | siteText }}</button>
-      <button type="button" *ngIf="admin && active(selected) && !cancellationLocked(selected) && !selected.workflow?.adminApproved" (click)="approve(selected)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.td8f2c32eec62" | siteText }}</span><span class="gd-short">{{compactLabel('Approuver','Approve',('ui.pages.td8f2c32eec62' | siteText))}}</span></button>
+      <button type="button" *ngIf="admin && active(selected) && !paymentBlocked(selected) && !selected.workflow?.adminApproved" (click)="approve(selected)" [disabled]="!!busy"><span class="gd-full">{{ "ui.pages.td8f2c32eec62" | siteText }}</span><span class="gd-short">{{compactLabel('Approuver','Approve',('ui.pages.td8f2c32eec62' | siteText))}}</span></button>
       <label *ngIf="admin && selected.cancellationRequestStatus!=='pending' && !selected.platformBookingFee && selected.managementPermissions?.financial!==false && active(selected) && !cancellationLocked(selected) && selected.refundRequestAllowed!==false && selected.workflow?.depositPaid && selected.bookingDeposit>0"><input type="checkbox" [(ngModel)]="refundCancellationDeposit"> {{compactLabel('Rembourser aussi l’acompte','Also refund the deposit','Also refund the deposit')}}</label>
-      <button type="button" *ngIf="admin && !selected.clickAndBoat && selected.managementPermissions?.financial!==false && active(selected) && selected.refundRequestAllowed!==false && selected.cancellation?.mode!=='past_refund'" (click)="cancelAdmin(selected)" [disabled]="!!busy">{{cancellationLocked(selected)?('ui.messages.t452e77e20f3a' | siteText):compactLabel('Confirmer l’annulation','Confirm cancellation','Confirm cancellation')}}</button>
+      <button type="button" *ngIf="admin && !selected.clickAndBoat && selected.managementPermissions?.financial!==false && active(selected) && selected.refundRequestAllowed!==false && selected.cancellation?.mode!=='past_refund'" (click)="cancelAdmin(selected)" [disabled]="!!busy || (gdCancelling(selected) && gdCashMissing(selected))">{{cancellationLocked(selected)?('ui.messages.t452e77e20f3a' | siteText):compactLabel('Confirmer l’annulation','Confirm cancellation','Confirm cancellation')}}</button>
       <button type="button" *ngIf="admin && selected.managementPermissions?.financial!==false && cancellationLocked(selected)" (click)="checkCancellation(selected)" [disabled]="!!busy">{{ "ui.pages.t270064cc4bda" | siteText }}</button>
-      <button type="button" *ngIf="admin && !selected.clickAndBoat && selected.cancellationPolicyVersion===1 && selected.cancellationRequestStatus==='pending' && selected.managementPermissions?.financial!==false && active(selected) && !cancellationLocked(selected)" (click)="cancelAdmin(selected,true)" [disabled]="!!busy">{{reviewLabel('Annuler à mon initiative','Cancel as owner')}}</button>
+      <button type="button" *ngIf="admin && !selected.clickAndBoat && selected.cancellationPolicyVersion===1 && selected.cancellationRequestStatus==='pending' && selected.managementPermissions?.financial!==false && active(selected) && !cancellationLocked(selected)" (click)="cancelAdmin(selected,true)" [disabled]="!!busy || (gdCancelling(selected) && gdCashMissing(selected))">{{reviewLabel('Annuler à mon initiative','Cancel as owner')}}</button>
       <p *ngIf="!admin && !selected.clickAndBoat && active(selected) && hasCancellationPayment(selected) && selected.fullRefundDeadline && selected.cancellationRequestStatus!=='pending'">{{reviewLabel('Date limite pour demander un remboursement intégral','Deadline to request a full refund')}} · {{selected.fullRefundDeadline | date:'dd/MM/yyyy HH:mm'}}</p>
-      <button type="button" *ngIf="!admin && !selected.clickAndBoat && active(selected) && selected.refundRequestAllowed!==false && selected.cancellationRequestStatus !== 'pending' && !cancellationLocked(selected)" (click)="requestCancellation(selected)" [disabled]="!!busy">{{hasCancellationPayment(selected) ? reviewLabel('Demander l’annulation et le remboursement','Request cancellation and refund') : reviewLabel('Demander l’annulation','Request cancellation')}}</button>
+      <button type="button" *ngIf="!admin && !selected.clickAndBoat && active(selected) && selected.refundRequestAllowed!==false && !selected.cashCancellationAt && selected.cancellationRequestStatus !== 'pending' && !cancellationLocked(selected)" (click)="requestCancellation(selected)" [disabled]="!!busy">{{hasCancellationPayment(selected) ? reviewLabel('Demander l’annulation et le remboursement','Request cancellation and refund') : reviewLabel('Demander l’annulation','Request cancellation')}}</button>
     </div>
     <section *ngIf="selected.platformRental" class="notice">
       <strong>{{reviewLabel('Paiement de la location via GoDirect','Rental payment through GoDirect')}}</strong>
@@ -212,16 +260,50 @@
       <strong>{{selected.clickAndBoat ? reviewLabel('Solde à régler en espèces au propriétaire','Cash balance payable to owner') : 'Paiement à la remise du bien'}}</strong>
       <p *ngIf="selected.platformBookingFee && !selected.cashSettlement">Le prix de la location est à régler en espèces au propriétaire à la remise du bien.</p>
       <p *ngIf="!selected.clickAndBoat && !selected.platformBookingFee && !selected.cashSettlement">Sans acompte. Le reste à payer par carte sera disponible après enregistrement des espèces par le propriétaire.</p>
+
+      <div *ngIf="selected.cashSettlement && selected.managementPermissions?.financial!==false">
+        <p *ngIf="selected.cashCancellationAt && active(selected)">{{reviewLabel('Annulation engagée par le propriétaire.','Cancellation started by the owner.')}}</p>
+        <button type="button" *ngIf="admin && selected.ownerHandoverAccess && selected.cashCancellationAt && selected.status==='confirmed' && !selected.cashReturns?.rent && !selected.cashReturns?.warranty?.forCancellation" [disabled]="!!busy" (click)="gdAskReturn(selected,selected.cashSettlement.cashMinor?'rent':'warranty','undo')">{{reviewLabel('Retirer ma demande d’annulation','Withdraw cancellation')}}</button>
+        <ng-container *ngFor="let p of gdParts">
+          <div class="gdCashBox" *ngIf="gdCashDue(selected,p)>0 && (gdCanDeclare(selected,p) || selected.cashReturns?.[p])">
+            <strong>{{gdCashTitle(p)}} · {{gdCashAmount(selected,p)}}</strong>
+            <button type="button" *ngIf="gdCanDeclare(selected,p)" [disabled]="!!busy" (click)="gdAskReturn(selected,p,'declare')">{{gdCashLabel(p,true)}}</button>
+            <ng-container *ngIf="selected.cashReturns?.[p]?.state==='pending'">
+              <span class="gdWaitingCash" role="status">{{admin?reviewLabel('En attente de confirmation du locataire','Waiting for renter confirmation'):reviewLabel('Le propriétaire déclare avoir rendu cette somme en espèces.','The owner reports returning this amount in cash.')}}</span>
+              <div *ngIf="!admin">
+                <button type="button" class="primary" [disabled]="!!busy" (click)="gdAskReturn(selected,p,'confirm')">{{gdCashLabel(p,false)}}</button>
+                <button type="button" [disabled]="!!busy" (click)="gdAskReturn(selected,p,'dispute')">{{reviewLabel('Signaler un litige','Report a dispute')}}</button>
+              </div>
+            </ng-container>
+            <span class="gdDispute" *ngIf="selected.cashReturns?.[p]?.state==='disputed'">{{reviewLabel('Litige signalé à GoDirect · restitution non confirmée','Dispute reported to GoDirect · receipt unconfirmed')}}</span>
+          </div>
+          <p *ngIf="selected.cashReturns?.[p]?.state==='confirmed'">✓ {{gdCashTitle(p)}} · {{reviewLabel('Réception confirmée','Receipt confirmed')}}</p>
+        </ng-container>
+      </div>
       <p *ngIf="selected.cashSettlement as cash">Location encaissée en espèces : {{cash.cashMinor/100 | number:'1.2-2'}} {{selected.currency}} <span *ngIf="cash.rentReturnedAt">· Restituée</span><ng-container *ngIf="!selected.platformBookingFee && !selected.clickAndBoat"><br>Caution en espèces : {{cash.warrantyMinor/100 | number:'1.2-2'}} {{selected.currency}} <span *ngIf="cash.warrantyReturnedAt">· Restituée</span></ng-container></p>
       <p *ngIf="selected.cashSettlement && !selected.cashSettlement.rentReturnedAt && !balanceDone(selected)">Reste par carte : {{selected.balanceAmount | number:'1.2-2'}} {{selected.currency}}</p>
       <ng-container *ngIf="admin && selected.managementPermissions?.financial!==false">
         <div *ngIf="selected.status==='confirmed' && !selected.cashSettlement && !paymentBlocked(selected)">
+          <div class="actions" *ngIf="gdDeskBooking(selected)">
+            <button type="button" [disabled]="!!busy" (click)="cashReceived=selected.rentalAmount">{{reviewLabel('Tout en espèces','All cash')}}</button>
+            <button type="button" [disabled]="!!busy" (click)="cashReceived=0">{{reviewLabel('Tout par carte','All by card')}}</button>
+          </div>
+          <p *ngIf="gdDeskBooking(selected)">{{reviewLabel('Pour un paiement mixte, saisissez la part du loyer reçue en espèces.','For split payment, enter the rent received in cash.')}}</p>
           <label>Espèces reçues pour la location ({{selected.currency}})<input type="number" min="0" step="0.01" [max]="selected.rentalAmount" [(ngModel)]="cashReceived"></label>
-          <label *ngIf="!selected.platformBookingFee && !selected.clickAndBoat && selected.securityDeposit>0"><input type="checkbox" [(ngModel)]="cashWarrantyReceived"> Caution en espèces reçue ({{selected.securityDeposit}} {{selected.currency}})</label>
-          <button type="button" [disabled]="!!busy || cashReceived===null || cashReceived<0 || cashReceived>selected.rentalAmount || ((selected.platformBookingFee || selected.clickAndBoat) ? cashReceived!==selected.rentalAmount : selected.securityDeposit>0 && !cashWarrantyReceived)" (click)="recordCash(selected,'receive')">{{selected.clickAndBoat ? reviewLabel('Enregistrer les espèces reçues','Record cash received') : 'Enregistrer la remise du bien'}}</button>
+          <p role="status" *ngIf="gdDeskBooking(selected) && cashReceived!=null">
+            <strong *ngIf="gdDeskMinor(selected)>=0">{{reviewLabel('Reste par carte','Card balance')}} · {{gdDeskMinor(selected)/100 | number:'1.2-2'}} {{selected.currency}}</strong>
+            <strong *ngIf="gdDeskMinor(selected)<0">{{reviewLabel('Montant invalide','Invalid amount')}}</strong>
+          </p>
+          <label class="gdCashCheck" *ngIf="!selected.platformBookingFee && !selected.clickAndBoat && selected.securityDeposit>0"><input type="checkbox" [(ngModel)]="cashWarrantyReceived"> Caution en espèces reçue ({{selected.securityDeposit}} {{selected.currency}})</label>
+          <button type="button" [disabled]="!!busy || gdDeskMinor(selected)<0 || cashReceived==null || cashReceived<0 || cashReceived>selected.rentalAmount || ((selected.platformBookingFee || selected.clickAndBoat) ? cashReceived!==selected.rentalAmount : selected.securityDeposit>0 && !cashWarrantyReceived)" (click)="recordCash(selected,'receive')">{{selected.clickAndBoat ? reviewLabel('Enregistrer les espèces reçues','Record cash received') : 'Enregistrer la remise du bien'}}</button>
         </div>
-        <button type="button" *ngIf="selected.cashSettlement?.warrantyMinor && !selected.cashSettlement?.warrantyReturnedAt" [disabled]="!!busy" (click)="recordCash(selected,'return_warranty')">Confirmer la restitution de la caution</button>
-        <button type="button" *ngIf="selected.cashSettlement?.cashMinor && !selected.cashSettlement?.rentReturnedAt && active(selected)" [disabled]="!!busy" (click)="recordCash(selected,'return_rent')">Confirmer le remboursement des espèces avant annulation</button>
+        <div class="actions" *ngIf="gdDeskReady(selected) && !checkout && !editing">
+          <button type="button" class="primary" [disabled]="!!busy || loading" (click)="gdDeskOpen(selected)">
+            {{reviewLabel('Faire payer le locataire par carte ici','Take card payment here')}} · {{selected.balanceAmount | number:'1.2-2'}} {{selected.currency}}
+          </button>
+        </div>
+
+
       </ng-container>
     </section>
     <p *ngIf="cancellationNotice" class="notice" role="status">{{cancellationNotice}}</p>
@@ -231,6 +313,27 @@
       <button type="button" *ngIf="canWithdrawCancellation(selected)" [disabled]="!!busy" (click)="withdrawCancellation(selected)">{{compactLabel('Retirer la demande d’annulation','Withdraw cancellation request','Withdraw cancellation request')}}</button></ng-container>
     </div>
     <section *ngIf="!admin && !paymentBlocked(selected) && warrantyDone(selected) && selected.workflow?.warrantyProvidedProof?.kind==='security_deposit' && !warrantyConsentDone(selected)"><label><input type="checkbox" [(ngModel)]="warrantyAccepted"> {{ selected.platformBookingFee ? 'J’accepte que GoDirect enregistre ma carte pour la garantie, dans la limite de' : warrantyText('accept') }} {{selected.securityDeposit|number:'1.2-2'}} {{selected.currency}}.</label><p>{{warrantyText('consentHelp')}}</p><button (click)="authorizeWarranty()" [disabled]="!!busy || !warrantyAccepted">{{warrantyText('authorize')}}</button></section>
+    <section class="notice" *ngIf="selected.gdDamageRequest as claim">
+      <strong>{{claim.state==='reviewed'?'Examen clôturé par GoDirect':'Demande transmise à GoDirect'}} · {{claim.amountMinor/100 | number:'1.2-2'}} €</strong>
+      <p style="overflow-wrap:anywhere">{{claim.reason}}</p>
+      <p>La demande ne vaut pas confirmation de débit. Utilisez la messagerie pour répondre ou transmettre vos justificatifs.</p>
+    </section>
+    <section class="notice" *ngIf="admin && selected.ownerHandoverAccess && selected.platformBookingFee && !paymentBlocked(selected) && !selected.gdDamageRequest && (selected.securityDeposit>0 || selected.plan?.manualCaution)">
+      <h3>Dommages et caution</h3>
+      <p *ngIf="selected.plan?.manualCaution">Vous gérez directement cette caution. GoDirect ne dispose pas de carte pour cette garantie.</p>
+      <ng-container *ngIf="!selected.plan?.manualCaution">
+       <p>{{gdDamageHint(selected)}}</p>
+       <details *ngIf="!gdDamageHint(selected)">
+        <summary style="cursor:pointer;font-weight:600">Demander à GoDirect de débiter la carte de caution</summary>
+        <p>Le locataire sera informé du montant et du motif. GoDirect examine la demande avant tout débit. Regroupez les dommages dans une seule demande.</p>
+        <label>Montant demandé en euros (maximum {{selected.securityDeposit}} €)<input #sumDamage type="number" step="0.01" min="0.01" [max]="selected.securityDeposit" required></label>
+        <label>Dommages constatés et détail des frais<textarea #reasonDamage rows="4" minlength="10" maxlength="1000" required></textarea></label>
+        <label style="display:flex;align-items:center;gap:.6rem"><input style="width:auto;margin:0" #ackDamage type="checkbox">Je confirme le montant et peux fournir les justificatifs à GoDirect.</label>
+        <p *ngIf="gdRequestError" role="alert">{{gdRequestError}}</p>
+        <button type="button" [disabled]="!!busy" (click)="gdAsk(selected,'damage',sumDamage.value,reasonDamage.value,ackDamage.checked)">Envoyer la demande à GoDirect</button>
+       </details>
+      </ng-container>
+    </section>
     <section *ngIf="warrantyCharges(selected).length"><h3>{{warrantyText('warrantyPayments')}}</h3><article *ngFor="let c of warrantyCharges(selected)"><strong>{{c.amountMinor/100|number:'1.2-2'}} {{selected.currency}} — {{warrantyText('status_'+c.status)}}</strong><p>{{c.reason}}</p><button *ngIf="!admin && !paymentBlocked(selected) && (c.status==='requires_action'||c.status==='requires_confirmation')" (click)="validateWarrantyCharge(selected,c)" [disabled]="!!busy">{{warrantyText('validate')}}</button></article></section>
     <p *ngIf="!admin && selected.paymentMode!=='cash' && !paymentBlocked(selected) && !warrantyDone(selected) && selected.securityDeposit>0" class="help">{{ "ui.pages.t161364db700d" | siteText }}</p>
     <section *ngIf="selected.cancellation" class="notice" aria-live="polite">
@@ -246,7 +349,7 @@
       <p *ngIf="selected.cancellation.status==='completed' && selected.cancellation.mode!=='past_refund'">{{ "ui.pages.tb8e3973dd1a0" | siteText }}</p>
     </section>
     <p *ngIf="selected.comments && !editing">{{selected.comments}}</p>
-    <form *ngIf="editing" (ngSubmit)="saveEdit()" class="edit-form">
+    <form *ngIf="editing && !paymentBlocked(selected)" (ngSubmit)="saveEdit()" class="edit-form">
       <h3><span class="gd-full">{{ "ui.pages.t6d2f5f3af29a" | siteText }}</span><span class="gd-short">{{compactLabel('Modifier','Edit',('ui.pages.t6d2f5f3af29a' | siteText))}}</span></h3>
       <p *ngIf="financialLocked(selected)" class="notice">{{ "ui.pages.t61e1d39559d8" | siteText }}</p>
       <p *ngIf="!financialLocked(selected)" class="help">{{ "ui.pages.t7b4dee957e6b" | siteText }}</p>
@@ -283,14 +386,24 @@
     <span class="eyebrow">{{ "ui.pages.t6d3771de8e3a" | siteText }}</span><h2>{{ paymentTitle(checkout.kind) | siteText }}</h2>
     <p *ngIf="checkout.kind==='security_deposit'">{{ "ui.pages.t1792574188a6" | siteText }} {{checkout.amount}} {{checkout.currency}}{{ "ui.pages.t0e1858a6665b" | siteText }}</p>
     <p *ngIf="checkout.kind!=='security_deposit'">{{ "ui.pages.tbf63ab8774b1" | siteText }} <strong>{{checkout.amount | number:'1.2-2'}} {{checkout.currency}}</strong></p>
-    <label *ngIf="checkout.kind==='security_deposit'"><input type="checkbox" [(ngModel)]="warrantyAccepted"> {{ selected.platformBookingFee ? 'J’accepte que GoDirect enregistre ma carte pour la garantie, dans la limite de' : warrantyText('accept') }} {{checkout.amount|number:'1.2-2'}} {{checkout.currency}}. <small>{{selected.platformBookingFee ? 'Aucun débit ni blocage de fonds lors de l’enregistrement.' : warrantyText('consentHelp')}}</small></label>
+    <p *ngIf="checkout.gdDesk">{{reviewLabel('Le locataire saisit lui-même sa carte et valide le montant. Gardez votre appareil sous surveillance.','The renter enters their own card details and confirms the amount. Keep your device in sight.')}}</p>
     <div #paymentHost class="payment-element"></div>
     <p *ngIf="error" class="notice error">{{ error | siteText }}</p>
-    <div class="actions"><button type="button" class="primary" [disabled]="!!busy || (checkout.kind==='security_deposit' && !warrantyAccepted)" (click)="confirmPayment()">{{busy==='payment'?('ui.messages.t22ddf9388cea' | siteText):checkout.kind==='security_deposit'?('ui.messages.t64d17e0f5f47' | siteText):('ui.messages.tabefff5f023b' | siteText)}}</button><button type="button" [disabled]="!!busy" (click)="closePayment()">{{ "ui.pages.tf201a632220e" | siteText }}</button></div>
+    <div class="actions" [class.gd-card-actions]="checkout.kind==='security_deposit'">
+      <label class="gd-card-consent" *ngIf="checkout.kind==='security_deposit'"><input type="checkbox" [(ngModel)]="warrantyAccepted">
+        <span>{{ selected.platformBookingFee ? 'J’accepte que GoDirect enregistre ma carte pour la garantie, dans la limite de' : warrantyText('accept') }} {{checkout.amount|number:'1.2-2'}} {{checkout.currency}}. <small>{{selected.platformBookingFee ? 'Aucun débit ni blocage de fonds lors de l’enregistrement.' : warrantyText('consentHelp')}}</small></span>
+      </label>
+      <button type="button" class="primary" [disabled]="!!busy || (checkout.kind==='security_deposit' && !warrantyAccepted)" (click)="confirmPayment()">{{busy==='payment'?('ui.messages.t22ddf9388cea' | siteText):checkout.kind==='security_deposit'?('ui.messages.t64d17e0f5f47' | siteText):('ui.messages.tabefff5f023b' | siteText)}}</button>
+      <button type="button" [disabled]="!!busy" (click)="closePayment()">{{ "ui.pages.tf201a632220e" | siteText }}</button>
+    </div>
   </section>
-  <ng-container *ngIf="!selected">
+  <ng-container *ngIf="!selected && !openingDetail">
   <h2>{{ "ui.pages.t47d9a55512ce" | siteText }}</h2><p *ngIf="!loading && !past.length">{{ "ui.pages.td6328bc603a4" | siteText }}</p>
-  <article *ngFor="let b of past" class="booking-card"><div class="card-heading"><h3>{{ b.assetType | siteText }} · {{b.assetId}}</h3><span class="status">{{ reservationStatus(b) | siteText }}</span></div><p><strong>{{shortBookingReference(b.id || b.bookingId)}}</strong></p><p>{{b.startAt | date:'medium'}} — {{b.endAt | date:'medium'}}</p><div class="actions"><button type="button" (click)="open(b)">{{ "ui.pages.tc6565c1527e9" | siteText }}</button><button *ngIf="canWriteReview(b)" type="button" class="primary" (click)="startReview(b)">{{admin?reviewLabel('Évaluer le locataire','Review the renter'):reviewLabel('Laisser un avis','Leave a review')}}</button></div>
+  <article *ngFor="let b of past" class="booking-card"><div class="card-heading booked-header">
+      <div class="booked-asset">
+        <img *ngIf="bookingCover(b) as photo" [src]="photo" alt="" loading="lazy" (error)="hideBookingCover(photo)">
+        <h3>{{b.assetName || b.assetId}}</h3>
+      </div><span class="status">{{ reservationStatus(b) | siteText }}</span></div><p><strong>{{shortBookingReference(b.id || b.bookingId)}}</strong></p><p>{{b.startAt | date:'medium'}} — {{b.endAt | date:'medium'}}</p><div class="actions"><button type="button" (click)="open(b)">{{ "ui.pages.tc6565c1527e9" | siteText }}</button><button *ngIf="canWriteReview(b)" type="button" class="primary" (click)="startReview(b)">{{admin?reviewLabel('Évaluer le locataire','Review the renter'):reviewLabel('Laisser un avis','Leave a review')}}</button></div>
     <ng-container *ngTemplateOutlet="reviewForm; context: {$implicit:b}"></ng-container>
   </article>
   </ng-container>
@@ -325,4 +438,40 @@
       <button type="button" class="send-cancellation" [disabled]="!!busy" (click)="confirmCancellation()">{{cancellationCopy.send}}</button>
     </div>
   </div>
+</dialog>
+
+<dialog #gdHandover class="gdHandover" aria-labelledby="gdHandTitle" aria-describedby="gdHandHint"
+ (cancel)="$event.preventDefault(); gdDismiss(false)">
+  <div class="gdSheet" *ngIf="gdReceipt as r">
+    <div class="gdTop"><span>GoDirect · {{reviewLabel('Réservation','Booking')}}</span>
+      <button type="button" class="gdClose" [attr.aria-label]="reviewLabel('Fermer','Close')" (click)="gdDismiss(false)">×</button>
+    </div>
+    <h2 id="gdHandTitle">{{reviewLabel('Confirmer la remise du bien','Confirm handover')}}</h2>
+    <p *ngIf="r.name">{{r.name}}</p>
+    <dl>
+      <div><dt>{{reviewLabel('Loyer en espèces','Cash rent')}}</dt><dd>{{r.cash}}</dd></div>
+      <div><dt>{{reviewLabel('Caution en espèces','Cash security deposit')}}</dt><dd>{{r.deposit}}</dd></div>
+      <div class="gdSum"><dt>{{reviewLabel('Total reçu en espèces','Total cash received')}}</dt><dd>{{r.total}}</dd></div>
+      <div><dt>{{reviewLabel('Solde à payer par carte','Card balance due')}}</dt><dd>{{r.balance}}</dd></div>
+    </dl>
+    <p id="gdHandHint">{{r.due ? reviewLabel('Le paiement par carte se fera à l’étape suivante.','Card payment is a separate step after confirmation.') : reviewLabel('Aucun paiement par carte à effectuer.','No card payment is due.')}}</p>
+    <div class="gdButtons">
+      <button type="button" autofocus (click)="gdDismiss(false)">{{reviewLabel('Modifier','Edit amounts')}}</button>
+      <button type="button" class="gdYes" (click)="gdDismiss(true)">{{reviewLabel('Confirmer la remise','Confirm handover')}}</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog #gdCashBack class="gdCashBack" aria-labelledby="gdRefundHeading" (cancel)="$event.preventDefault(); !busy && gdCloseReturn()">
+  <ng-container *ngIf="gdRequest as q">
+    <h2 id="gdRefundHeading">{{q.title}}</h2>
+    <strong *ngIf="q.action!=='begin' && q.action!=='undo'">{{q.amount}}</strong>
+    <p>{{q.note}}</p>
+    <label *ngIf="q.action==='dispute'">{{reviewLabel('Motif du litige','Reason for dispute')}}
+      <textarea maxlength="500" rows="4" [(ngModel)]="gdReason" [disabled]="!!busy"></textarea>
+    </label>
+    <p role="alert" *ngIf="gdWarning">{{gdWarning}}</p>
+    <div><button type="button" [disabled]="!!busy" (click)="gdCloseReturn()">{{reviewLabel('Retour','Back')}}</button>
+    <button type="button" class="primary" [disabled]="!!busy || !!gdWarning || (q.action==='dispute' && !gdReason.trim())" (click)="gdSendReturn()">{{busy?'…':q.button}}</button></div>
+  </ng-container>
 </dialog>

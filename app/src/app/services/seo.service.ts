@@ -17,9 +17,9 @@ export class SeoService {
   private get defaultImage(): string { return this.origin + mediaObjectUrl('assets/boats/alegria/homepage/home-hero-generic.jpg'); }
 
   private readonly pages: Record<string, SeoPage> = {
-    '/': { title: 'Location de catamaran à Antibes | Alegria Boat', description: 'Privatisez Alegria, catamaran Bali 4.1 avec skipper, pour une journée en mer, une soirée ou un coucher de soleil sur la Côte d’Azur.' },
-    '/home': { title: 'Location de catamaran à Antibes | Alegria Boat', description: 'Privatisez Alegria, catamaran Bali 4.1 avec skipper, pour une journée en mer, une soirée ou un coucher de soleil sur la Côte d’Azur.' },
-    '/sorties': { title: 'Sorties en catamaran Côte d’Azur | Alegria Boat', description: 'Découvrez nos sorties privées en catamaran depuis Antibes : journée en mer, coucher de soleil, fête et sortie d’entreprise.' },
+    '/': { title: 'goDirect | locations sans commissions', description: 'Privatisez Alegria, catamaran Bali 4.1 avec skipper, pour une journée en mer, une soirée ou un coucher de soleil sur la Côte d’Azur.' },
+    '/home': { title: 'goDirect | locations sans commissions', description: 'Privatisez Alegria, catamaran Bali 4.1 avec skipper, pour une journée en mer, une soirée ou un coucher de soleil sur la Côte d’Azur.' },
+    '/sorties': { title: 'goDirect | locations sans commissions', description: 'Découvrez nos sorties privées en catamaran depuis Antibes : journée en mer, coucher de soleil, fête et sortie d’entreprise.' },
     '/sorties/journee-en-mer': { title: 'Journée en catamaran depuis Antibes | Alegria Boat', description: 'Une journée privée à bord du catamaran Alegria avec skipper, baignade et découverte de la Côte d’Azur.' },
     '/sorties/coucher-de-soleil': { title: 'Coucher de soleil en catamaran à Antibes | Alegria Boat', description: 'Vivez un coucher de soleil privé en catamaran au départ d’Antibes.' },
     '/sorties/party': { title: 'EVJF, anniversaire et fête en catamaran | Alegria Boat', description: 'Organisez une sortie festive et privée en catamaran sur la Côte d’Azur.' },
@@ -41,7 +41,7 @@ export class SeoService {
     const path = (pathname.split('?')[0].split('#')[0] || '/').replace(/\/$/, '') || '/';
     const privatePage = path.startsWith('/admin') || path.startsWith('/my-') || path.startsWith('/bookings/') || path.startsWith('/payment/') || path.startsWith('/offer/');
     const page = this.pages[path] || {
-      title: privatePage ? 'Alegria Boat' : 'Alegria Boat | Catamaran Côte d’Azur',
+      title: privatePage ? 'Go Direct' : 'goDirect | locations sans commissions',
       description: 'Location et privatisation du catamaran Alegria au départ d’Antibes.',
       noindex: privatePage
     };
@@ -53,7 +53,7 @@ export class SeoService {
     this.meta.updateTag({ name: 'description', content: page.description });
     this.meta.updateTag({ name: 'robots', content: page.noindex || privatePage ? 'noindex,nofollow' : 'index,follow,max-image-preview:large' });
     this.meta.updateTag({ property: 'og:type', content: 'website' });
-    this.meta.updateTag({ property: 'og:site_name', content: 'Alegria Boat' });
+    this.meta.updateTag({ property: 'og:site_name', content: 'goDirect' });
     this.meta.updateTag({ property: 'og:title', content: page.title });
     this.meta.updateTag({ property: 'og:description', content: page.description });
     this.meta.updateTag({ property: 'og:url', content: canonical });

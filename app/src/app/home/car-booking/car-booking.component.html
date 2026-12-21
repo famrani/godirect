@@ -17,8 +17,19 @@
 </div><p class="ok" *ngIf="message">{{ message | siteText }}</p><p class="err" *ngIf="error">{{ error | siteText }}</p></div>
 
 <p *ngIf="quote?.fullRefundNoticeHours!=null">{{'Demande de remboursement intégral possible' | siteText}} {{quote.fullRefundNoticeHours ? quote.fullRefundNoticeHours + ' h avant le début de la location' : 'jusqu’au début de la location'}}.</p>
-<p *ngIf="quote?.platformBookingFee">
+<section *ngIf="quote?.plan as schedule" style="border:1px solid #b9d1c9;border-radius:12px;padding:1rem;margin:.75rem 0;background:#f3faf6;color:#163d34;overflow-wrap:anywhere">
+ <strong>À la réservation · {{schedule.atBooking/100 | number:'1.2-2'}} €</strong>
+ <div>Dont {{(schedule.atBooking-schedule.upfront)/100 | number:'1.2-2'}} € de frais GoDirect</div>
+ <p><strong>Sur place · {{schedule.onsite/100 | number:'1.2-2'}} €</strong></p>
+ <div *ngFor="let item of schedule.items" style="padding:.4rem 0;border-top:1px solid #d2e3db">
+ <b>{{item.key==='rental'?'Location':item.key==='extras'?'Extras et options':item.key==='cleaning'?'Nettoyage':item.key==='fuel'?'Carburant':item.key==='hostess'?'Hôtesse':'Skipper'}}</b>
+ <div *ngIf="item.now">À la réservation · {{item.now/100 | number:'1.2-2'}} €</div>
+ <div *ngIf="item.due">Sur place · {{item.due/100 | number:'1.2-2'}} € · {{item.method==='cash'?'Espèces':item.method==='online'?'Via GoDirect':schedule.terms.other}}</div>
+ </div>
+ <p *ngIf="schedule.online">Le paiement du solde en ligne s’ouvre après confirmation de la remise du bien.</p>
+ <p *ngIf="schedule.manualCaution">Caution de {{schedule.manualCaution/100 | number:'1.2-2'}} € gérée directement par le propriétaire. Aucune carte demandée pour la caution.</p>
+ </section><p *ngIf="quote?.platformBookingFee">
   Total de la réservation {{ quote.rentalAmount + quote.bookingDeposit | number:'1.2-2' }} {{quote.currency}}.
   Le prix de la location est payé au propriétaire. Les frais de réservation sont payés à GoDirect.
-  <span *ngIf="quote.securityDeposit > 0">La carte est enregistrée par GoDirect pour la garantie, sans débit ni blocage de fonds.</span>
+  <span *ngIf="quote.securityDeposit > 0 && !quote.plan?.manualCaution">La carte est enregistrée par GoDirect pour la garantie, sans débit ni blocage de fonds.</span>
 </p>

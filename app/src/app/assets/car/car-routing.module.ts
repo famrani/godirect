@@ -1,3 +1,4 @@
+import {bookingLogin} from '../../services/booking-login.guard';
 import {SiteTextPipe} from '../../home/site-text.pipe';
 import { ListingPublicationGuard } from '../../services/listing-publication.guard';
 import { NgModule } from '@angular/core';
@@ -16,8 +17,8 @@ const routes: Routes = [{
     { path: 'details', component: CarDetailComponent },
     { path: 'vehicle', component: CarDetailComponent },
     { path: 'voiture', component: CarDetailComponent },
-    { path: 'book', component: CarBookingComponent },
-    { path: 'reserver', component: CarBookingComponent },
+    { path: 'book', component: CarBookingComponent, canActivate:[bookingLogin] },
+    { path: 'reserver', component: CarBookingComponent, canActivate:[bookingLogin] },
     { path: '', loadChildren: () => import('../../home/home.module').then(m => m.HomeModule) },
     { path: '', loadChildren: () => import('../../login/login.module').then(m => m.LoginModule) }
   ]

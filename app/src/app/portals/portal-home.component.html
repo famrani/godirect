@@ -87,57 +87,45 @@
 </ng-container></main></ng-container><ng-template #platform><app-resource-dashboard *ngIf="portal==='client';else owners"></app-resource-dashboard>
 <ng-template #owners><div class="portal-page owner-landing" *ngIf="!concierge;else conciergeLanding">
 <main>
-<section class="owner-hero" aria-labelledby="owner-title">
-  <div>
-    <p class="eyebrow">{{fr?'Pour les propriétaires':'For rental owners'}}</p>
-    <h1 id="owner-title">{{fr?'Créez votre site de location directe':'Create your direct booking site'}}</h1>
-    <p class="owner-lead">{{fr?'Réunissez vos logements, bateaux, voitures et parkings sur un seul site. Vos clients y consultent vos disponibilités et vous envoient leurs demandes.':'List your homes, boats, cars and parking spaces on one site. Guests can check availability and send you booking requests directly.'}}</p>
-    <div class="gd-owner-start">
-      <ng-container *ngIf="!access.isAuthenticated">
-        <a class="gd-start" routerLink="/account/signup" [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Créer mon compte propriétaire':'Create my owner account'}}</a>
-        <a class="gd-login" routerLink="/account/login" [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Déjà inscrit ? Se connecter':'Already registered? Sign in'}}</a>
-      </ng-container>
-      <a *ngIf="access.isAuthenticated" class="gd-start" [routerLink]="access.isOwner ? '/owner/listings' : '/owner/start'">{{access.isOwner?(fr?'Gérer mes biens':'Manage my rentals'):(fr?'Mettre mon bien en location':'List my rental')}}</a>
-    </div>
-    <p class="owner-terms">{{fr?'Sans abonnement · 5 % de frais de réservation ajoutés au prix présenté au locataire.':'No subscription · a 5% booking fee is added to the price shown to the renter.'}}</p>
-    <a class="gd-directory-link" routerLink="/locations" style="display:inline-flex;align-items:center;min-height:44px;margin-top:8px;padding:8px 14px;border:1px solid #aac5ba;border-radius:12px;background:#eef5f1;color:#15493e;text-decoration:none;font-weight:600">{{fr?'Locataire ? Trouver un bien ou un site':'Renting? Find a rental or a site'}} →</a>
+<section class="owner-hero gd-rent-first" aria-labelledby="owner-title">
+ <div>
+  <p class="eyebrow">{{fr?'Pour les propriétaires':'For owners'}}</p>
+  <h1 id="owner-title">{{fr?'Vous avez quelque chose à louer ?':'Have something to rent out?'}}</h1>
+  <p class="owner-lead"><strong>{{fr?'GoDirect vous donne tout pour le faire.':'GoDirect gives you the tools to do it.'}}</strong></p>
+  <p class="owner-lead">{{fr?'Votre maison quatre semaines cet été, une chambre libre ou un bateau toute la saison ? Choisissez vos dates et vos prix. Échangez avec vos locataires et suivez les paiements depuis votre téléphone.':'Your home for four weeks this summer, a spare room or a boat for the season? Set your dates and prices. Chat with renters and track payments from your phone.'}}</p>
+  <div class="gd-owner-start">
+   <ng-container *ngIf="!access.isAuthenticated">
+    <a class="gd-start" routerLink="/account/signup" [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Mettre mon bien en location':'List my rental'}}</a>
+    <a class="gd-login" routerLink="/account/login" [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Déjà inscrit ? Se connecter':'Already registered? Sign in'}}</a>
+   </ng-container>
+   <a *ngIf="access.isAuthenticated" class="gd-start" [routerLink]="access.isOwner ? '/owner/listings' : '/owner/start'">{{access.isOwner?(fr?'Gérer mes biens':'Manage my rentals'):(fr?'Mettre mon bien en location':'List my rental')}}</a>
   </div>
-  <div class="showcase">
-    <img src="/assets/img/owner-landing/villa.webp" [alt]="fr?'Villa avec piscine':'Villa with a pool'" width="1200" height="800" fetchpriority="high">
-    <div><span>{{fr?'Exemple d’adresse pour votre site':'Example site address'}}</span><strong>chezvous.godirect.fr</strong></div>
-  </div>
+  <p class="owner-terms">{{fr?'Sans abonnement. Les frais de réservation de 5 % s’ajoutent au prix payé par le locataire. Des frais Stripe s’appliquent aux paiements en ligne.':'No subscription. Renters pay a 5% booking fee on top of your price. Stripe fees apply to online payments.'}}</p>
+  <a class="gd-directory-link" routerLink="/locations" style="display:inline-flex;align-items:center;min-height:44px;margin-top:8px;color:#15493e;font-weight:600">{{fr?'Vous cherchez une location ? Explorer les annonces':'Looking to rent? Browse listings'}} →</a>
+ </div>
+ <div class="showcase">
+  <img src="/assets/img/owner-landing/villa.webp" [alt]="fr?'Maison de vacances avec piscine':'Holiday home with pool'" width="1200" height="800" fetchpriority="high">
+  <div><span>{{fr?'Exemple de calendrier':'Example calendar'}}</span><strong>{{fr?'Du 1ᵉʳ au 29 août · 4 semaines à louer':'1–29 August · 4 weeks to rent'}}</strong></div>
+ </div>
 </section>
 <section class="owner-guide" id="guide-proprietaire" aria-labelledby="owner-guide-title">
-  <header class="owner-section-heading"><h2 id="owner-guide-title">{{fr?'Comment démarrer en 3 étapes':'Get started in 3 steps'}}</h2></header>
-  <ol class="guide-steps">
-    <li><h3>{{fr?'Créez votre compte':'Create your account'}}</h3><p>{{fr?'Confirmez votre e-mail et votre téléphone, puis vérifiez votre identité.':'Confirm your email and phone number, then verify your identity.'}}</p></li>
-    <li><h3>{{fr?'Préparez votre site':'Set up your site'}}</h3><p>{{fr?'Connectez Stripe pour recevoir vos paiements. Choisissez votre adresse GoDirect et ajoutez vos photos, tarifs et disponibilités.':'Connect Stripe to receive payments. Choose your GoDirect address and add photos, prices and availability.'}}</p></li>
-    <li><h3>{{fr?'Partagez votre lien':'Share your link'}}</h3><p>{{fr?'Soumettez votre site et vos annonces à GoDirect. Après validation, partagez votre lien pour recevoir vos premières demandes.':'Submit your site and listings for review. Once approved, share your link to start receiving booking requests.'}}</p></li>
-  </ol>
+ <header class="owner-section-heading"><h2 id="owner-guide-title">{{fr?'De votre première annonce à la réservation':'From your first listing to a booking'}}</h2></header>
+ <ol class="guide-steps">
+  <li><h3>{{fr?'Créez votre compte':'Create your account'}}</h3><p>{{fr?'Confirmez votre e-mail et votre téléphone, puis faites vérifier votre identité.':'Confirm your email and phone, then verify your identity.'}}</p></li>
+  <li><h3>{{fr?'Présentez votre bien':'List your rental'}}</h3><p>{{fr?'Ajoutez vos photos, vos tarifs et vos justificatifs. Choisissez vos disponibilités et connectez Stripe pour les paiements.':'Add photos, rates and documents. Set your availability and connect Stripe for payments.'}}</p></li>
+  <li><h3>{{fr?'Recevez des demandes':'Receive enquiries'}}</h3><p>{{fr?'Demandez la publication. Après validation, votre annonce peut être trouvée sur GoDirect. Partagez aussi son lien avec vos contacts.':'Submit your listing for review. Once approved, it can appear in GoDirect search. Share its link with your contacts too.'}}</p></li>
+ </ol>
 </section>
 <section class="owner-comparison" aria-labelledby="owner-difference-title">
-  <header class="owner-section-heading">
-    <h2 id="owner-difference-title">{{fr?'Ce que GoDirect apporte à la location en direct':'What GoDirect adds to direct rentals'}}</h2>
-  </header>
-  <div class="outreach-grid">
-    <article>
-      <h3>{{fr?'Votre propre adresse de réservation':'Your own booking address'}}</h3>
-      <p>{{fr?'Une place de marché peut vous faire découvrir. Avec GoDirect, vous partagez un lien à votre nom que vos clients peuvent garder et transmettre.':'A marketplace can help customers discover you. GoDirect gives you a link under your own name that customers can save and share.'}}</p>
-    </article>
-    <article>
-      <h3>{{fr?'Une offre qui reprend vos échanges':'An offer that reflects your conversation'}}</h3>
-      <p>{{fr?'Convenez des dates et du prix avec le locataire, puis envoyez une offre depuis le fil. Le locataire voit le détail des postes, les frais de réservation et la caution éventuelle avant de payer.':'Agree on dates and price with the renter, then send an offer from the conversation. The renter sees the itemised price, booking fee and any deposit before paying.'}}</p>
-    </article>
-    <article>
-      <h3>{{fr?'Vos demandes de réservation sur votre téléphone':'Booking requests straight to your phone'}}</h3>
-      <p>{{fr?'Ajoutez GoDirect à votre écran d’accueil et activez les notifications. Quand un locataire vous envoie une demande de réservation, vous recevez une alerte et pouvez ouvrir votre espace pour lui répondre.':'Add GoDirect to your home screen and enable notifications. When a renter sends a booking request, you get an alert and can open your workspace to reply.'}}</p>
-      <ng-container *ngTemplateOutlet="installOnPhone"></ng-container>
-    </article>
-    <article>
-      <h3>{{fr?'Un transfert lié à la remise':'A transfer tied to handover'}}</h3>
-      <p>{{fr?'Une prise de contact suffit pour organiser une location. Avec une offre GoDirect éligible, le paiement et la remise par code font aussi partie du parcours de réservation.':'An enquiry can start a rental. With an eligible GoDirect offer, online payment and confirmation by handover code are part of the booking flow.'}}</p>
-    </article>
-  </div>
+ <header class="owner-section-heading"><h2 id="owner-difference-title">{{fr?'Gérez vos locations en direct':'Manage your rentals directly'}}</h2></header>
+ <div class="outreach-grid">
+  <article><h3>{{fr?'Un calendrier à votre rythme':'Your own schedule'}}</h3><p>{{fr?'Ouvrez uniquement les semaines qui vous conviennent et adaptez vos tarifs selon la saison.':'Open just the weeks that suit you and adjust prices by season.'}}</p></article>
+  <article><h3>{{fr?'Messagerie et offres':'Messages and offers'}}</h3><p>{{fr?'Répondez aux questions, proposez de nouvelles dates et envoyez une offre détaillée dans la conversation.':'Answer questions, suggest dates and send an itemised offer in the conversation.'}}</p></article>
+  <article><h3>{{fr?'Paiements et cautions':'Payments and security deposits'}}</h3><p>{{fr?'Pour les offres éligibles, vos clients paient par carte avec Stripe. Suivez les règlements et la caution depuis la réservation.':'For eligible offers, renters pay by card with Stripe. Track payments and the security deposit from the booking.'}}</p></article>
+  <article><h3>{{fr?'GoDirect sur votre téléphone':'GoDirect on your phone'}}</h3><p>{{fr?'Ajoutez l’application à votre écran d’accueil et activez les notifications pour être averti des nouvelles demandes.':'Add the app to your home screen and enable notifications for new enquiries.'}}</p><ng-container *ngTemplateOutlet="installOnPhone"></ng-container></article>
+  <article><h3>{{fr?'Vos clients et leurs avis':'Your customers and reviews'}}</h3><p>{{fr?'Retrouvez les échanges passés et les avis reçus. Quand un locataire revient, envoyez-lui vos nouvelles disponibilités.':'Find previous conversations and reviews. Send returning renters your latest availability.'}}</p></article>
+  <article><h3>{{fr?'Un site personnalisé inclus':'A personal booking site included'}}</h3><p>{{fr?'GoDirect regroupe vos annonces publiées à une seule adresse, par exemple chezvous.godirect.fr. Vous pouvez personnaliser la photo et le texte quand vous le souhaitez.':'GoDirect brings your published rentals together at one address, such as yourplace.godirect.fr. Personalise the cover and introduction when you like.'}}</p></article>
+ </div>
 </section>
 <section class="owner-payment" aria-labelledby="owner-payment-title">
   <div>
@@ -153,15 +141,11 @@
   </dl>
 </section>
 <section class="owner-benefits" aria-labelledby="reach-title">
-  <header class="owner-section-heading">
-    <h2 id="reach-title">{{fr?'Comment vos clients trouvent votre site':'How customers find your site'}}</h2>
-    <p>{{fr?'Votre site donne une adresse de réservation aux clients que vous touchez déjà. Continuez à utiliser vos autres canaux pour vous faire connaître.':'Your site gives the customers you already reach a place to book. Keep using your other channels to help new customers discover you.'}}</p>
-  </header>
-  <div class="outreach-grid">
-    <article><h3>{{fr?'Les clients qui reviennent':'Returning customers'}}</h3><p>{{fr?'Envoyez votre lien lorsqu’un client vous recontacte. Il peut consulter vos biens et vous demander une offre.':'Send your link when a past customer gets in touch. They can browse your rentals and ask for an offer.'}}</p></article>
-    <article><h3>{{fr?'Les recommandations':'Referrals'}}</h3><p>{{fr?'Donnez à vos clients et partenaires une adresse qu’ils peuvent transmettre facilement.':'Give customers and local partners one address they can easily pass on.'}}</p></article>
-    <article><h3>{{fr?'Vos propres canaux':'Your own channels'}}</h3><p>{{fr?'Ajoutez votre lien à votre signature, à vos réseaux sociaux ou à votre site existant.':'Add your link to your email signature, social profiles or existing website.'}}</p></article>
-  </div>
+ <header class="owner-section-heading"><h2 id="reach-title">{{fr?'Deux façons de trouver des locataires':'Two ways to reach renters'}}</h2></header>
+ <div class="outreach-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))">
+  <article><h3>{{fr?'La recherche GoDirect':'GoDirect search'}}</h3><p>{{fr?'Les visiteurs peuvent rechercher un logement, un bateau, une voiture ou un parking par lieu, dates ou nom du propriétaire.':'Visitors can search for homes, boats, cars and parking spaces by location, dates or owner name.'}}</p><a routerLink="/locations">{{fr?'Explorer les annonces':'Browse listings'}} →</a></article>
+  <article><h3>{{fr?'Votre lien de réservation':'Your booking link'}}</h3><p>{{fr?'Copiez le lien de votre annonce depuis « Mes biens » et partagez-le par WhatsApp, par e-mail ou sur vos réseaux sociaux.':'Copy the listing link from My rentals and share it via WhatsApp, email or social media.'}}</p></article>
+ </div>
 </section>
 
 <section class="owner-faq" aria-labelledby="owner-faq-title">

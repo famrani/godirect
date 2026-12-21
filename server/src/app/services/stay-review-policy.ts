@@ -4,6 +4,7 @@ export function canReviewStay(b:any,now=Date.now()):boolean {
     !b.ownerId||!b.customerId||b.ownerId===b.customerId||['guest','external'].includes(b.customerId)||
     b.cancellationRequestStatus==='pending'||(b.cancellation&&b.cancellation.mode!=='past_refund')||b.cashSettlement?.rentReturnedAt||
     b.financialReviewRequired||b.workflow?.version!==25)return false;
+ if(b.plan?.external&&b.externalReceipt?.minor!==b.plan.external)return false;
  const amounts=[b.bookingDeposit,b.balanceAmount].map(v=>v==null?NaN:Number(v));
  if(!amounts.every(n=>Number.isFinite(n)&&n>=0))return false;
  const [deposit,balance]=amounts,w=b.workflow;

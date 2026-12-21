@@ -109,3 +109,13 @@
 .gd-detail summary span{flex:1;min-width:9rem}
 .gd-detail summary small{display:block;color:#536861;font-weight:400}
 @media(max-width:800px){.admin-shell button.g2-row{grid-template-columns:42px minmax(0,1fr) 18px;gap:.7rem}.g2-row>span:nth-child(3),.g2-row .g2-flags{grid-column:2}.g2-row>span:last-child{grid-column:3;grid-row:1}.g2-open,.g2-site{grid-template-columns:1fr}.g2-open>div{grid-column:1}.admin-shell .g2-metrics{grid-template-columns:1fr 1fr}.admin-shell .g2-metrics button{min-width:0;font-size:.8rem}}
+
+.gd-trip-info {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.8rem;margin:1rem 0}
+.gd-trip-info section,.gd-trip-bill {padding:1rem;background:#f6faf8;border:1px solid #d6e6df;border-radius:12px;min-width:0}
+.gd-trip-info h3,.gd-trip-bill h3 {margin:0 0 .6rem;font-size:1rem;color:#16483e}
+.gd-trip-info a,.gd-trip-info small,.gd-trip-info b {display:block;margin:.25rem 0;overflow-wrap:anywhere}
+.gd-trip-info a {color:#13594c;text-decoration:underline;text-underline-offset:3px}
+.gd-trip-bill p {display:flex;justify-content:space-between;gap:1rem;margin:0;padding:.4rem 0;flex-wrap:wrap}
+.gd-trip-bill .gd-trip-total {border-top:1px solid #b6d3c7;margin-top:.4rem;padding-top:.85rem}
+.gd-trip-bill small {display:block;color:#894411}
+.gd-trip-bill h3:not(:first-child) {margin-top:1rem}

@@ -81,6 +81,34 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
   }
   private readonly gdChange=inject(ChangeDetectorRef);
   gdRequested=false;
+  gdDiscovering=false;
+  async gdDiscoverTen(){
+    if(this.gdDiscovering)return;
+    this.gdReset();
+    this.gdDiscovering=true;
+    const request=this.searchRequest;
+    try{
+      const preview={directory:'1',discover:'10'};
+      const rows=await this.registry.search(preview);
+      if(request!==this.searchRequest)return;
+      // During a rolling deployment an older API may return the full directory.
+      if(rows.length>10){
+        const copy=rows.slice();
+        for(let i=0;i<10;i++){
+          const j=i+Math.floor(Math.random()*(copy.length-i));
+          [copy[i],copy[j]]=[copy[j]!,copy[i]!];
+        }
+        this.gdVisibleRows=copy.slice(0,10);
+      }else this.gdVisibleRows=rows;
+    }catch{
+      if(request===this.searchRequest)this.searchError='searchFailed';
+    }finally{
+      if(request===this.searchRequest){
+        this.gdDiscovering=false;
+        this.gdChange.markForCheck();
+      }
+    }
+  }
   gdSites:Array<{host:string;site:string;owner:string;count:number}>=[];
   gdVisibleRows:ResourceRegistryItem[]=[];
   gdVisibleSites:typeof this.gdSites=[];
@@ -88,6 +116,7 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
   gdMoreSites(){this.gdVisibleSites=this.gdSites.slice(0,this.gdVisibleSites.length+12);}
   gdSiteKey(_:number,s:{host:string}){return s.host;}
   private gdReset(){
+    this.gdDiscovering=false;
     this.searchRequest++;this.lastSearch='';this.appliedFilters={};
     this.searching=false;this.searched=false;this.gdRequested=false;this.searchError='';
     this.results=[];this.gdSites=[];this.gdVisibleSites=[];this.gdVisibleRows=[];
@@ -119,7 +148,7 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
       this.browseAsCustomer=params.get('view')==='rentals';
       this.keyword=params.get('q')||'';this.radius=params.get('radius')||'';this.selectedType=params.get('type')||'';this.location=params.get('location')||'';
       const a=params.get('startAt')||'',b=params.get('endAt')||'';this.startDate=localDateTime(a);this.endDate=localDateTime(b);
-      try{if((a&&!this.startDate)||(b&&!this.endDate))throw Error('invalidDates');const filters=this.gdSearchFilters();if(params.get('all')!=='1'&&!this.gdFiltered(filters)){this.gdReset();return;}
+      try{if((a&&!this.startDate)||(b&&!this.endDate))throw Error('invalidDates');const filters=this.gdSearchFilters();if(params.get('all')!=='1'&&!this.gdFiltered(filters)){void this.gdDiscoverTen();return;}
       if(JSON.stringify(filters)!==this.lastSearch)void this.runSearch(filters);}catch(e:any){this.gdReset();this.searchError=e.message;}
     });
     this.loading=false;
@@ -147,12 +176,13 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
   gdFiltered(f:DiscoveryFilters){return !!(f.q||f.type||f.location||f.startAt||f.endAt||f.radius);}
   async search(){this.searchError='';let filters:DiscoveryFilters;try{filters=this.gdSearchFilters();}catch(e:any){this.searchError=e.message;return;}void this.runSearch(filters);await this.router.navigate(['/locations'],{queryParams:{...filters,directory:undefined,all:this.gdFiltered(filters)?undefined:"1",...(this.isOwner&&this.browseAsCustomer?{view:'rentals'}:{})},fragment:'results'});}
   async runSearch(filters:DiscoveryFilters){if(this.searching&&this.lastSearch===JSON.stringify(filters))return;
+    this.gdDiscovering=false;
     this.gdRequested=true;
     const request=++this.searchRequest;this.lastSearch=JSON.stringify(filters);this.appliedFilters={...filters};this.searching=true;this.searchError='';this.searched=Object.entries(filters).some(([k,v])=>k!=='directory'&&!!v);try{const rows=await this.registry.search(filters);if(request===this.searchRequest){
     this.results=rows;this.gdGroupSites();
     if(!this.searched||!this.locationOptions.length)this.locationOptions=[...new Set(rows.map(a=>a.city).filter((v):v is string=>!!v))].sort();
   }}catch(e:any){if(request===this.searchRequest){this.results=[];this.gdGroupSites();const code=e?.error?.error;this.searchError=['unknownCity','geoUnavailable'].includes(code)?code:'searchFailed';}}finally{if(request===this.searchRequest){this.searching=false;this.gdChange.markForCheck();}}}
-  clearSearch(){this.keyword='';this.radius='';this.selectedType='';this.location='';this.startDate='';this.endDate='';this.gdReset();
+  clearSearch(){this.keyword='';this.radius='';this.selectedType='';this.location='';this.startDate='';this.endDate='';void this.gdDiscoverTen();
     void this.router.navigate(['/locations'],{queryParams:this.isOwner&&this.browseAsCustomer?{view:'rentals'}:{}});
   }
   gdAll(){this.keyword=this.radius=this.location=this.selectedType=this.startDate=this.endDate='';void this.search();}

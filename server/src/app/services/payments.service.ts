@@ -1,3 +1,5 @@
+import {advanceReservation} from './reservation-workflow.js';
+import {reservationViewFromLedger} from './reservation-compatibility.js';
 import {offerEnabled} from './booking-offer.js';
 import {matchesSite} from './portal-sites.js';
 import {domainAssetId} from './asset-domain.js';
@@ -16,7 +18,17 @@ import { FirebaseService } from './firebase.service.js';
 import { StripeService } from './stripe.service.js';
 import { requireUser } from './stripe-auth.service.js';
 
-const schema=z.object({reconcileHostedFee:z.literal(true).optional(),returnOrigin:z.string().optional(),cancelHostedFee:z.string().uuid().optional(),bookingId:z.string().regex(/^[a-zA-Z0-9_-]+$/),kind:z.enum(['booking_deposit','balance','security_deposit','security_payment'])});
+function gdDeskBalance(v:any){
+  const cash=v?.cashSettlement;
+  return !!cash?.receivedAt && !cash.rentReturnedAt && v.paymentMode==='cash' &&
+    !v.platformBookingFee && !v.platformRental && !v.acceptedOffer && !v.plan && !v.clickAndBoat &&
+    !v.externalBooking && !v.airbnb && !v.financialReviewRequired && !cancellationBlocksPayment(v) &&
+    ['confirmed','completed'].includes(v.status) && v.workflow?.version===25 &&
+    Number.isSafeInteger(cash.cashMinor) && cash.cashMinor>=0 && Number(v.bookingDeposit)===0 &&
+    Math.round(Number(v.rentalAmount)*100)-cash.cashMinor===Math.round(Number(v.balanceAmount)*100) &&
+    Number(v.balanceAmount)>0;
+}
+const schema=z.object({gdDesk:z.object({type:z.enum(['boat','car','parking','property','pool']),assetId:z.string().regex(/^[a-zA-Z0-9_-]+$/),minor:z.number().int().positive(),currency:z.string().regex(/^[A-Za-z]{3}$/)}).strict().optional(),reconcileHostedFee:z.literal(true).optional(),returnOrigin:z.string().optional(),cancelHostedFee:z.string().uuid().optional(),bookingId:z.string().regex(/^[a-zA-Z0-9_-]+$/),kind:z.enum(['booking_deposit','balance','security_deposit','security_payment'])});
 export class PaymentsService {
   config=async(_req:Request,res:Response)=>{
     ownerStripeTestMode();
@@ -26,15 +38,145 @@ export class PaymentsService {
   };
 
   constructor(private readonly firebase: FirebaseService,private readonly stripeSvc: StripeService) {}
+
+  // Read only existing Stripe objects. No charge, confirmation or capture here.
+  reconcileDeposit=async(req:Request,res:Response)=>{
+    res.setHeader('Cache-Control','private, no-store');
+    const uid=await requireUser(req,this.firebase);
+    const key=z.string().regex(/^[-a-zA-Z0-9_]{1,180}$/);
+    const input=z.object({type:z.enum(['boat','car','property','parking','pool']),assetId:key,bookingId:key,kind:z.enum(['booking_deposit','security_deposit','balance']).optional()}).strict().safeParse(req.body);
+    if(!input.success)return res.status(400).json({error:'invalid_booking_scope'});
+    const {type,assetId,bookingId,kind='booking_deposit'}=input.data;
+    const deposit=kind==='booking_deposit',setup=kind==='security_deposit';
+    const field=deposit?'depositPaid':setup?'warrantyProvided':'balancePaid';
+    const price=deposit?'bookingDeposit':setup?'securityDeposit':'balanceAmount';
+    const path='bookings/'+type+'/'+assetId+'/'+bookingId;
+    const ref=this.firebase.db.ref(path);
+    const b=(await ref.once('value')).val();
+    const denied=()=>res.status(404).json({error:'booking_not_found'});
+    const review=()=>res.status(409).json({error:'deposit_review_required'});
+    const reply=(state:string)=>res.json({state});
+    if(!b||b.id!==bookingId||b.assetId!==assetId||b.assetType!==type||!b.ownerId||
+       (uid!==b.ownerId&&uid!==b.customerId))return denied();
+    if(!await matchesSite(this.firebase,String(req.headers.host||''),type,assetId))return denied();
+    const asset=await findAsset(this.firebase,assetId,type);
+    if(!asset||asset.deletedAt||asset.ownerId!==b.ownerId)return denied();
+    const mode=String(process.env.STRIPE_SECRET_KEY||'').startsWith('sk_test_')?'test':'live';
+    const eligible=(v:any)=>v&&(['pending','confirmed'].includes(v.status)||kind==='balance'&&v.status==='completed')&&!v.airbnb&&!v.externalBooking&&!v.clickAndBoat&&
+      !v.financialReviewRequired&&!cancellationBlocksPayment(v)&&(!v.stripeMode||v.stripeMode===mode);
+    if(!eligible(b)||!(Number(b[price])>0))return review();
+    const paid=b.workflow?.[field]===true,prior=b.workflow?.[field+'Proof'];
+    if(paid&&(!prior?.intentId||prior.source!=='stripe_retrieve'||b.paymentMessages?.[prior.intentId]))return reply('confirmed');
+    if(deposit&&b.platformBookingFee){
+      if(b.workflow?.version!==25||b.stripeMode!==mode)return review();
+      if(!b.hostedBookingFee?.sessionId)return reply('missing');
+      return reply(await this.stripeSvc.reconcileHostedFee(path,b)?'confirmed':'pending');
+    }
+    if((!setup&&(b.platformRental||deposit&&b.acceptedOffer||b.paymentMode==='cash'&&!(kind==='balance'&&gdDeskBalance(b))))||(!deposit&&b.workflow?.version!==25))return review();
+    const platform=setup&&b.platformBookingFee===true;
+    const consent=(v:any)=>v.warrantyConsent;
+    if(setup&&!consent(b)?.intentId)return reply('missing');
+    const records=await bookingPayments(this.firebase,bookingId);
+    const candidates=records.filter(r=>r.kind===kind&&r.status!=='canceled'&&(!setup||r.stripePaymentIntentId===consent(b).intentId));
+    if(!candidates.length)return reply('missing');
+    if(candidates.length!==1)return review();
+    const r=candidates[0],id=String(r.stripePaymentIntentId||r.id||'');
+    const account=String(r.stripeConnectedAccountId||'');
+    const expected=Math.round(Number(b[price])*100),currency=String(b.currency||'').toLowerCase();
+    if(!(setup?/^seti_[a-zA-Z0-9]+$/:/^pi_[a-zA-Z0-9]+$/).test(id)||(platform?account!==PLATFORM_BOOKING_ACCOUNT:!/^acct_[a-zA-Z0-9]+$/.test(account))||
+       (paid&&(prior.intentId!==id||prior.accountId!==account))||
+       (!deposit&&(r.bookingPath!==path||r.customerUid!==b.customerId||!r.stripeCustomerId||r.stripeMode!==mode))||
+       (setup&&(consent(b).acceptedBy!==b.customerId||consent(b).limitMinor!==expected||consent(b).currency!==currency||
+         consent(b).version!==(platform?'gd-platform-warranty-v1':'gd-warranty-v1')))||!Number.isSafeInteger(expected)||
+       expected<=0||!currency||r.bookingId!==bookingId||r.ownerId!==b.ownerId||r.assetId!==assetId||
+       (r.bookingPath&&r.bookingPath!==path)||(r.customerUid&&r.customerUid!==b.customerId)||
+       (!platform&&b.stripeConnectedAccountId&&b.stripeConnectedAccountId!==account)||(r.stripeMode&&r.stripeMode!==mode)||
+       Math.round(Number(r.amount)*100)!==expected||String(r.currency).toLowerCase()!==currency)return review();
+    const owner=(await this.firebase.db.ref('owners/'+b.ownerId).once('value')).val();
+    if(owner?.uid!==b.ownerId||(!platform&&ownerStripeAccountId(owner)!==account))return review();
+    const opts={...stripeBookingOptions(account),timeout:7000,maxNetworkRetries:0};
+    const pi=setup?await this.stripeSvc.stripe.setupIntents.retrieve(id,{},opts):
+      await this.stripeSvc.stripe.paymentIntents.retrieve(id,{expand:['latest_charge']},opts);
+    const m=pi.metadata;
+    if(pi.id!==id||pi.livemode!==(mode==='live')||('amount' in pi&&(pi.amount!==expected||pi.currency!==currency))||
+       m?.platform!=='godirect'||m.kind!==kind||(m.paymentScope==='platform_booking')!==platform||
+       m.bookingId!==bookingId||m.ownerId!==b.ownerId||m.assetId!==assetId||
+       (m.bookingPath?m.bookingPath!==path:!!r.bookingPath)||
+       (r.stripeCustomerId&&r.stripeCustomerId!==(typeof pi.customer==='string'?pi.customer:pi.customer?.id)))return review();
+    if(pi.status!=='succeeded')return reply(pi.status==='processing'?'processing':'pending');
+    const method=typeof pi.payment_method==='string'?pi.payment_method:pi.payment_method?.id;
+    if('amount_received' in pi){
+    const charge=pi.latest_charge;
+    if(setup||pi.amount_received!==expected||!charge||typeof charge==='string'||!charge.paid||!charge.captured||
+       charge.amount_captured!==expected||charge.currency!==currency||charge.refunded||charge.amount_refunded!==0||charge.disputed)return review();
+    }else if(!setup||!method||pi.usage!=='off_session')return review();
+    const stamp=new Date().toISOString();
+    const legacy=b.workflow?.version!==25;
+    const baseline=legacy?reservationViewFromLedger(b,records.filter(x=>x!==r)):null;
+    if(legacy&&(baseline.financialReviewRequired||b.workflow?.depositPaidProof))return review();
+    const saved=paid?{committed:true}:await updateExisting(ref,(v:any)=>{
+      if(!eligible(v)||kind==='balance'&&v.paymentMode==='cash'&&!gdDeskBalance(v)||v.workflow?.version!==b.workflow?.version||v.workflow?.[field]||v.workflow?.[field+'Proof']||
+         (setup&&JSON.stringify(consent(v))!==JSON.stringify(consent(b)))||
+         ['id','assetId','assetType','ownerId','customerId','currency',price,'stripeConnectedAccountId',
+          'paymentMode','platformBookingFee','updatedAt','status'].some(k=>v[k]!==b[k]))return;
+      const workflow=legacy?baseline.workflow:v.workflow;
+      const next=advanceReservation({...v,workflow:{...workflow,[field]:true,[field+'Proof']:{
+        kind,...(setup?{paymentMethodId:method,customerId:r.stripeCustomerId}:{}),intentId:id,accountId:account,source:'stripe_retrieve',verifiedAt:stamp}},updatedAt:stamp});
+      if(v.status==='confirmed'&&next.status!=='confirmed')return;
+      return next;
+    });
+    if(!saved.committed){
+      const live=(await ref.once('value')).val();
+      if(live?.workflow?.[field+'Proof']?.intentId!==id||!live.workflow[field])return review();
+    }
+    // Preserve actual webhook event IDs. Older records may use a random Firebase key.
+    const direct=this.firebase.db.ref('payments/'+id);
+    let ledger=direct;
+    if(!r.bookingPath&&!(await direct.once('value')).val()){
+      const matches=await this.firebase.db.ref('payments').orderByChild('stripePaymentIntentId').equalTo(id).once('value');
+      matches.forEach(child=>{if(child.val()?.bookingId===bookingId)ledger=child.ref;});
+    }
+    await updateExisting(ledger,(old:any)=>{
+      if(old.bookingId!==bookingId||old.ownerId!==b.ownerId||old.stripeConnectedAccountId!==account||
+         (old.stripePaymentIntentId||old.id)!==id||old.kind!==kind||!['processing','requires_action','requires_payment_method','requires_confirmation','requires_capture'].includes(old.status))return;
+      return {...old,status:'succeeded',stripeCheckedAt:stamp,updatedAt:stamp};
+    });
+    try{await this.stripeSvc.notifyRetrievedPayment(path,pi,kind);}
+    catch{console.error('[GoDirect] payment notification retry required',bookingId,kind);
+      return res.json({state:'confirmed',notificationRetry:true});}
+    return reply('confirmed');
+  };
   checkout=async(req:Request,res:Response)=>{
-    const uid=await requireUser(req,this.firebase); const p=schema.parse(req.body); let bookingPath=`bookings/${p.bookingId}`; let b=(await this.firebase.db.ref(`bookings/${p.bookingId}`).once('value')).val();
+    const actor=await requireUser(req,this.firebase);
+    const p=schema.parse(req.body),desk=p.gdDesk;
+    let bookingPath='bookings/'+p.bookingId;
+    const permitted=(v:any)=>!!desk && v?.ownerId===actor && v.id===p.bookingId && v.assetId===desk.assetId &&
+      v.assetType===desk.type && gdDeskBalance(v) && !v.workflow?.balancePaid && !v.workflow?.balancePaidProof &&
+      typeof v.customerId==='string' && /^[a-zA-Z0-9_-]+$/.test(v.customerId) &&
+      !['guest','external',actor].includes(v.customerId) && Math.round(v.balanceAmount*100)===desk.minor &&
+      String(v.currency).toLowerCase()===desk.currency.toLowerCase();
+    let b:any;
+    if(desk){
+      res.setHeader('Cache-Control','private, no-store');
+      if(p.kind!=='balance'||p.reconcileHostedFee||p.cancelHostedFee||p.returnOrigin)return res.status(400).json({error:'invalid_booking_scope'});
+      bookingPath='bookings/'+desk.type+'/'+desk.assetId+'/'+p.bookingId;
+      b=(await this.firebase.db.ref(bookingPath).once('value')).val();
+      if(!permitted(b)||!await matchesSite(this.firebase,String(req.headers.host||''),desk.type,desk.assetId))
+        return res.status(404).json({error:'booking_not_found'});
+    }else{
+      const uid=actor;
+      b=(await this.firebase.db.ref(`bookings/${p.bookingId}`).once('value')).val();
     if(!b){
       for(const type of ['boat','car','parking','property','pool']) { const index=(await this.firebase.db.ref(`bookingsByCustomer/${uid}/${type}/${p.bookingId}`).once('value')).val(); if(typeof index==='string' && /^bookings\/(boat|car|parking|property|pool)\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(index)) { b=(await this.firebase.db.ref(index).once('value')).val(); if(b){bookingPath=index;break;} } }
     }
+
+    }
+    const uid=desk?b.customerId:actor;
     if(!b)return res.status(404).json({error:'booking_not_found'});
     if(![b.customerId,b.userId,b.customerUid].includes(uid)) return res.status(403).json({error:'booking_access_denied'});
     b=await ensureReservationWorkflow(this.firebase,bookingPath);
     if(!b)return res.status(404).json({error:'booking_not_found'});
+    if(desk&&(!permitted(b)||b.customerId!==uid))return res.status(409).json({error:'booking_changed_reload_required'});
     if(p.reconcileHostedFee){
       res.setHeader('Cache-Control','private, no-store');
       if(p.kind!=='booking_deposit'||b.platformBookingFee!==true||b.id!==p.bookingId)return res.status(400).json({error:'invalid_booking_scope'});
@@ -58,7 +200,7 @@ export class PaymentsService {
     const proof=p.kind==='booking_deposit'?'depositPaid':p.kind==='balance'?'balancePaid':'warrantyProvided';
     if(b.workflow?.[proof])return res.status(409).json({error:'already_completed'});
     const asset=await findAsset(this.firebase,b.assetId,b.assetType);
-    if(!asset || !asset.ownerId) return res.status(409).json({error:'asset_owner_missing'});
+    if(!asset || !asset.ownerId || desk&&asset.deletedAt) return res.status(409).json({error:'asset_owner_missing'});
     // Resolve payment destination from the current asset, never from a client amount or stale booking owner.
     const canonicalOwnerId=String(asset.ownerId);
     if(canonicalOwnerId!==String(b.ownerId))return res.status(409).json({error:'booking_owner_changed_review_required'});
@@ -70,11 +212,11 @@ export class PaymentsService {
       if(ownerStripeTestMode())assertOwnerTestAccount(account,canonicalOwnerId);
       if((account as any).deleted || !(account as any).charges_enabled) return res.status(409).json({error:ownerStripeTestMode()?'stripe_test_account_not_ready':'owner_stripe_charges_not_enabled'});
     }
-    if(b.acceptedOffer&&p.kind==='balance')return res.status(409).json({error:'booking_offer_total_required'});
+    if(b.acceptedOffer&&p.kind==='balance'&&(!b.plan||!b.acceptedOffer.handoverAt||b.acceptedOffer.incident||!b.workflow?.depositPaid))return res.status(409).json({error:'booking_offer_total_required'});
     const combined=!!b.acceptedOffer&&p.kind==='booking_deposit';
     let payoutAccount='';
     if(combined&&!p.cancelHostedFee){
-      const totalMinor=Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100);
+      const totalMinor=(b.plan?.atBooking??Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100));
       if(!offerEnabled(b.assetId,totalMinor))return res.status(503).json({error:'booking_offer_not_enabled'});
       payoutAccount=ownerStripeAccountId(owner);
       if(!payoutAccount)return res.status(409).json({error:ownerStripeTestMode()?'owner_stripe_test_not_connected':'owner_stripe_not_connected'});
@@ -82,7 +224,7 @@ export class PaymentsService {
       if(ownerStripeTestMode())assertOwnerTestAccount(destination,canonicalOwnerId);
       if(destination.capabilities?.transfers!=='active')return res.status(409).json({error:'owner_stripe_transfers_not_enabled'});
     }
-    const amount=combined?Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100)/100:p.kind==='booking_deposit'?b.bookingDeposit:p.kind==='balance'?b.balanceAmount:b.securityDeposit; if(!Number.isFinite(Number(amount)) || Number(amount)<=0) return res.status(400).json({error:'invalid_amount'});
+    const amount=combined?(b.plan?.atBooking??Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100))/100:p.kind==='booking_deposit'?b.bookingDeposit:p.kind==='balance'?b.balanceAmount:b.securityDeposit; if(!Number.isFinite(Number(amount)) || Number(amount)<=0) return res.status(400).json({error:'invalid_amount'});
     const hosted=platform&&p.kind==='booking_deposit';
     if(p.cancelHostedFee){
       const flow=b.hostedBookingFee;
@@ -110,7 +252,9 @@ export class PaymentsService {
     const operation=randomUUID();
     const locked=await updateExisting(this.firebase.db.ref(bookingPath),(current:any)=>{
       if(p.kind==='security_deposit'&&current.securityDepositProposal?.status==='pending')return;
+      if(desk&&(!permitted(current)||current.customerId!==uid))return;
       if(current?.platformBookingFee!==b.platformBookingFee||!!current.acceptedOffer!==!!b.acceptedOffer)return;
+      if(current?.plan&&p.kind==='balance'&&(!current.acceptedOffer?.handoverAt||current.acceptedOffer.incident||!current.workflow?.depositPaid||current.acceptedOffer.payoutAccount!==accountId))return;
       if(current?.platformBookingFee&&p.kind==='balance'&&!['confirmed','completed'].includes(current.status))return;
       if(current?.platformRental&&p.kind!=='security_deposit'&&!(current.platformRental.handoverV1&&p.kind==='booking_deposit'))return;
       if(cancellationBlocksPayment(current)||!platform&&current?.paymentMode==='cash'&&!(current.clickAndBoat&&p.kind==='security_deposit')&&(p.kind!=='balance'||!current.cashSettlement||current.cashSettlement.rentReturnedAt))return;
@@ -128,7 +272,9 @@ export class PaymentsService {
     if(pending.length>1)return res.status(409).json({error:'multiple_pending_payments_review_required'});
     let pi:any=null;
     if(pending.length){
-      const previous=pending[0];const previousId=String(previous.stripePaymentIntentId||previous.id||'');
+      const previous=pending[0];
+      if(desk&&(previous.customerUid!==uid||previous.bookingPath!==bookingPath||previous.ownerId!==actor||previous.stripeConnectedAccountId!==accountId))return res.status(409).json({error:'payment_scope_mismatch'});
+      const previousId=String(previous.stripePaymentIntentId||previous.id||'');
       pi=warranty?await this.stripeSvc.stripe.setupIntents.retrieve(previousId,{},...requestOptions):await this.stripeSvc.stripe.paymentIntents.retrieve(previousId,{},...requestOptions);
       if(['succeeded','processing','requires_capture'].includes(pi.status))return res.status(409).json({error:'payment_confirmation_pending'});
       if(pi.status==='canceled'&&!hosted)return res.status(409).json({error:'payment_cancellation_pending'});
@@ -178,7 +324,7 @@ export class PaymentsService {
         cancel_url:cancelUrl,success_url:back.href,
         ...(b.customerEmail?{customer_email:String(b.customerEmail)}:{}),
         line_items:[
-          ...(combined?[{quantity:1,price_data:{currency,unit_amount:Math.round(Number(b.rentalAmount)*100),product_data:{name:b.pricing?.offerDiscount?'Location après remise':'Location',...(b.pricing?.offerDiscount?{description:`Prix initial : ${(b.pricing.offerDiscount.originalRentalMinor/100).toFixed(2)} EUR · Remise : ${(b.pricing.offerDiscount.discountMinor/100).toFixed(2)} EUR`}:{})}}}]:[]),
+          ...(combined?[{quantity:1,price_data:{currency,unit_amount:b.plan?.upfront??Math.round(Number(b.rentalAmount)*100),product_data:{name:b.plan?'Part de la location à la réservation':b.pricing?.offerDiscount?'Location après remise':'Location',...(!b.plan&&b.pricing?.offerDiscount?{description:`Prix initial : ${(b.pricing.offerDiscount.originalRentalMinor/100).toFixed(2)} EUR · Remise : ${(b.pricing.offerDiscount.discountMinor/100).toFixed(2)} EUR`}:{})}}}]:[]),
           {quantity:1,price_data:{currency,unit_amount:Math.round(Number(b.bookingDeposit)*100),
             product_data:{name:'Frais de réservation GoDirect (5 %)'}}},
         ],
@@ -206,6 +352,8 @@ export class PaymentsService {
       if(pi.customer&&(typeof pi.customer==='string'?pi.customer:pi.customer.id)!==customer.id)return res.status(409).json({error:'stripe_customer_scope_mismatch'});
       pi=await this.stripeSvc.stripe.paymentIntents.update(pi.id,{customer:customer.id,receipt_email:customer.email},...requestOptions);
     }else if((typeof pi.customer==='string'?pi.customer:pi.customer?.id)!==customer.id)return res.status(409).json({error:'stripe_customer_scope_mismatch'});
+    if(desk&&(pi.setup_future_usage||!pi.payment_method_types?.includes('card')||pi.status!=='requires_payment_method'))
+      return res.status(409).json({error:'payment_confirmation_pending'});
     const paymentId=pi.id;
     const payment={id:paymentId,stripeMode,bookingId:b.id,bookingPath,ownerId:canonicalOwnerId,assetId:b.assetId,customerUid:uid,stripeCustomerId:customer.id,customerEmail:customer.email,kind:p.kind,amount:Number(amount),currency:String(b.currency||'eur').toLowerCase(),stripePaymentIntentId:pi.id,stripeConnectedAccountId:accountId,goDirectCommissionAmount:0,goDirectCommissionPercent:0,...(platform&&p.kind==='booking_deposit'?{goDirectBookingFeeAmount:Number(amount)}:{}),status:pi.status,createdAt:new Date().toISOString()};
     await this.firebase.db.ref(`payments/${paymentId}`).transaction((old:any)=>{

@@ -8,7 +8,7 @@ import { updateExisting } from './existing-transaction.js';
 
 const pendingStates=['refund_pending','refund_failed','review_required'];
 export function cancellationLocked(b:any):boolean { return pendingStates.includes(b?.cancellation?.status); }
-export function cancellationBlocksPayment(b:any):boolean {return b?.cancellationRequestStatus==='pending'||b?.cancellationRequestStatus==='approved'||cancellationLocked(b);}
+export function cancellationBlocksPayment(b:any):boolean {return !!b?.cashCancellationAt||b?.cancellationRequestStatus==='pending'||b?.cancellationRequestStatus==='approved'||cancellationLocked(b);}
 /** A pending customer request keeps its original server timestamp. */
 export function refundRequestAllowed(b:any,now=Date.now()):boolean {
   const paid=b.workflow?.balancePaid===true||b.balancePaid===true||
@@ -24,6 +24,8 @@ export function refundRequestAllowed(b:any,now=Date.now()):boolean {
     const requested=Date.parse(b.cancellationRequestedAt);
     if(Number.isFinite(requested)&&requested<=now&&requested<start)return true;
   }
+  const gdCashBack=Date.parse(b.cashCancellationAt);
+  if(gdCashBack<start&&gdCashBack<=now)return true;
   const approved=Date.parse(b.cancellation?.approvedAt);
   return now<start||(cancellationLocked(b)&&Number.isFinite(approved)&&approved<=now&&approved<start);
 }
@@ -51,15 +53,16 @@ export class CancellationService {
     for(;;){const page=await list({...params,limit:100,...(after?{starting_after:after}:{})},...requestOptions);rows.push(...page.data);if(!page.has_more)break;const last=page.data.at(-1)?.id;if(!last||last===after)throw fail('stripe_pagination_incomplete');after=last;}
     return rows;
   }
-  async run(path:string,ownerId:string,initiate:boolean,depositPolicy?:'keep'|'refund',ownerInitiated=false):Promise<any> {
+  async run(path:string,ownerId:string,initiate:boolean,depositPolicy?:'keep'|'refund',ownerInitiated=false,host=''):Promise<any> {
     const ref=this.firebase.db.ref(path);const token=randomUUID();
-    const locked=await updateExisting(ref,(b:any)=>{
+    const lockBooking=(b:any)=>{
       const past=b.cancellation?.mode==='past_refund';
       if(['capturing','captured','transferring','refunding','transferred'].includes(b.platformRental?.state))throw fail('platform_rental_refund_review_required');
       if(b.ownerId===ownerId&&initiate&&(past||!refundRequestAllowed(b)))throw fail('refund_request_after_start');
       if(b.ownerId!==ownerId||['cancelled','rejected'].includes(b.status)||(!past&&b.status==='completed'))return;
       if(!past&&(b.acceptedOffer?.handoverAt||['transferring','transferred'].includes(b.acceptedOffer?.state)))return;
       if(past&&!cancellationLocked(b))return;
+      if(Object.values<any>(b.cashReturns||{}).some(r=>r.state!=='confirmed'))throw fail('cash_return_required');
       if(!past&&b.paymentMode==='cash'&&(b.cashSettlement?.cashMinor>0&&!b.cashSettlement.rentReturnedAt||b.cashSettlement?.warrantyMinor>0&&!b.cashSettlement.warrantyReturnedAt))throw fail('cash_return_required');
       if(Object.values(b.checkoutOperations||{}).some(Boolean))return;
       if(b.cancellation?.lockUntil>Date.now())return;
@@ -72,9 +75,30 @@ export class CancellationService {
           ?(b.cancellationRequestedRefundPercent??renterRefundPercent(b.startAt,Date.parse(b.cancellationRequestedAt))):100
       }:null);
       return {...b,cancellation:{...(b.cancellation||{}),status:'refund_pending',...(chargePolicy?{chargePolicy}:{}),...(past?{mode:'past_refund'}:{}),depositPolicy:b.platformBookingFee||b.cancellationRequestStatus==='pending'?'refund':b.cancellation?.depositPolicy||(cancellationLocked(b)?'refund':depositPolicy||'keep'),approvedBy:b.cancellation?.approvedBy||ownerId,approvedAt:b.cancellation?.approvedAt||stamp(),lockToken:token,lockUntil:Date.now()+120000},...(!past?{cancellationRequestStatus:'approved'}:{}),updatedAt:stamp()};
-    });
+    };
+    // Persist the initial owner notice with the lock, before any Stripe call. Reconciliation never sends it again.
+    const [,t,a,id]=path.split('/');
+    const key=initiate?this.firebase.db.ref('messageMessages').push().key:null;
+    const locked=initiate?await updateExisting(this.firebase.db.ref(),(root:any)=>{
+      const rows=root.bookings?.[t]?.[a],before=rows?.[id];
+      if(!before||before.id!==id||before.assetType!==t||before.assetId!==a||root.assets?.[t]?.[a]?.ownerId!==ownerId)return;
+      const next=lockBooking(before);
+      if(!next)return;
+      rows[id]=next;
+      if(!before.cashCancellationAt&&!before.cancellation?.approvedAt&&!cancellationLocked(before)&&
+         before.customerId&&!['guest','external',ownerId].includes(before.customerId)){
+        const approved=before.cancellationRequestStatus==='pending'&&!ownerInitiated;
+        const threadId=key&&recordBookingAcceptance(root,next,key,Date.parse(next.updatedAt),false,approved?
+          {fr:'Le propriétaire a accepté la demande d’annulation. Traitement en cours.',en:'The owner accepted the cancellation request. Processing is underway.'}:
+          {fr:'Le propriétaire a engagé l’annulation de la réservation. Traitement en cours.',en:'The owner started cancelling the booking. Processing is underway.'});
+        if(!threadId)throw fail('message_unavailable');
+        queueNotification(root,{key:id+'|owner_cancel',threadId,cashHost:host,kind:approved?'booking.owner_cancel_approved':'booking.owner_cancel_started',
+          type:t,assetId:a,bookingId:id,ownerId,customerId:before.customerId,actorId:ownerId});
+      }
+      return root;
+    }):await updateExisting(ref,lockBooking);
     if(!locked.committed)throw fail('cancellation_busy_or_booking_closed');
-    const b=locked.snapshot.val(),past=b.cancellation.mode==='past_refund';let items:any[]=[];let ownerStripeFeeMinor=0,ownerBookingFeeMinor=0,ownerFeeReview=false;
+    const b=initiate?locked.snapshot.child(path).val():locked.snapshot.val(),past=b.cancellation.mode==='past_refund';let items:any[]=[];let ownerStripeFeeMinor=0,ownerBookingFeeMinor=0,ownerFeeReview=false;
     try{
       // Query the complete ledger, not only its optional secondary index.
       const snap=await this.firebase.db.ref('payments').orderByChild('bookingId').equalTo(b.id).once('value');

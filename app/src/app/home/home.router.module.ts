@@ -1,3 +1,4 @@
+import {bookingLogin} from '../services/booking-login.guard';
 import {SiteTextPipe} from './site-text.pipe';
 import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
@@ -57,8 +58,8 @@ const routes: Routes = [
   { path: 'bateau', redirectTo: 'home', pathMatch: 'full' },
   { path: 'bateau/jouets-nautiques', redirectTo: 'home', pathMatch: 'full' },
   { path: 'galerie', redirectTo: 'home', pathMatch: 'full' },
-  { path: 'reserver', component: ResourceBookingComponent },
-  { path: 'book-online', component: ResourceBookingComponent },
+  { path: 'reserver', component: ResourceBookingComponent, canActivate:[bookingLogin] },
+  { path: 'book-online', component: ResourceBookingComponent, canActivate:[bookingLogin] },
   { path: 'book-online-legacy', redirectTo: 'reserver', pathMatch: 'full' },
   { path: 'contact', redirectTo: 'home', pathMatch: 'full' },
   { path: 'crew', redirectTo: 'home', pathMatch: 'full' },

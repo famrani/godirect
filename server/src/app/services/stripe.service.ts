@@ -158,7 +158,7 @@ export class StripeService {
       if(b.id!==record.bookingId||b.ownerId!==record.ownerId||b.stripeMode!==record.stripeMode||
           b.platformBookingFee!==true||flow?.attempt!==m.hostedFeeAttempt||(sessionId&&flow.sessionId!==sessionId)||
           combined!==!!b.acceptedOffer||(combined&&!flow.payoutAccount))return;
-      const expected=combined?Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100):Math.round(Number(b.bookingDeposit)*100);
+      const expected=combined?(b.plan?.atBooking??Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100)):Math.round(Number(b.bookingDeposit)*100);
       if(expected!==intent.amount_received||String(b.currency).toLowerCase()!==record.currency)return;
       if(b.workflow?.depositPaidProof?.intentId===intent.id)return b;
       if(b.workflow?.depositPaid)return;
@@ -166,7 +166,7 @@ export class StripeService {
       delete checkoutOperations.hostedBookingFee;
       return advanceReservation({...b,checkoutOperations,
         ...(combined?{acceptedOffer:{...b.acceptedOffer,state:'paid',paidIntentId:intent.id,payoutAccount:flow.payoutAccount}}:{}),
-        workflow:{...b.workflow,depositPaid:true,...(combined?{balancePaid:true}:{}),
+        workflow:{...b.workflow,depositPaid:true,...(combined&&!b.plan?{balancePaid:true}:{}),
           depositPaidProof:{kind:'booking_deposit',intentId:intent.id,...(eventId?{eventId}:{}),
             accountId:PLATFORM_BOOKING_ACCOUNT,verifiedAt:new Date().toISOString()}},updatedAt:new Date().toISOString()});
     });
@@ -181,7 +181,10 @@ export class StripeService {
     await this.cancellations.reconcilePayment(intent.id,PLATFORM_BOOKING_ACCOUNT);
   }
 
-  private async recordPaymentMessage(path:string,intent:Stripe.PaymentIntent|Stripe.SetupIntent,kind:string,combined:boolean) {
+  async notifyRetrievedPayment(path:string,intent:Stripe.PaymentIntent|Stripe.SetupIntent,kind:string){
+    await this.recordPaymentMessage(path,intent,kind,false,true);
+  }
+  private async recordPaymentMessage(path:string,intent:Stripe.PaymentIntent|Stripe.SetupIntent,kind:string,combined:boolean,recovered=false) {
     const [,type,assetId,id]=path.split('/');
     const key=this.firebase.db.ref('messageMessages').push().key;
     if(!key)throw Error('payment_message_key_unavailable');
@@ -193,8 +196,8 @@ export class StripeService {
       fr:'Carte enregistrée pour la caution. Aucun montant n’a été débité ni bloqué.',
       en:'Security deposit card saved. No money was charged or held.'
     }:combined?{
-      fr:`Paiement intégral de la réservation reçu : ${formatted('fr-FR')}.`,
-      en:`Full booking payment received: ${formatted('en-GB')}.`
+      fr:`Paiement en ligne reçu : ${formatted('fr-FR')}.`,
+      en:`Online payment received: ${formatted('en-GB')}.`
     }:kind==='balance'?{
       fr:`Paiement du solde reçu : ${formatted('fr-FR')}.`,
       en:`Balance payment received: ${formatted('en-GB')}.`
@@ -207,7 +210,14 @@ export class StripeService {
       const b=root.bookings?.[type]?.[assetId]?.[id];
       const proof=kind==='security_deposit'?b?.workflow?.warrantyProvidedProof:
         kind==='balance'?b?.workflow?.balancePaidProof:b?.workflow?.depositPaidProof;
-      if(!b||proof?.intentId!==intent.id||b.paymentMessages?.[intent.id])return;
+      if(!b||proof?.intentId!==intent.id)return;
+      if(recovered){
+        if(!['pending','confirmed','completed'].includes(b.status)||b.financialReviewRequired||b.cancellationRequestStatus==='pending'||b.cancellationRequestStatus==='approved')return;
+        queueNotification(root,{key:intent.id,kind:'payment.'+kind,type,assetId,ownerId:b.ownerId,bookingId:id,
+          ...(payment?{amount,currency:payment.currency}:{})});
+        if(b.status==='confirmed')queueNotification(root,{key:id+'|confirmed',kind:'booking.confirmed',type,assetId,ownerId:b.ownerId,bookingId:id});
+      }
+      if(b.paymentMessages?.[intent.id])return recovered?root:undefined;
       if(combined&&b.acceptedOffer?.paidIntentId!==intent.id)return;
       if(b.acceptedOffer){
         const thread=Object.entries<any>(root.messageThreads||{}).find(([threadId,t])=>
@@ -220,7 +230,7 @@ export class StripeService {
         b.paymentMessages??={};
         b.paymentMessages[intent.id]=key;
       }
-      if(combined)queueNotification(root,{key:intent.id,kind:'payment.booking_paid',type,assetId,
+      if(combined)queueNotification(root,{key:intent.id,kind:b.plan?'payment.booking_partial':'payment.booking_paid',type,assetId,
         ownerId:b.ownerId,bookingId:id,customerId:b.customerId,amount,currency});
       return root;
     },undefined,false);
@@ -237,7 +247,7 @@ export class StripeService {
     const flow=b?.hostedBookingFee;
     const combined=m.combinedBookingOffer==='1';
     if(combined&&(!b?.acceptedOffer||!flow?.payoutAccount))return null;
-    const amount=combined?Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100)/100:Number(b?.bookingDeposit),currency=String(b?.currency).toLowerCase();
+    const amount=combined?(b.plan?.atBooking??Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100))/100:Number(b?.bookingDeposit),currency=String(b?.currency).toLowerCase();
     const stripeMode=intent.livemode?'live':'test';
     if(b?.platformBookingFee!==true||b.id!==m.bookingId||b.assetId!==m.assetId||b.ownerId!==m.ownerId||
         b.stripeMode!==stripeMode||flow?.attempt!==m.hostedFeeAttempt||

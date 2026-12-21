@@ -90,7 +90,7 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  constructor(private http:HttpClient,private auth:ReservationAuthService,public access:AssetAccessService,public language:LanguageService,private route:ActivatedRoute,private changeDetector:ChangeDetectorRef){}
  t(key:string){return accountHeaderText(this.language.currentLanguage,key);}
  ngOnInit(){this.sub=combineLatest([this.route.paramMap,this.route.queryParamMap]).subscribe(()=>{this.owner=this.route.snapshot.data['owner']===true;this.kind=this.route.snapshot.data['kind']||this.route.snapshot.paramMap.get('section')||'reservations';if(!['profile','reservations','bookings','payments','ratings'].includes(this.kind))this.kind='reservations';const q=this.route.snapshot.queryParamMap;this.setEntryAsset('');this.selected=q.get('type')&&q.get('id')?`${q.get('type')}/${q.get('id')}`:'';void this.refresh();});}
- ngOnDestroy(){this.request++;this.stripeProfileRequest++;this.sub?.unsubscribe();this.rows=[];this.assets=[];}
+ ngOnDestroy(){this.gdRenterRequest++;this.request++;this.stripeProfileRequest++;this.sub?.unsubscribe();this.rows=[];this.assets=[];}
  path(a:any,tail='home'){return assetLink(a,tail);}
  get concierge(){return this.route?.snapshot?.data?.['concierge']===true;}
  bookingReferenceSearch='';
@@ -427,6 +427,49 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
   return {type,id};
  }
  get bookingReturnUrl(){if(this.kind==='ratings')return this.reviewsPath;const q=this.route.snapshot.queryParamMap;const path=this.owner?'/owner/activity/reservations':'/account/bookings';if(q.get('review')!=='1')return path;return path+'?'+new URLSearchParams({bookingId:q.get('bookingId')||'',assetType:q.get('assetType')||'',assetId:q.get('assetId')||'',review:'1'});}
+
+ gdRenterRow:any=null;
+ gdRenterPhoto='';
+ private gdRenterRequest=0;
+ gdRenterId(b:any){
+   return 'gd-renter-'+encodeURIComponent(this.trackBooking(0,b));
+ }
+ gdRenterName(b:any){
+   return String(b.customerName||'').trim()||this.fr('Name not provided','Nom non renseigné');
+ }
+ gdRenterInitials(b:any){
+   return String(b.customerName||'').trim().split(/\s+/).slice(0,2).map(s=>s.charAt(0)).join('').toUpperCase()||'?';
+ }
+ gdRenterContact(b:any,method:'email'|'phone'){
+   if(method==='email'){
+     const mail=String(b.customerEmail||'').trim();
+     return /^[^\s@,;<>?&#%]+@[^\s@,;<>?&#%]+$/.test(mail)?'mailto:'+encodeURIComponent(mail).replace('%40','@'):'';
+   }
+   const phone=String(b.customerPhone||'').replace(/[\s().-]/g,'');
+   return /^\+?\d{6,15}$/.test(phone)?'tel:'+phone:'';
+ }
+ gdRenterCount(b:any){
+   if(!b.customerId||['guest','external'].includes(b.customerId))return 0;
+   return this.rows.filter(row=>row.ownerId===this.uid&&row.customerId===b.customerId).length;
+ }
+ async gdToggleRenter(b:any){
+   const uid=this.uid;
+   if(!this.ownerReservations||this.concierge||!uid||uid!==this.access.authenticatedUid||b.ownerId!==uid)return;
+   const seq=++this.gdRenterRequest;
+   this.gdRenterPhoto='';
+   this.gdRenterRow=this.gdRenterRow===b?null:b;
+   if(!this.gdRenterRow||!b.customerId||['guest','external'].includes(b.customerId))return;
+   const active=()=>seq===this.gdRenterRequest&&this.gdRenterRow===b&&uid===this.uid&&uid===this.access.authenticatedUid;
+   try{
+     // Same customer key and access check as the owner's customer directory.
+     const bytes=new TextEncoder().encode(uid+'\0'+b.customerId);
+     const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+     const headers=await this.auth.headers();
+     if(!active())return;
+     const photos=await firstValueFrom(this.http.post<Record<string,string>>('/api/owner/customers/photos',{ids:[id]},{headers}));
+     if(active()){this.gdRenterPhoto=photos[id]||'';this.changeDetector.markForCheck();}
+   }catch{/* Initials remain available if the directory cannot supply a photo. */}
+ }
  bookingAssetName(b:any):string{return b.assetName||this.assets.find(a=>a.assetType===b.assetType&&a.id===b.assetId)?.name||this.fr('Rental listing','Bien loué');}
  bookingCover(b:any):string {
   return this.assetCover({coverImage:b.assetCover}) ||
@@ -441,7 +484,7 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
   return amount + fee;
  }
  detail(b:any){return assetLink(b,this.owner?'admin/reservations':'my-bookings');}
- async refresh(){const request=++this.request;this.loading=true;this.revenue=null;this.revenueLoading=false;this.revenueError=false;this.needsLogin=false;this.error='';this.rows=[];this.clickAndBoat=null;this.reviewRow=null;const ratingsPage=this.kind==='ratings',deadline=Date.now()+15000;
+ async refresh(){this.gdRenterRequest++;this.gdRenterRow=null;this.gdRenterPhoto='';const request=++this.request;this.loading=true;this.revenue=null;this.revenueLoading=false;this.revenueError=false;this.needsLogin=false;this.error='';this.rows=[];this.clickAndBoat=null;this.reviewRow=null;const ratingsPage=this.kind==='ratings',deadline=Date.now()+15000;
   const wait=<T>(task:Promise<T>|import('rxjs').Observable<T>):Promise<T>=>firstValueFrom(ratingsPage?from(task).pipe(timeout({first:Math.max(1,deadline-Date.now())})):from(task));
   try{const user=await wait(this.auth.user()),uid=user.uid,headers=await wait(this.auth.headers());if(this.uid&&this.uid!==uid){this.revenueYear=null;this.revenueYears=[];}
   this.uid=uid;

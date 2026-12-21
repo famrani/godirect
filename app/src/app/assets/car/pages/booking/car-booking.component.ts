@@ -1,3 +1,4 @@
+import {bookingError} from '../../../../services/booking-validation';
 import {bookingEndFollowsStart} from '../../../../services/asset-calendar-view';
 import {showBookingConfirmation} from '../../../../services/booking-confirmation';
 import {BookingDayPickerComponent} from '../../../../shared/booking-day-picker.component';
@@ -29,8 +30,8 @@ export class CarBookingComponent implements OnInit {
   constructor(private route:ActivatedRoute,private router:Router,private http:HttpClient,private storeDb:StoreDbService){}
   get authUser():any { const db:any=this.storeDb; return db.firebaseauth?.currentUser || db.firebaseAuth?.currentUser || db.auth?.currentUser || null; }
   private syncCustomer():void { const u=this.authUser; if(!u)return; if(!this.adminMode){this.form.customerId=u.uid;this.form.customerEmail=u.email||'';this.form.customerName=this.form.customerName||u.displayName||'';} this.authRequired=false; }
-  login():void { const returnUrl=this.router.url; this.router.navigate(['/car',this.assetId,'login'],{queryParams:{returnUrl}}); }
-  signup():void { const returnUrl=this.router.url; this.router.navigate(['/car',this.assetId,'signup'],{queryParams:{returnUrl}}); }
+  login():void { const returnUrl=this.router.url; this.router.navigate(['/account/login'],{queryParams:{returnUrl}}); }
+  signup():void { const returnUrl=this.router.url; this.router.navigate(['/account/signup'],{queryParams:{returnUrl}}); }
   private async bookingHeaders():Promise<HttpHeaders> { const u=this.authUser; if(!u?.getIdToken)throw new Error('Veuillez vous connecter pour réserver.'); return new HttpHeaders({Authorization:'Bearer '+await u.getIdToken()}); }
   ngOnInit(){const q=this.route.snapshot.queryParamMap;const start=localDateTime(q.get('startAt')||''),end=localDateTime(q.get('endAt')||'');if(start&&end&&Date.parse(q.get('startAt')||'')>Date.now()&&Date.parse(q.get('endAt')||'')>Date.parse(q.get('startAt')||'')){this.form.startDate=start.slice(0,10);this.form.startTime=start.slice(11,16);this.form.endDate=end.slice(0,10);this.form.endTime=end.slice(11,16);} this.adminMode=this.route.snapshot.queryParamMap.get('admin')==='1'; this.authRequired=!this.authUser; this.assetId=String(this.ctx.resourceId||this.route.parent?.snapshot.paramMap.get('assetId')||''); this.http.get<any>(`/api/assets/${encodeURIComponent(this.assetId)}`).subscribe({next:a=>{this.asset=a;this.form.pickupLocation=a?.location?.city||'';this.form.returnLocation=this.form.pickupLocation;applyInquiryForm(this.form,this.route.snapshot.queryParamMap);void this.detectManager().then(()=>this.onBookingChanged());},error:()=>this.error='Voiture introuvable.'}); }
   async detectManager(){this.canManage=await this.manager.allowed('car',this.assetId);this.adminMode=this.canManage;this.managementReady=true;if(this.adminMode){this.form.customerId='guest';if(this.form.customerEmail===this.authUser?.email){this.form.customerEmail='';this.form.customerName='';}}else this.syncCustomer();this.authRequired=!this.authUser;}
@@ -76,11 +77,14 @@ export class CarBookingComponent implements OnInit {
       error:e=>{if(requestId!==this.quoteRequestId)return;this.calculating=false;this.error=bookingPublicationMessage(e?.error?.error,this.language.currentLanguage)||(e?.error?.error==='asset_unavailable'?this.uiText.text('Indisponible pour cette période.'):this.uiText.text('Impossible de calculer le prix')+(e?.error?.error?' : '+this.uiText.text(e.error.error):''));}
     });
   }
-  async book(){
+  fieldError(key:string){return bookingError(key,this.form,null,this.language.currentLanguage==='fr');}
+ get invalidFields(){return ['startTime', 'endTime', 'pickupLocation', 'returnLocation', 'customerName', 'customerEmail', 'customerPhone', 'driverAge', 'licenseCountry', 'comments'].some(k=>!!this.fieldError(k));}
+ async book(){
+  if(this.invalidFields)return;
   if(this.saving||this.bookingSubmitted)return;
     this.error='';this.message='';
     if(!this.managementReady)await this.detectManager();
-    if(!this.authUser){this.authRequired=true;this.error='Connectez-vous ou créez un compte pour réserver.';return;}
+    if(!this.authUser||this.authUser.isAnonymous){this.login();this.authRequired=true;this.error='Connectez-vous ou créez un compte pour réserver.';return;}
     this.syncCustomer();
     if(!this.datesValid()){this.error='Dates de réservation invalides.';return;}
     if(!this.form.customerName?.trim()||!/^\S+@\S+\.\S+$/.test(String(this.form.customerEmail||''))){this.error='Renseignez le nom du conducteur et une adresse e-mail valide.';return;}
@@ -88,6 +92,6 @@ export class CarBookingComponent implements OnInit {
     this.saving=true;
     const p=this.payload();const signature=this.pricingSignature();
     let headers:HttpHeaders; try { headers=await this.bookingHeaders(); } catch(e:any){this.saving=false;this.error=e.message;return;}
-    this.http.post<any>('/api/car-bookings'+(this.adminMode?'?admin=1':''),p,{headers}).subscribe({next:b=>{this.saving=false;this.quote=b.pricing;this.quotedPayload=signature;this.bookingSubmitted=true;void showBookingConfirmation(b,'car',this.assetId,this.adminMode,this.language.currentLanguage);},error:e=>{this.saving=false;this.error=bookingPublicationMessage(e?.error?.error,this.language.currentLanguage)||(e?.error?.error==='asset_unavailable'?this.uiText.text('Indisponible pour cette période.'):this.uiText.text('Impossible de créer la réservation')+(e?.error?.error?' : '+this.uiText.text(e.error.error):''));}});
+    this.http.post<any>('/api/car-bookings'+(this.adminMode?'?admin=1':''),p,{headers}).subscribe({next:b=>{this.saving=false;this.quote=b.pricing;this.quotedPayload=signature;this.bookingSubmitted=true;void showBookingConfirmation(b,'car',this.assetId,this.adminMode,this.language.currentLanguage);},error:e=>{this.saving=false;if(e.status===401){this.login();return;}this.error=bookingPublicationMessage(e?.error?.error,this.language.currentLanguage)||(e?.error?.error==='asset_unavailable'?this.uiText.text('Indisponible pour cette période.'):this.uiText.text('Impossible de créer la réservation')+(e?.error?.error?' : '+this.uiText.text(e.error.error):''));}});
   }
 }

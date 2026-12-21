@@ -100,7 +100,10 @@ export function recordBookingAcceptance(root:any,booking:any,key:string,at:numbe
  root.messageThreads??={};
  const linked=booking.messageThreadId&&root.messageThreads[booking.messageThreadId];
  const validLinked=(linked?.kind==='asset'&&linked.linkedBookingId===booking.id||linked?.kind==='reservation'&&linked.bookingId===booking.id)&&linked.audience==='rental'&&linked.ownerId===booking.ownerId&&linked.customerId===booking.customerId&&linked.type===booking.assetType&&linked.assetId===booking.assetId;
- const id=validLinked?booking.messageThreadId:threadKey(context);
+ // Match the conversation opened from the reservation even when a prebooking thread exists.
+ const canonical=threadKey(context);
+ const hasHistory=root.messageThreads?.[canonical]?.lastMessageId||Object.keys(root.messageMessages?.[canonical]||{}).length;
+ const id=validLinked&&!hasHistory&&(linked.kind!=='asset'||linked.recipientId===booking.ownerId)?booking.messageThreadId:canonical;
  const t=root.messageThreads[id]??={...context,createdAt:at};
  if(t.ownerId!==booking.ownerId||t.customerId!==booking.customerId||t.type!==booking.assetType||t.assetId!==booking.assetId||t.audience!=='rental')return;
  root.messageMessages??={};root.messageMessages[id]??={};

@@ -28,7 +28,7 @@
 </ng-container>
 <section *ngIf="gdCustom" class="gd-box">
  <div class="gd-tools">
-  <input type="search" aria-label="Rechercher" [(ngModel)]="gdFilter" (ngModelChange)="gdBrowse()" [placeholder]="tab==='trips'?'Référence, client, propriétaire, bien, date…':'Rechercher…'">
+  <input type="search" aria-label="Rechercher" [(ngModel)]="gdFilter" (ngModelChange)="gdBrowse()" [placeholder]="tab==='trips'?'Référence, site, e-mail, téléphone, bien, date…':'Rechercher…'">
   <select *ngIf="tab==='users'" [(ngModel)]="gdRole" (ngModelChange)="gdBrowse()" aria-label="Rôle"><option value="">Tous les rôles</option><option value="customers">Locataires</option><option value="owners">Propriétaires</option><option value="concierges">Concierges</option></select>
   <select *ngIf="tab==='sites'" [(ngModel)]="gdSiteFilter" (ngModelChange)="gdBrowse()" aria-label="Modération du site">
  <option value="">Tous les sites</option><option value="pending">À modérer</option><option value="rejected">Modification refusée</option><option value="approved">Dernières demandes approuvées</option><option value="none">Sans historique</option>
@@ -117,24 +117,65 @@
 <details *ngIf="tab==='trips'" class="gd-detail">
    <summary>
  <img *ngIf="gdTripPhoto(x) as pic" [src]="pic" alt="" loading="lazy">
- <span>{{x.asset}}<small>GD-{{x.key.slice(-8)}} · {{gdGeo(x)}}</small></span>
+ <span>{{x.asset}}<small>GD-{{x.key.slice(-8)}} · {{gdGeo(x)}}</small><small *ngIf="x.siteHost">{{x.siteHost}}</small></span>
  <span>{{x.customer}}<small>{{x.owner}}</small></span>
  <span>{{x.start | date:'dd/MM/yyyy HH:mm'}}<small>{{x.end | date:'dd/MM/yyyy HH:mm'}}</small></span>
- <span>{{gdMoney(x.rental,x)}}<small>{{gdTripStatus(x)}} {{x.review?.state==='open'?'· À vérifier':''}}</small></span>⌄</summary>
-   <p>{{x.start | date:'dd/MM/yyyy HH:mm'}} – {{x.end | date:'dd/MM/yyyy HH:mm'}} · Propriétaire · {{x.owner}}</p>
+ <span>{{x.price ? gdMoney(x.price.total,x,true) : gdMoney(x.rental,x)}}<small *ngIf="x.price">Total locataire · {{x.price.source}}</small><small>{{gdTripStatus(x)}} {{x.damage?"· Dommages":""}} {{x.review?.state==='open'?'· À vérifier':''}}</small></span>⌄</summary>
+   <div class="gd-trip-info">
+    <section>
+     <h3>Site propriétaire</h3>
+     <a *ngIf="x.siteHost; else noTripSite" [href]="'https://'+x.siteHost+'/'" target="_blank" rel="noopener noreferrer">{{x.siteHost}} ↗</a>
+     <ng-template #noTripSite>Site non renseigné</ng-template>
+     <small *ngIf="x.prefix">Préfixe · {{x.prefix}}</small>
+     <small *ngIf="x.price?.reference">{{x.price.source}} · {{x.price.reference}}</small>
+    </section>
+    <section *ngFor="let c of [{role:'Propriétaire',name:x.owner,email:x.ownerEmail,phone:x.ownerPhone},{role:'Locataire',name:x.customer,email:x.customerEmail,phone:x.customerPhone}]">
+     <h3>{{c.role}}</h3><b>{{c.name}}</b>
+     <a *ngIf="c.email; else noEmail" [href]="'mailto:'+c.email">{{c.email}}</a>
+     <a *ngIf="c.phone; else noPhone" [href]="'tel:'+c.phone">{{c.phone}}</a>
+     <ng-template #noEmail><small>E-mail non renseigné</small></ng-template>
+     <ng-template #noPhone><small>Téléphone non renseigné</small></ng-template>
+    </section>
+   </div>
+   <div class="gd-trip-bill" *ngIf="x.price as price">
+    <h3>Détail du prix · {{price.source}}</h3>
+    <p *ngFor="let line of price.lines"><span>{{line.label}}</span><b>{{gdMoney(line.amount,x,true)}}</b></p>
+    <p class="gd-trip-total"><strong>Total locataire hors caution</strong><strong>{{gdMoney(price.total,x,true)}}</strong></p>
+    <small *ngIf="!price.detail">Le détail des postes n’a pas été enregistré pour cette réservation.</small>
+    <small *ngIf="price.incomplete">Les postes enregistrés ne correspondent pas au total. Vérifiez la réservation.</small>
+    <h3 *ngIf="price.settlement.length">Répartition du règlement</h3>
+    <p *ngFor="let line of price.settlement"><span>{{line.label}}</span><b>{{gdMoney(line.amount,x,true)}}</b></p>
+   </div>
    <div class="gd-values">
-    <div>Location<strong>{{gdMoney(x.rental,x)}}</strong></div>
-    <div>Frais GoDirect prévus<strong>{{gdMoney(x.fee,x)}}</strong></div>
-    <div>Frais Stripe<strong>{{gdMoney(x.stripe,x,true)}}</strong></div>
-    <div>{{x.state==='transferred'?'Net versé':'Net prévu'}}<strong>{{gdMoney(x.net,x,true)}}</strong></div>
-    <div>Caution maximale<strong>{{gdMoney(x.cap,x)}}</strong></div>
-    <div>Garantie<strong>{{x.card?'Fournie':'Non confirmée'}}</strong></div>
+    <div *ngIf="!x.price || x.price.source==='GoDirect'">Location hors frais GoDirect<strong>{{gdMoney(x.rental,x)}}</strong></div>
+    <div *ngIf="x.fee!=null">Frais GoDirect prévus<strong>{{gdMoney(x.fee,x)}}</strong></div>
+    <div *ngIf="x.stripe!=null">Frais Stripe<strong>{{gdMoney(x.stripe,x,true)}}</strong></div>
+    <div *ngIf="x.net!=null">{{x.state==='transferred'?'Net versé':'Net prévu'}}<strong>{{gdMoney(x.net,x,true)}}</strong></div>
+    <div>Caution maximale<strong>{{x.plan?.manualCaution?gdMoney(x.plan.manualCaution,x,true):gdMoney(x.cap,x)}}</strong></div>
+    <div>Garantie<strong>{{x.plan?.manualCaution?'Gérée par le propriétaire':x.card?'Fournie':'Non confirmée'}}</strong></div>
    </div>
    <p *ngIf="x.refunded">Remboursement · {{gdMoney(x.refunded,x,true)}}</p>
    <p *ngIf="x.due!=null">Frais d’annulation imputés au propriétaire · {{gdMoney(x.due,x,true)}}</p>
    <p *ngIf="x.hold || x.block"><strong>{{x.hold?'Versement suspendu. ':''}}{{x.block?'Nouveaux débits de caution bloqués.':''}}</strong></p>
    <p>Environnement · {{x.mode || '—'}}</p>
-   <p>État du paiement · {{x.state || (x.paid?'Acompte ou frais réglés':'À vérifier')}}</p>
+   <section *ngIf="x.plan as schedule" style="border:1px solid #b9d1c9;border-radius:12px;padding:1rem;margin:.75rem 0;background:#f3faf6;color:#163d34;overflow-wrap:anywhere">
+ <strong>À la réservation · {{schedule.atBooking/100 | number:'1.2-2'}} €</strong>
+ <div>Dont {{(schedule.atBooking-schedule.upfront)/100 | number:'1.2-2'}} € de frais GoDirect</div>
+ <p><strong>Sur place · {{schedule.onsite/100 | number:'1.2-2'}} €</strong></p>
+ <div *ngFor="let item of schedule.items" style="padding:.4rem 0;border-top:1px solid #d2e3db">
+ <b>{{item.key==='rental'?'Location':item.key==='extras'?'Extras et options':item.key==='cleaning'?'Nettoyage':item.key==='fuel'?'Carburant':item.key==='hostess'?'Hôtesse':'Skipper'}}</b>
+ <div *ngIf="item.now">À la réservation · {{item.now/100 | number:'1.2-2'}} €</div>
+ <div *ngIf="item.due">Sur place · {{item.due/100 | number:'1.2-2'}} € · {{item.method==='cash'?'Espèces':item.method==='online'?'Via GoDirect':schedule.terms.other}}</div>
+ </div>
+ <p *ngIf="schedule.online">Le paiement du solde en ligne s’ouvre après confirmation de la remise du bien.</p>
+ <p *ngIf="schedule.manualCaution">Caution de {{schedule.manualCaution/100 | number:'1.2-2'}} € gérée directement par le propriétaire. Aucune carte demandée pour la caution.</p>
+ </section><p *ngIf="x.plan">Réservation · {{x.paid?'Payée':'En attente'}} <span *ngIf="x.plan.online"> · Solde via GoDirect {{x.siteOnlinePaid?'payé':'à régler'}}</span> <span *ngIf="x.plan.external"> · Hors GoDirect {{x.siteExternalPaid?'reçu':'à confirmer'}}</span></p>
+   <p *ngIf="!x.plan">État du paiement · {{x.state || (x.paid?'Acompte ou frais réglés':'À vérifier')}}</p>
+   <section *ngIf="x.damage as claim" class="notice">
+    <strong>Demande de débit de caution · {{gdMoney(claim.amountMinor,x,true)}}</strong>
+    <p>{{claim.at | date:'dd/MM/yyyy HH:mm'}} · {{claim.reason}}</p>
+    <p>Vérifiez les justificatifs et l’autorisation du locataire. Clôturer le suivi ne déclenche aucun débit.</p>
+   </section>
    <p *ngFor="let c of x.charges">Débit de caution · {{gdMoney(c.amount,x,true)}} · {{c.status}}</p>
    <p *ngIf="x.review">Suivi interne · {{x.review.state==='done'?'Traité':'À vérifier'}} · {{x.review.note}}</p>
    <div class="gd-tools">

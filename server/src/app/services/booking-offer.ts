@@ -10,7 +10,52 @@ import {cancellationBlocksPayment} from './cancellation.service.js';
 
 const fail=(code:string,status=409)=>Object.assign(Error(code),{status});
 const chargeMinor=z.number().int().min(0).max(100000000);
+const method=z.enum(['online','cash','other']);
+export const gdTerms=z.object({
+  enabled:z.boolean(), card:z.boolean(), percent:z.number().int().min(0).max(100),
+  rental:method,cleaning:method.or(z.literal('now')),extras:method.or(z.literal('now')),
+  skipper:method.or(z.literal('now')),hostess:method.or(z.literal('now')),fuel:method.or(z.literal('now')),
+  other:z.string().trim().max(120)
+}).strict().refine(t=>!t.enabled||!Object.values(t).includes('other')||!!t.other,'Précisez le moyen de paiement');
+export function gdSchedule(terms:any,lines:any,net:number,fee:number,caution:number){
+ if(!terms?.enabled)return null;
+ const t=gdTerms.parse(terms);
+ const raw:Record<string,number>={rental:lines.rental??lines.base,cleaning:lines.cleaning??0,
+   extras:lines.extras??0,skipper:lines.skipper??0,hostess:lines.hostess??0,fuel:lines.fuel??0};
+ const gross=Object.values(raw).reduce((a,b)=>a+b,0);
+ if(![...Object.values(raw),net,fee,caution,gross].every(x=>Number.isSafeInteger(x)&&x>=0)||net<100||net>gross||gross>100000000)
+   throw fail('invalid_payment_schedule',400);
+ let sum=0,allocated=0,upfront=0,online=0,external=0;
+ const items=[];
+ for(const [key,value] of Object.entries(raw)){
+   if(!value)continue;
+   sum+=value;
+   // Cumulative allocation keeps the discount exact down to the last cent.
+   const target=Math.round(sum/gross*net),amount=target-allocated;
+   allocated=target;
+   const how=(t as any)[key];
+   const now=key==='rental'?Math.round(amount*t.percent/100):how==='now'?amount:0;
+   const due=amount-now;
+   upfront+=now;
+   if(how==='online')online+=due;else external+=due;
+   items.push({key,now,due,method:how});
+ }
+ if(upfront<=0||online+external<=0||online+external+upfront!==net||upfront+fee<50||(online>0&&online<50))
+   throw fail('invalid_payment_schedule',400);
+ return {terms:t,items,upfront,online,external,atBooking:upfront+fee,onsite:online+external,manualCaution:t.card?0:caution};
+}
+export function gdQuote(a:any,q:any){
+ if(!a.paymentPolicy?.terms?.enabled)return null;
+ const minor=(v:number)=>Math.round(v*100);
+ return gdSchedule(a.paymentPolicy.terms,Object.fromEntries(Object.entries(q.breakdown).map(([k,v])=>[k,minor(Number(v))])),
+  minor(q.rentalAmount),minor(bookingFee(q.rentalAmount)),minor(q.securityDeposit));
+}
+export function gdBooking(plan:any){
+ return plan?{plan,paymentMode:'online',acceptedOffer:{state:'unpaid'},balanceAmount:plan.online/100,
+  ...(plan.terms.card?{}:{securityDeposit:0})}:{};
+}
 export const offerDraft=z.object({
+  terms:gdTerms.optional(),
   breakdown:z.object({base:chargeMinor,skipper:chargeMinor.optional(),fuel:chargeMinor.optional(),
     hostess:chargeMinor.optional(),cleaning:chargeMinor.optional(),extras:chargeMinor.optional()}).strict().optional(),
   startAt:z.string().datetime(),endAt:z.string().datetime(),
@@ -47,7 +92,8 @@ export function makeOffer(root:any,t:any,uid:string,draft:z.infer<typeof offerDr
   if(Date.parse(draft.startAt)<=now||Date.parse(draft.endAt)<=Date.parse(draft.startAt))throw fail('booking_offer_dates_invalid',400);
   const cautionMinor=draft.cautionMinor??Math.round(Number(a.paymentPolicy?.securityDeposit?.value||0)*100);
   if(!Number.isSafeInteger(cautionMinor)||cautionMinor<0||cautionMinor>100000000||String(a.pricing?.currency||'EUR').toUpperCase()!=='EUR')throw fail('booking_offer_price_invalid');
-  return {...draft,rentalMinor,...(discountMinor?{originalRentalMinor:draft.rentalMinor,discountMinor}:{}),feeMinor,cautionMinor,
+  const plan=gdSchedule(draft.terms??a.paymentPolicy?.terms,draft.breakdown??{base:draft.rentalMinor},rentalMinor,feeMinor,cautionMinor);
+  return {...draft,...(plan?{plan}:{}),rentalMinor,...(discountMinor?{originalRentalMinor:draft.rentalMinor,discountMinor}:{}),feeMinor,cautionMinor,
     currency:'EUR',...(process.env.GODIRECT_CANCELLATION_10_DAY_POLICY==='true'&&t.kind==='asset'&&!t.linkedBookingId?{cancellationPolicyVersion:1}:{}),fullRefundNoticeHours:a.paymentPolicy?.fullRefundNoticeHours??0,expiresAt:Math.min(now+7*86400000,Date.parse(draft.startAt))};
 }
 
@@ -66,17 +112,17 @@ export function acceptOffer(root:any,t:any,message:any,uid:string,email:string,i
   const old=rows[existingId];
   if(existingId&&(!old||old.ownerId!==t.ownerId||old.customerId!==uid||old.status!=='pending'||
     old.paymentCheckoutStartedAt||old.workflow?.depositPaid||old.workflow?.warrantyProvided||
-    old.acceptedOffer||cancellationBlocksPayment(old)))throw fail('booking_offer_existing_booking_locked');
+    (old.acceptedOffer&&!(old.plan&&old.acceptedOffer.state==='unpaid'&&!old.planFromOffer))||cancellationBlocksPayment(old)))throw fail('booking_offer_existing_booking_locked');
   id=old?.id||id;
   if(Object.entries<any>(rows).some(([key,b])=>key!==id&&!['cancelled','rejected'].includes(b.status)&&
       Date.parse(b.startAt)<Date.parse(offer.endAt)&&Date.parse(b.endAt)>Date.parse(offer.startAt)))throw fail('booking_offer_unavailable');
   const rentalAmount=offer.rentalMinor/100,bookingDeposit=offer.feeMinor/100,securityDeposit=offer.cautionMinor/100;
   const b=advanceReservation({...old,id,assetId:t.assetId,assetType:t.type,ownerId:t.ownerId,customerId:uid,
     customerEmail:old?.customerEmail||email,customerName:old?.customerName?.trim()||notificationName(root.backendusers?.[uid])||t.customerName||'',startAt:offer.startAt,endAt:offer.endAt,
-    rental:old?.rental||{guests:t.prebooking?.guests||1},pricing:{rentalAmount,bookingDeposit,securityDeposit,currency:'EUR',...(offer.discountMinor?{offerDiscount:{originalRentalMinor:offer.originalRentalMinor,discountMinor:offer.discountMinor}}:{})},
+    rental:old?.rental||{guests:t.prebooking?.guests||1},pricing:{rentalAmount,bookingDeposit,securityDeposit:offer.plan&&!offer.plan.terms.card?0:securityDeposit,currency:'EUR',...(offer.breakdown?{offerLinesMinor:offer.breakdown}:{}),...(offer.discountMinor?{offerDiscount:{originalRentalMinor:offer.originalRentalMinor,discountMinor:offer.discountMinor}}:{})},
     platformBookingFee:true,stripeMode:bookingFeeStripeMode(),paymentMode:'online',rentalAmount,bookingDeposit,securityDeposit,
     balanceAmount:rentalAmount,currency:'EUR',status:'pending',workflow:initialWorkflow('admin'),
-    platformRental:null,acceptedOffer:{state:'unpaid'},createdAt:old?.createdAt||new Date(now).toISOString(),updatedAt:new Date(now).toISOString()});
+    platformRental:null,acceptedOffer:{state:'unpaid'},plan:null,planFromOffer:true,...gdBooking(offer.plan),createdAt:old?.createdAt||new Date(now).toISOString(),updatedAt:new Date(now).toISOString()});
   rows[id]={...b,...(!old&&offer.cancellationPolicyVersion===1?{cancellationPolicyVersion:1}:{}),fullRefundNoticeHours:old?.fullRefundNoticeHours??offer.fullRefundNoticeHours??0};
   for(const [path,value] of Object.entries(bookingIndexPaths(b,`bookings/${t.type}/${t.assetId}/${id}`))){
     const parts=path.split('/'),key=parts.pop()!;
@@ -127,11 +173,11 @@ export function confirmOfferHandover(b:any,ownerId:string,code:string,now:number
   return {outcome:'ok',booking:{...b,acceptedOffer:{...offer,handoverAt:now}}};
 }
 
-export function offerSettlementAmounts(intent: Stripe.PaymentIntent){
+export function offerSettlementAmounts(intent: Stripe.PaymentIntent,plan?:any){
   const charge=intent.latest_charge;
   if(!charge||typeof charge==='string')return null;
   const balance=charge.balance_transaction;
   if(!balance||typeof balance==='string'||balance.currency!==intent.currency||
     balance.amount!==intent.amount_received||!Number.isSafeInteger(balance.fee)||balance.fee<0)return null;
-  return {stripeFeeMinor:balance.fee,ownerTransferMinor:Math.max(0,Math.round(intent.amount_received*95/100)-balance.fee)};
+  return {stripeFeeMinor:balance.fee,ownerTransferMinor:Math.max(0,(plan?plan.upfront:Math.round(intent.amount_received*95/100))-balance.fee)};
 }

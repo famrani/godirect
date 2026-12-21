@@ -1,0 +1,103 @@
+diff --git a/app/src/app/home/my-bookings/my-bookings.component.html b/app/src/app/home/my-bookings/my-bookings.component.html
+index ec7d1b0..a0ff49d 100644
+--- a/app/src/app/home/my-bookings/my-bookings.component.html
++++ b/app/src/app/home/my-bookings/my-bookings.component.html
+@@ -15,7 +15,11 @@
+   <p *ngIf="!loading && bookingReferenceSearch.trim() && !referenceMatches.length" role="status">{{reviewLabel('Aucune réservation ne correspond à ce numéro.','No booking matches this reference.')}}</p>
+   <h2>{{ "ui.pages.t5ae4e5874c90" | siteText }}</h2><p *ngIf="!loading && !upcoming.length">{{ "ui.pages.tdae685e69915" | siteText }}</p>
+   <article *ngFor="let b of upcoming" class="booking-card">
+-    <div class="card-heading"><h3>{{ b.assetType | siteText }} · {{b.assetId}}</h3><span class="status" [class.confirmed]="b.status==='confirmed'">{{ reservationStatus(b) | siteText }}</span></div>
++    <div class="card-heading booked-header">
++      <div class="booked-asset">
++        <img *ngIf="bookingCover(b) as photo" [src]="photo" alt="" loading="lazy" (error)="hideBookingCover(photo)">
++        <h3>{{b.assetName || b.assetId}}</h3>
++      </div><span class="status" [class.confirmed]="b.status==='confirmed'">{{ reservationStatus(b) | siteText }}</span></div>
+     <p><strong>{{shortBookingReference(b.id || b.bookingId)}}</strong></p><p>{{b.startAt | date:'medium'}} — {{b.endAt | date:'medium'}}</p>
+     <app-message-link [threadId]="b.messageThreadId||''" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id"></app-message-link><app-message-link *ngIf="admin" audience="management" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id"></app-message-link><p class="price">{{b.rentalAmount | number:'1.2-2'}} {{b.currency || 'EUR'}}</p>
+     <div class="reservation-status-steps"><span *ngIf="!b.platformRental || b.platformRental.handoverV1" [class.done]="depositDone(b)">{{ b.platformBookingFee ? 'Frais de réservation GoDirect' : ('ui.pages.t79f9f1012a3f' | siteText) }} {{depositDone(b)?('ui.pages.t75cc10149318' | siteText):('ui.pages.t3b28057050c4' | siteText)}}</span><span [class.done]="warrantyDone(b)">{{ warrantyLabel(b) | siteText }}</span><span [class.done]="b.workflow?.adminApproved">{{ "ui.pages.td4dbee0f76ac" | siteText }} {{b.workflow?.adminApproved?('ui.messages.te3130f49f2ae' | siteText):('ui.pages.t5fba9c16f0e5' | siteText)}}</span></div>
+@@ -27,7 +31,16 @@
+ 
+   </ng-container>
+   <section *ngIf="selected" class="booking-card detail" [attr.aria-label]="'ui.pages.t293b5d516377' | siteText">
+-    <div class="card-heading"><div><span class="eyebrow">{{ "ui.pages.t293b5d516377" | siteText }}</span><h2>{{selected.customerName}}</h2></div><button type="button" (click)="backToBookings()" [disabled]="!!busy">{{reviewLabel('← Retour aux réservations','← Back to bookings')}}</button></div>
++    <div class="card-heading booked-header">
++      <div class="booked-asset">
++        <img *ngIf="bookingCover(selected) as photo" [src]="photo" alt="" (error)="hideBookingCover(photo)">
++        <div>
++          <span class="eyebrow">{{ "ui.pages.t293b5d516377" | siteText }}</span>
++          <h2>{{selected.assetName || selected.assetId}}</h2>
++          <span>{{selected.customerName}}</span>
++        </div>
++      </div>
++      <button type="button" (click)="backToBookings()" [disabled]="!!busy">{{reviewLabel('← Retour aux réservations','← Back to bookings')}}</button></div>
+     <div *ngIf="!editing && (gdCanSync(selected)||gdDepositNotice)" class="actions">
+       <button *ngIf="gdCanSync(selected)" type="button" (click)="gdSyncDeposit(true)" [disabled]="gdChecking||loading||!!busy">{{gdChecking?reviewLabel('Vérification…','Checking…'):reviewLabel('Vérifier le paiement Stripe','Check Stripe payment')}}</button>
+       <span *ngIf="gdDepositNotice" role="status">{{gdDepositNotice}}</span>
+@@ -108,7 +121,7 @@
+     </section>
+     <p><span class="status" [class.confirmed]="selected.status==='confirmed'">{{ reservationStatus(selected) | siteText }}</span></p>
+     <dl *ngIf="selected.pricing?.breakdown as breakdown">
+-      <ng-container *ngFor="let line of [['rental',selected.assetType==='boat'?'Location bateau':selected.assetType==='property'?'Location appartement':selected.assetType==='car'?'Location voiture':'Location parking'],['skipper','Skipper'],['hostess','Hôtesse'],['fuel','Gazole'],['cleaning','Nettoyage'],['extras','Extras']]">
++      <ng-container *ngFor="let line of [['rental',selected.assetType==='boat'?'Location bateau':selected.assetType==='property'?'Location appartement':selected.assetType==='car'?'Location voiture':selected.assetType==='pool'?'Location piscine':'Location parking'],['skipper','Skipper'],['hostess','Hôtesse'],['fuel','Gazole'],['cleaning','Nettoyage'],['extras','Extras']]">
+         <ng-container *ngIf="breakdown[line[0]] !== undefined"><dt>{{line[1] | siteText}}</dt><dd>{{breakdown[line[0]] | number:'1.2-2'}} {{selected.currency}}</dd></ng-container>
+       </ng-container>
+     </dl>
+@@ -347,7 +360,11 @@
+   </section>
+   <ng-container *ngIf="!selected">
+   <h2>{{ "ui.pages.t47d9a55512ce" | siteText }}</h2><p *ngIf="!loading && !past.length">{{ "ui.pages.td6328bc603a4" | siteText }}</p>
+-  <article *ngFor="let b of past" class="booking-card"><div class="card-heading"><h3>{{ b.assetType | siteText }} · {{b.assetId}}</h3><span class="status">{{ reservationStatus(b) | siteText }}</span></div><p><strong>{{shortBookingReference(b.id || b.bookingId)}}</strong></p><p>{{b.startAt | date:'medium'}} — {{b.endAt | date:'medium'}}</p><div class="actions"><button type="button" (click)="open(b)">{{ "ui.pages.tc6565c1527e9" | siteText }}</button><button *ngIf="canWriteReview(b)" type="button" class="primary" (click)="startReview(b)">{{admin?reviewLabel('Évaluer le locataire','Review the renter'):reviewLabel('Laisser un avis','Leave a review')}}</button></div>
++  <article *ngFor="let b of past" class="booking-card"><div class="card-heading booked-header">
++      <div class="booked-asset">
++        <img *ngIf="bookingCover(b) as photo" [src]="photo" alt="" loading="lazy" (error)="hideBookingCover(photo)">
++        <h3>{{b.assetName || b.assetId}}</h3>
++      </div><span class="status">{{ reservationStatus(b) | siteText }}</span></div><p><strong>{{shortBookingReference(b.id || b.bookingId)}}</strong></p><p>{{b.startAt | date:'medium'}} — {{b.endAt | date:'medium'}}</p><div class="actions"><button type="button" (click)="open(b)">{{ "ui.pages.tc6565c1527e9" | siteText }}</button><button *ngIf="canWriteReview(b)" type="button" class="primary" (click)="startReview(b)">{{admin?reviewLabel('Évaluer le locataire','Review the renter'):reviewLabel('Laisser un avis','Leave a review')}}</button></div>
+     <ng-container *ngTemplateOutlet="reviewForm; context: {$implicit:b}"></ng-container>
+   </article>
+   </ng-container>
+diff --git a/app/src/app/home/my-bookings/my-bookings.component.scss b/app/src/app/home/my-bookings/my-bookings.component.scss
+index f3204e3..211eb00 100644
+--- a/app/src/app/home/my-bookings/my-bookings.component.scss
++++ b/app/src/app/home/my-bookings/my-bookings.component.scss
+@@ -72,3 +72,15 @@ dialog.gdCashBack{width:min(28rem,92vw);box-sizing:border-box;max-height:90dvh;o
+ .gdCashBack button,.gdCashBox button{padding:.7rem 1rem;border-radius:10px;border:1px solid #a6c1b8;background:white;color:#163f35;min-height:44px}
+ .gdCashBack .primary,.gdCashBox .primary{background:#16493e;color:white}
+ .gdCashBack button:disabled{opacity:.55}
++
++.booked-header{flex-wrap:wrap}
++.booked-asset{display:flex;align-items:center;gap:1rem;min-width:0;flex:1 1 19rem;overflow-wrap:anywhere}
++.booked-asset img{display:block;width:6rem;aspect-ratio:4/3;object-fit:cover;flex:none;border-radius:.75rem}
++.detail .booked-asset img{width:clamp(8rem,17vw,12rem)}
++.booked-asset h2{margin:.35rem 0}
++@media(max-width:580px){
++ .booked-asset{gap:.75rem}
++ .booked-asset img{width:4.5rem}
++ .detail .booked-asset{display:grid;grid-template-columns:minmax(0,1fr)}
++ .detail .booked-asset img{width:100%;aspect-ratio:16/9}
++}
+diff --git a/app/src/app/home/my-bookings/my-bookings.component.ts b/app/src/app/home/my-bookings/my-bookings.component.ts
+index a0e0618..814ada9 100644
+--- a/app/src/app/home/my-bookings/my-bookings.component.ts
++++ b/app/src/app/home/my-bookings/my-bookings.component.ts
+@@ -1,3 +1,4 @@
++import {portfolioCover} from '../../services/management-entry.service';
+ import {ChangeDetectorRef as GdCashChangeDetector} from '@angular/core';
+ import {bookingReference,matchesBookingReference} from '../../services/booking-reference';
+ import {OWNER_CUSTOMERS_TEXT} from '../../services/owner-customers-text';
+@@ -19,6 +20,16 @@ type PaymentKind='booking_deposit'|'balance'|'security_deposit'|'security_paymen
+ 
+ @Component({selector:'app-my-bookings',standalone:false,templateUrl:'./my-bookings.component.html',styleUrls:['./my-bookings.component.scss']})
+ export class MyBookingsComponent implements OnInit,OnDestroy {
++  private readonly failedCovers=new Set<string>();
++  bookingCover(b:any):string {
++    const raw=b.assetCover || (b===this.selected && this.bookings.find(item=>
++      item.assetType===b.assetType && item.assetId===b.assetId && item.assetCover)?.assetCover);
++    if(!raw)return '';
++    const url=portfolioCover({coverImage:raw});
++    return this.failedCovers.has(url)?'':url;
++  }
++  hideBookingCover(url:string){this.failedCovers.add(url);}
++
+  private readonly uiText=inject(UiTextService);
+  private readonly router=inject(Router);
+   @Input() admin=false;

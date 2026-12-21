@@ -67,7 +67,7 @@ export class PortalHomeComponent implements OnInit,OnDestroy {
   this.destroyed=true;
   this.contextSubscription?.unsubscribe();
  }
-async ngOnInit(){if(this.portal==='asset'){void this.restoreSiteSession();try{const r=await fetch('/api/site-home',{cache:'no-store'});if(!r.ok)throw Error();this.site=await r.json();document.title=this.site.title;}catch{this.failed=true;}return;}if(typeof document!=='undefined')document.title=this.concierge?'GoDirect | Espace concierge':'GoDirect | Votre site de location en direct';if(this.portal==='concierge'){try{await this.auth.user();await this.access.refresh();if(this.access.isAuthenticated)void this.router.navigateByUrl('/concierge');}catch{}}}
+async ngOnInit(){if(this.portal==='asset'){void this.restoreSiteSession();try{const r=await fetch('/api/site-home',{cache:'no-store'});if(!r.ok)throw Error();this.site=await r.json();document.title=(!this.site.title||this.site.title==='Sorties en catamaran Côte d’Azur | Alegria Boat')?'goDirect | locations sans commissions':this.site.title;}catch{this.failed=true;}return;}if(typeof document!=='undefined')document.title=this.concierge?'GoDirect | Espace concierge':(this.fr?'goDirect | locations sans commissions':'GoDirect | Rent out directly');if(this.portal==='concierge'){try{await this.auth.user();await this.access.refresh();if(this.access.isAuthenticated)void this.router.navigateByUrl('/concierge');}catch{}}}
  get fr(){return this.language.currentLanguage==='fr';}
  get concierge(){return this.portal==='concierge';}
 }

@@ -12,7 +12,7 @@ import {platformAdministrator} from './account-access.service.js';
 import {requireUser} from './stripe-auth.service.js';
 
 const hour = 3600000;
-const rentalTypes = ['car', 'property', 'boat', 'parking'] as const;
+const rentalTypes = ['car', 'property', 'boat', 'parking', 'pool'] as const;
 
 export function platformRentalBookingPath(type: unknown, assetId: unknown, bookingId: unknown): string {
   const validId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value);
@@ -268,12 +268,12 @@ export class PlatformRentalPayment {
     const charge=intent.latest_charge as Stripe.Charge|null;
     if(intent.livemode!==(b.stripeMode==='live')||intent.status!=='succeeded'||intent.metadata?.bookingId!==b.id||
       intent.metadata?.assetId!==b.assetId||intent.metadata?.ownerId!==b.ownerId||intent.metadata?.combinedBookingOffer!=='1'||
-      intent.amount_received!==Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100)||
+      intent.amount_received!==(b.plan?.atBooking??Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100))||
       intent.currency!==String(b.currency).toLowerCase()||!charge||charge.disputed||charge.amount_refunded)return;
     const group=`gd-offer-${intent.id}`;
     const transfers=await this.stripe.transfers.list({transfer_group:group,limit:2});
     const existing=transfers.data[0];
-    const amounts=offerSettlementAmounts(intent);
+    const amounts=offerSettlementAmounts(intent,b.plan);
     if(!amounts)return;
     const calculatedMinor=amounts.ownerTransferMinor;
     // Finish recording legacy transfers if Stripe accepted them before this rule was deployed.

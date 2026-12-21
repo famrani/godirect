@@ -42,6 +42,55 @@ export class WarrantyChargeService{
   const now=new Date().toISOString();const result=await this.store.db.ref(s.path).transaction((b:any)=>{if(b===null)return null;if(b.customerId!==s.uid||b.ownerId!==s.b.ownerId||(b.platformBookingFee?PLATFORM_BOOKING_ACCOUNT:b.stripeConnectedAccountId)!==payment.stripeConnectedAccountId||p.limitMinor!==warrantyMinor(b.securityDeposit)||p.currency!==String(b.currency).toLowerCase()||['cancelled','rejected'].includes(b.status)||cancellationBlocksPayment(b)||warrantyMinor(b.securityDeposit)<=0)return;return {...b,warrantyConsent:{version:p.version,terms:b.platformBookingFee?PLATFORM_WARRANTY_TERMS:WARRANTY_TERMS,acceptedBy:s.uid,acceptedAt:now,intentId:p.intentId,limitMinor:warrantyMinor(b.securityDeposit),currency:String(b.currency).toLowerCase()}};},undefined,false);
   if(!result.committed||!result.snapshot.val()?.warrantyConsent)throw fail('booking_changed_reload_required');return res.json({accepted:true});
  };
+ // Notifications only. Never use the guarantee payment method to collect rent.
+ settlementRequest=async(req:Request,res:Response)=>{
+  const s=await this.scope(req,true);
+  const input=z.discriminatedUnion('kind',[
+   z.object({kind:z.literal('balance'),amountMinor:z.number().int().positive()}).strict(),
+   z.object({kind:z.literal('damage'),amountMinor:z.number().int().min(1).max(100000000),
+    reason:z.string().trim().min(10).max(1000),acknowledged:z.literal(true)}).strict()
+  ]).parse(req.body);
+  const at=Date.now(),key=this.store.db.ref('messageMessages').push().key;
+  if(!key)throw fail('message_unavailable',503);
+  const result=await this.store.db.ref().transaction((root:any)=>{
+   if(root===null)return null;
+   const b=root.bookings?.[s.t]?.[s.id]?.[s.bookingId];
+   if(!b||b.id!==s.bookingId||b.assetType!==s.t||b.assetId!==s.id||b.ownerId!==s.uid||
+      root.assets?.[s.t]?.[s.id]?.ownerId!==s.uid||!b.customerId||b.customerId!==s.b.customerId||
+      !b.platformBookingFee||!['confirmed','completed'].includes(b.status)||b.financialReviewRequired||
+      cancellationBlocksPayment(b)||b.acceptedOffer?.incident||String(b.currency).toLowerCase()!=='eur')return;
+   const event={type:s.t,assetId:s.id,ownerId:s.uid,bookingId:b.id,customerId:b.customerId,
+    actorId:s.uid,currency:'EUR',amount:input.amountMinor/100};
+   const amount=event.amount.toFixed(2)+' EUR';
+   if(input.kind==='balance'){
+    if(Object.values<any>(root.payments||{}).some(r=>r.bookingPath===s.path&&r.kind==='balance'&&
+       ['processing','succeeded','requires_capture'].includes(r.status)))return;
+    if(b.platformRental||b.paymentMode!=='online'||b.workflow?.balancePaid||b.paymentStatus==='paid'||
+       warrantyMinor(b.balanceAmount)!==input.amountMinor||b.gdBalanceRequestedAt||
+       (b.acceptedOffer&&(!b.plan||!b.acceptedOffer.handoverAt||!b.workflow?.depositPaid)))return;
+    b.gdBalanceRequestedAt=at;
+    if(!recordBookingAcceptance(root,b,key,at,false,{
+     fr:'Solde demandé · '+amount+'. Ouvrez Mes réservations et choisissez « Payer le solde ». Si vous avez déjà réglé, contactez le propriétaire avant tout nouveau paiement.',
+     en:'Balance requested · '+amount+'. Open My bookings and select Pay balance. If already paid, contact the owner before paying again.'}))return;
+    queueNotification(root,{...event,key:b.id,kind:'payment.balance_request'});
+   }else{
+    const w=warrantySummary(b,Object.values(root.payments||{}));
+    if(b.gdDamageRequest||b.gdCautionBlock||b.plan?.manualCaution||!w.hasCard||!w.consent||
+       w.reviewRequired||w.reservedMinor||input.amountMinor>w.remainingMinor||
+       !(Date.parse(b.startAt)<=at)||b.workflow.warrantyProvidedProof.accountId!==PLATFORM_BOOKING_ACCOUNT)return;
+    b.gdDamageRequest={at,amountMinor:input.amountMinor,reason:input.reason,state:'pending'};
+    root.gdReviews??={};const group=root.gdReviews[s.t]??={};const rows=group[s.id]??={};
+    rows[b.id]={at,by:s.uid,state:'open',note:rows[b.id]?.note||'Dommages à examiner'};
+    if(!recordBookingAcceptance(root,b,key,at,false,{
+     fr:'Demande de dédommagement transmise à GoDirect · '+amount+'. '+input.reason+' — Aucun débit effectué. Vous pouvez répondre ici.',
+     en:'Damage request sent to GoDirect · '+amount+'. '+input.reason+' — No charge made. You can reply here.'}))return;
+    for(const kind of ['damage.review','damage.notice'])queueNotification(root,{...event,key:b.id,kind,reason:input.reason});
+   }
+   return root;
+  },undefined,false);
+  if(!result.committed||result.snapshot.val()===null)throw fail('request_unavailable');
+  return res.json({ok:true});
+ };
  private async reserve(s:any,p:any){
   if(s.b.platformBookingFee)throw fail('platform_warranty_managed_by_godirect');
   const mode=String(process.env.STRIPE_SECRET_KEY||'').startsWith('sk_test_')?'test':'live';let error='warranty_limit_exceeded';

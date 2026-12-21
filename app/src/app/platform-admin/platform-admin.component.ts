@@ -111,7 +111,7 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
    if(this.tab==='sites'&&this.gdSiteFilter&&x.moderation?.status!==this.gdSiteFilter)return false;
    if(this.tab==='users'&&this.gdRole&&!x.roles.includes(this.gdRole))return false;
    if(units&&(!units.has(x.type+'/'+x.id)||this.gdUnit&&this.gdUnit!==x.type+'/'+x.id||this.gdArchive!==this.gdPast(x)))return false;
-   return !q||this.gdNorm([x.uid,x.name,x.email,x.prefix,x.home?.title,x.asset,x.owner,x.customer,x.status,x.key,x.key?'GD-'+x.key.slice(-8):'',x.start].join(' ')).includes(q);
+   return !q||this.gdNorm([x.uid,x.name,x.email,x.prefix,x.siteHost,x.ownerEmail,x.customerEmail,x.ownerPhone,x.customerPhone,x.price?.reference,x.price?.source,x.home?.title,x.asset,x.owner,x.customer,x.status,x.key,x.key?'GD-'+x.key.slice(-8):'',x.start].join(' ')).includes(q);
   });
   return units&&!this.gdArchive?rows.reverse():rows;
  }

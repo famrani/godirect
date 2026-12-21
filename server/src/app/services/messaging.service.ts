@@ -48,7 +48,7 @@ export class MessagingService{
     if(!b||b.ownerId!==t.ownerId||b.customerId!==t.customerId||b.ownerId===b.customerId||
        (user.uid!==b.ownerId&&user.uid!==b.customerId)||
        (b.messageThreadId!==id&&bookingId!==(t.kind==='reservation'?t.bookingId:t.linkedBookingId))||
-       !['pending','confirmed'].includes(b.status)||proposal?.status!=='pending'||
+       !['pending','confirmed'].includes(b.status)||cancellationBlocksPayment(b)||proposal?.status!=='pending'||
        !['owner','customer'].includes(proposal.proposedBy))return [];
     const proposedByUid=proposal.proposedBy==='owner'?b.ownerId:b.customerId;
     return [{id:proposal.id,bookingId,startAt:proposal.startAt,endAt:proposal.endAt,canRespond:user.uid!==proposedByUid}];

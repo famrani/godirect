@@ -33,6 +33,14 @@ export async function gdPeople(store:FirebaseService,extra:any,profiles:any,owne
    version:lock?.version||'',busyUntil:lock?.until||0});
  }
  extra.directory=users.filter(x=>!elevated.has(x.uid));
+ const contacts=new Map<string,any>(extra.directory.map((person:any)=>[person.uid,person]));
+ for(const trip of extra.trips){
+  const owner=contacts.get(trip.ownerId),tenant=contacts.get(trip.customerId);
+  trip.ownerEmail=owner?.email||trip.ownerEmail;
+  trip.ownerPhone=owner?.phone||trip.ownerPhone;
+  trip.customerEmail=trip.customerEmail||tenant?.email||'';
+  trip.customerPhone=trip.customerPhone||tenant?.phone||'';
+ }
 }
 export async function gdAccountAccess(store:FirebaseService,user:any,p:any){
  const uid=p.uid,blocked=p.blocked,reason=String(p.note||'').trim();
@@ -93,6 +101,62 @@ export function gdSiteState(records:any){
  const status=pending?'pending':sections.some(x=>x.status==='rejected')?'rejected':sections.some(x=>x.status==='approved')?'approved':'none';
  return {status,pending,sections};
 }
+
+function gdTripPrice(b:any){
+ const p=b.pricing||{},cb=b.clickAndBoat,ext=b.airbnb||b.externalBooking;
+ const cents=(x:any)=>typeof x==='number'&&Number.isFinite(x)?Math.round(100*x):null;
+ const minor=(x:any):number|null=>Number.isSafeInteger(x)?x:null;
+ const lines:{label:string,amount:number}[]=[],settlement:{label:string,amount:number}[]=[];
+ const add=(label:string,value:any)=>{if(minor(value)!==null&&value!==0)lines.push({label,amount:value});};
+ const info=(label:string,value:any)=>{if(minor(value)!==null)settlement.push({label,amount:value});};
+ const labels:Record<string,string>={boat:'Bateau',fuel:'Carburant',skipper:'Skipper',hostess:'Hôtesse',port:'Port',extras:'Extras',tip:'Pourboire',cleaning:'Ménage'};
+ let source='GoDirect',total:number|null=null,reference='',detail=true;
+ if(cb){
+  source='Click&Boat';reference=String(cb.reference||'');
+  for(const l of Array.isArray(cb.lines)?cb.lines:[]){
+   if(l&&Object.prototype.hasOwnProperty.call(labels,l.category))add(labels[l.category]+(l.channel==='owner'?' · en direct':' · Click&Boat'),l.minor);
+  }
+  add('Frais de service',cb.serviceFeeMinor);
+  total=minor(cb.totalMinor);
+  info('Via Click&Boat',cb.platformPaidMinor);
+  info('Commission Click&Boat'+(Number.isInteger(cb.commissionBasisPoints)?' ('+(cb.commissionBasisPoints/100).toLocaleString('fr-FR')+' %)':''),cb.commissionMinor);
+  info('Net reversé par Click&Boat',cb.platformNetMinor);
+  info('Part directe · '+(b.paymentMode==='cash'?'espèces':'carte'),cb.directMinor);
+  if(minor(cb.platformNetMinor)!=null&&minor(cb.directMinor)!=null)info('Part propriétaire avant frais directs',cb.platformNetMinor+cb.directMinor);
+ }else if(ext){
+  source=({airbnb:'Airbnb',booking:'Booking.com',samboat:'SamBoat'} as Record<string,string>)[ext.source||'airbnb']||String(ext.sourceName||'Autre plateforme');
+  reference=String(ext.reference||'');
+  add(b.assetType==='boat'?'Bateau':'Hébergement',ext.accommodationMinor);
+  add('Ménage',ext.cleaningMinor);add('Taxes',ext.taxesMinor);add('Extras',ext.extrasMinor);add('Frais de service',ext.guestFeeMinor);
+  total=minor(ext.totalMinor);info('Net propriétaire saisi',ext.payoutMinor);
+ }else{
+  const rental=cents(b.rentalAmount??p.rentalAmount??b.totalAmount);
+  const fee=b.platformBookingFee?cents(b.bookingDeposit??p.bookingDeposit):0;
+  const offer=p.offerLinesMinor,parts=offer||p.breakdown||{};
+  const val=(k:string)=>offer?minor(parts[k]):cents(parts[k]);
+  const qty=Number.isInteger(p.quantity)&&p.quantity>0?p.quantity:0;
+  const unit=({night:'nuit',day:'jour',hour:'heure'} as Record<string,string>)[p.pricingUnit];
+  const base=val(offer?'base':'rental')??cents(p.baseAmount);
+  add('Location'+(qty&&unit?' · '+qty+' '+unit+(qty>1?'s':''):''),base);
+  for(const k of ['cleaning','skipper','hostess','fuel','port','tip'])add(labels[k],val(k));
+  const extras=val('extras')??cents(p.extrasAmount),driver=cents(p.additionalDriverAmount)??0,seat=cents(p.childSeatAmount)??0;
+  if(extras!=null&&extras>=driver+seat){
+   add('Conducteur supplémentaire',driver);add('Siège enfant',seat);add('Extras',extras-driver-seat);
+  }else add('Extras',extras);
+  const discount=minor(p.offerDiscount?.discountMinor)??0;
+  if(!lines.length){
+   detail=false;
+   const original=minor(p.offerDiscount?.originalRentalMinor);
+   if(original!==null&&original-discount===rental){add('Offre avant remise',original);add('Remise',-discount);}
+   else add('Location',rental);
+  }else add('Remise',-discount);
+  if(b.platformBookingFee)add('Frais de réservation GoDirect',fee);
+  else info('Acompte inclus dans le prix',cents(b.bookingDeposit??p.bookingDeposit));
+  if(rental!==null&&fee!==null)total=rental+fee;
+ }
+ const incomplete=total!==null&&lines.reduce((sum,l)=>sum+l.amount,0)!==total;
+ return {source,reference,total,lines,settlement,incomplete,detail};
+}
 export function gdOverview(root:any,rows:any[]){
  const {assets,backendusers,owners,bookings,gdVisibility:v,gdReviews}=root;
  const ownerIds=new Set<string>([...Object.keys(owners||{}),...rows.map(a=>a.ownerId)].filter(Boolean));
@@ -111,6 +175,7 @@ export function gdOverview(root:any,rows:any[]){
   const o=owners?.[uid]||{};
   return {uid,name:name(backendusers[uid])||uid,moderation:gdSiteState(root.gdSiteRecords?.[uid]),prefix:ownerSitePrefix(root,uid),home:o.siteHome||{},contact:o.publicContact||{},hidden:v?.sites?.[uid]?.hidden===true,reason:v?.sites?.[uid]?.reason||''};
  }).filter(s=>s.moderation.status!=='none'||s.prefix||s.home.title||s.home.coverImage||s.home.intro);
+ const prefixes=new Map(sites.map(site=>[site.uid,site.prefix] as const));
  for(const a of rows){
   const type=a.assetType,id=a.id;
   a.rating=stats('a/'+type+'/'+id);
@@ -120,12 +185,21 @@ export function gdOverview(root:any,rows:any[]){
   for(const [key,b] of Object.entries<any>(bookings?.[type]?.[id]||{})){
    if(!b||a.ownerId!==b.ownerId)continue;
    const offer=b.acceptedOffer||{},flow=b.platformRental||{},review=gdReviews?.[type]?.[id]?.[key];
-   trips.push({type,id,key,asset:a.name,location:a.location,owner:name(backendusers[b.ownerId])||b.ownerId,ownerId:b.ownerId,
+   const prefix=prefixes.get(b.ownerId)||'';
+   const short=prefix.replace(/-qa$/,'');
+   const sitePrefix=/^owner(0[1-9]|[1-9][0-9]|100)$/.test(short)&&root.assetPrefixes?.[short]?.ownerId===b.ownerId?short:prefix;
+   const contact=owners?.[b.ownerId]?.publicContact||{};
+   trips.push({type,id,key,asset:a.name,prefix,siteHost:sitePrefix?sitePrefix+'.godirect.fr':'',
+    ownerEmail:String(contact.email||''),ownerPhone:String(contact.phone||''),
+    customerEmail:String(b.customerEmail||'').trim(),customerPhone:String(b.customerPhone||'').trim(),
+    price:gdTripPrice(b),location:a.location,owner:name(backendusers[b.ownerId])||b.ownerId,ownerId:b.ownerId,
     customer:b.customerName||name(backendusers[b.customerId])||b.customerEmail||'—',customerId:b.customerId||'',
     updatedAt:b.updatedAt,start:b.startAt||'',end:b.endAt||'',status:b.status||'',currency:b.currency||'EUR',rental:b.rentalAmount??null,
     fee:b.platformBookingFee?b.bookingDeposit??null:null,paid:b.workflow?.depositPaid===true||!!offer.paidIntentId,
     stripe:offer.stripeFeeMinor??b.offerPayout?.stripeFeeMinor??null,net:offer.ownerTransferMinor??b.offerPayout?.ownerTransferMinor??null,
+    plan:b.plan??null,siteOnlinePaid:!!b.workflow?.balancePaid,siteExternalPaid:!!b.externalReceipt,
     state:offer.state||flow.state||'',cap:b.securityDeposit??null,card:!!b.workflow?.warrantyProvided,
+    damage:b.gdDamageRequest||null,
     charges:Object.values<any>(b.warrantyCharges||{}).map(c=>({amount:c.amountMinor,status:c.status})),
     pilot:flow.mode==='test'&&((flow.state==='authorized'&&!flow.resolution)||(flow.state==='captured'&&flow.incident&&!flow.transferReview)),
     hold:b.gdPayoutHold===true,block:b.gdCautionBlock===true,canBlock:!b.platformBookingFee&&Number(b.securityDeposit)>0,
@@ -163,6 +237,8 @@ export function gdApply(root:any,user:any,p:any){
   if(!asset||!valid(key)||!root.bookings?.[type]?.[id]?.[key]||root.bookings?.[type]?.[id]?.[key]?.ownerId!==asset.ownerId||!['open','done'].includes(p.state))throw reject(400,'invalid_booking');
   root.gdReviews??={};const group=root.gdReviews[type]??={};const bucket=group[id]??={};
   if((bucket[key]?.at||0)!==p.version)throw reject(409,'review_changed');
+  const claim=root.bookings[type][id][key].gdDamageRequest;
+  if(claim)claim.state=p.state==='done'?'reviewed':'pending';
   bucket[key]={at,by,note,state:p.state};Object.assign(log,{type,id,key,state:p.state});
  }else{
   if(typeof p.hidden!=='boolean')throw reject(400,'invalid_visibility');

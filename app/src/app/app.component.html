@@ -1,15 +1,30 @@
+<div class="gd-progress" *ngIf="gdLoading.visible()" role="status" aria-live="polite">
+  <span>{{gdMenuLanguage.currentLanguage==='fr'?'Chargement…':'Loading…'}}</span>
+</div>
 <app-shared-header></app-shared-header>
 <gd-access-notice></gd-access-notice>
-<div [style.display]="gdSection?null:'contents'" [class.gd-panel]="gdSection">
- <aside *ngIf="gdSection" class="gd-aside">
-  <nav aria-label="Administration GoDirect">
-   <div><img *ngIf="gdAccess.avatarUrl" [src]="gdAccess.avatarUrl" alt=""><strong>{{gdAccess.displayName || 'GoDirect'}}</strong><small>Administration</small></div>
-   <a *ngFor="let link of gdLinks" [routerLink]="link[0]==='messages'?'/messages':link[0]==='profile'?'/account/profile':'/platform/admin'" [queryParams]="['messages','profile'].includes(link[0])?{}:{tab:link[0]}" [attr.aria-current]="gdSection===link[0]?'page':null">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path [attr.d]="link[2]"/></svg>{{link[1]}}
-   </a>
+<div [style.display]="gdManagementRole?null:'contents'" [class.gd-panel]="gdManagementRole">
+ <aside *ngIf="gdManagementRole as role" class="gd-aside">
+  <nav [attr.aria-label]="role==='admin'?'Administration GoDirect':role==='owner'?'Espace propriétaire':'Espace concierge'">
+   <div><img *ngIf="gdAccess.avatarUrl" [src]="gdAccess.avatarUrl" alt=""><strong>{{gdAccess.displayName || 'GoDirect'}}</strong><small>{{role==='admin'?'Administration':role==='owner'?(gdMenuLanguage.currentLanguage!=='fr'?'Owner':'Propriétaire'):'Concierge'}}</small></div>
+   <ng-container *ngIf="role==='admin'; else workNav">
+    <ng-container *ngFor="let link of gdLinks">
+     <ng-template #adminText><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path [attr.d]="link[2]"/></svg><span>{{link[1]}}</span></ng-template>
+     <a *ngIf="gdAdminHref(link[0]) as href; else sameHost" [href]="href" [attr.aria-current]="gdSection===link[0]?'page':null" [attr.aria-label]="link[1]" [title]="link[1]"><ng-container *ngTemplateOutlet="adminText"></ng-container></a>
+     <ng-template #sameHost><a [routerLink]="link[0]==='messages'?'/messages':link[0]==='profile'?'/account/profile':'/platform/admin'" [queryParams]="['messages','profile'].includes(link[0])?{}:{tab:link[0]}" [attr.aria-current]="gdSection===link[0]?'page':null" [attr.aria-label]="link[1]" [title]="link[1]"><ng-container *ngTemplateOutlet="adminText"></ng-container></a></ng-template>
+    </ng-container>
+   </ng-container>
+   <ng-template #workNav>
+    <ng-container *ngFor="let link of gdWorkLinks">
+     <a *ngIf="gdWorkAllowed(link,role)" [routerLink]="link[role==='owner'?4:5]" [fragment]="role==='concierge'&&link[0]==='payments'?'payments':undefined"
+       [attr.aria-current]="gdSection===link[0]?'page':null" [title]="gdWorkLabel(link,role)" [attr.aria-label]="gdWorkLabel(link,role)">
+      <i class="bi" [ngClass]="link[3]" aria-hidden="true"></i><span>{{gdWorkLabel(link,role)}}</span>
+     </a>
+    </ng-container>
+   </ng-template>
   </nav>
  </aside>
- <div [style.display]="gdSection?null:'contents'" [class.gd-main]="gdSection"><router-outlet></router-outlet></div>
+ <div [style.display]="gdManagementRole?null:'contents'" [class.gd-main]="gdManagementRole"><router-outlet></router-outlet></div>
 </div>
 
 

@@ -21,13 +21,27 @@ type Status = 'not_started' | 'requires_input' | 'processing' | 'verified' | 'ca
       <h2 id="owner-identity-title">{{copy('Identité du propriétaire', 'Owner identity')}}</h2>
       <div *ngIf="checks && !checks.nameVerified && !gdWaived" role="alert" style="border-left:4px solid #b42318;background:#fff1f0;color:#951c13;padding:12px">
         <strong>{{copy('Identité à vérifier avant d’enregistrer un bien','Verify your identity before saving a listing')}}</strong>
-        <p>{{copy('Indiquez dans votre profil les prénom et nom figurant sur votre pièce d’identité.','Enter your first and last names exactly as shown on your ID.')}}</p>
+        <ng-container *ngIf="status==='verified' && gdFirst && gdLast; else gdWaitingForId">
+          <p>{{copy('Votre profil ne correspond pas à la pièce vérifiée par Stripe.','Your profile does not match the ID verified by Stripe.')}}</p>
+          <div class="gd-stripe-expected" style="overflow-wrap:anywhere">
+            <div>{{copy('Prénom attendu par Stripe','First name expected by Stripe')}} · <strong>{{gdFirst}}</strong></div>
+            <div>{{copy('Nom attendu par Stripe','Last name expected by Stripe')}} · <strong>{{gdLast}}</strong></div>
+          </div>
+          <p>{{copy('Dans Mon profil → Informations personnelles, recopiez ces deux valeurs puis enregistrez.','Copy both values into My profile → Personal information and save.')}}</p>
+        </ng-container>
+        <ng-template #gdWaitingForId>
+          <p *ngIf="status==='verified'; else gdPendingId">{{copy('Impossible de lire le nom sur la pièce vérifiée. Actualisez les vérifications ou contactez GoDirect.','Cannot read the name on your verified ID. Refresh verification status or contact GoDirect.')}}</p>
+          <ng-template #gdPendingId>
+            <p *ngIf="status==='processing'">{{copy('Le prénom et le nom seront disponibles après validation par Stripe.','Your first and last names will appear after Stripe verification.')}}</p>
+            <p *ngIf="status!=='processing'">{{copy('Terminez la vérification avec Stripe pour connaître le prénom et le nom à utiliser dans votre profil.','Complete Stripe verification to see which first and last names to use in your profile.')}}</p>
+          </ng-template>
+        </ng-template>
 
       </div>
-      <p *ngIf="gdFirst && gdLast && context==='profile'">{{copy('Prénom sur la pièce d’identité','First name on ID')}} · <strong>{{gdFirst}}</strong><br>{{copy('Nom sur la pièce d’identité','Last name on ID')}} · <strong>{{gdLast}}</strong></p>
+      <p *ngIf="gdFirst && gdLast && context==='profile' && (checks?.nameVerified || gdWaived)">{{copy('Prénom sur la pièce d’identité','First name on ID')}} · <strong>{{gdFirst}}</strong><br>{{copy('Nom sur la pièce d’identité','Last name on ID')}} · <strong>{{gdLast}}</strong></p>
       <p *ngIf="gdWaived" role="status">{{copy('Dérogation GoDirect active. Vous pouvez enregistrer vos biens.','GoDirect exemption active. You may save listings.')}}</p>
       <ul *ngIf="checks">
-        <li *ngIf="!gdWaived || checks.nameVerified">{{checks.nameVerified ? copy('Nom vérifié', 'Name verified') : status==='verified' ? copy('Nom à vérifier. Utilisez les prénom et nom de votre pièce d’identité ou contactez GoDirect.', 'Name needs checking. Use the first and last names shown on your ID, or contact GoDirect.') : copy('Identité à vérifier', 'Identity verification required')}}</li>
+        <li *ngIf="checks.nameVerified || (!gdWaived && status!=='verified')">{{checks.nameVerified ? copy('Nom vérifié', 'Name verified') : copy('Identité à vérifier', 'Identity verification required')}}</li>
         <li>{{checks.emailVerified ? copy('E-mail vérifié', 'Email verified') : copy('E-mail à vérifier', 'Email verification required')}}</li>
         <li>{{checks.phoneVerified ? copy('Téléphone vérifié', 'Phone verified') : copy('Téléphone à vérifier', 'Phone verification required')}}</li>
       </ul>
@@ -190,6 +204,8 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
         window.location.assign(url.href);
       } else if (result.status === 'requires_input') {
         throw new Error('missing_verification_url');
+      } else {
+        await this.refresh(); // gd-stripe-sync
       }
     } catch {
       this.error = this.copy('Impossible d’ouvrir Stripe Identity. Réessayez ou contactez GoDirect.', 'Could not open Stripe Identity. Please retry or contact GoDirect.');

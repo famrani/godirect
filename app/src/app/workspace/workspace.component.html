@@ -235,7 +235,7 @@
   <button type="button" [attr.aria-pressed]="bookingTab==='current'" (click)="bookingTab='current'">{{fr('Current','En cours')}}</button>
   <button type="button" [attr.aria-pressed]="bookingTab==='history'" (click)="bookingTab='history'">{{fr('History','Historique')}}</button>
 </nav>
-<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!displayedBookings.length">{{showReferenceSearch&&hasBookingReferenceQuery ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : bookingTabsVisible ? (bookingTab==='history' ? fr('No past bookings.','Aucune réservation dans l’historique.') : fr('No current bookings.','Aucune réservation en cours.')) : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" [class.compact-booking]="showReferenceSearch" *ngFor="let b of (kind==='ratings'?[]:displayedBookings); trackBy: trackBooking"><div class="booking-summary">
+<p *ngIf="kind!=='ratings'&&!loading&&!error&&!needsLogin&&!displayedBookings.length">{{showReferenceSearch&&hasBookingReferenceQuery ? fr('No booking matches this reference.','Aucune réservation ne correspond à ce numéro.') : bookingTabsVisible ? (bookingTab==='history' ? fr('No past bookings.','Aucune réservation dans l’historique.') : fr('No current bookings.','Aucune réservation en cours.')) : t('empty')}}</p><p role="status">{{reviewNotice}}</p><article class="record linked-card" [class.compact-booking]="showReferenceSearch" [class.gd-renter-card]="ownerReservations && !concierge && b.ownerId===uid" *ngFor="let b of (kind==='ratings'?[]:displayedBookings); trackBy: trackBooking"><div class="booking-summary">
   <img *ngIf="bookingCover(b) as cover" [src]="cover" alt="" loading="lazy"
     decoding="async" (error)="$any($event.target).hidden=true">
   <div>
@@ -261,7 +261,32 @@
 </div>
 <ng-template #otherRecordStatus><p>{{reservationDate(b.startAt || b.outingDate)}}</p><p>{{b.status}}</p></ng-template><button class="card-action" *ngIf="canReview(b)" (click)="openReview(b)">{{owner?fr('Review this customer','Évaluer ce client'):fr('Leave a review','Laisser un avis')}}</button><div class="card-action" *ngIf="reviewRow===b"><label>{{fr('Rating out of 5','Note sur 5')}}<select [(ngModel)]="stars"><option [ngValue]="null" disabled>{{fr('Select a rating','Choisir une note')}}</option><option *ngFor="let score of reviewScores" [ngValue]="score">{{score}} / 5</option></select></label><label>{{fr('Comment (optional)','Commentaire (facultatif)')}}<textarea maxlength="2000" [(ngModel)]="comment"></textarea></label><button [disabled]="reviewBusy||stars===null" (click)="submitReview(b)">{{fr('Save my review','Enregistrer mon avis')}}</button></div><p *ngIf="kind==='payments'">{{b.totalAmount||b.rentalAmount||0}} {{b.currency||'EUR'}} · {{b.paymentStatus||b.status}}</p><app-message-link *ngIf="!b.airbnb && !b.externalBooking" class="card-action" [bookingMenu]="true" [bookingManager]="owner" [conciergeMenu]="concierge"
   [threadId]="b.messageThreadId||''" [type]="b.assetType" [assetId]="b.assetId" [bookingId]="b.id||b.bookingId"></app-message-link><a class="card-destination reservation-open" [routerLink]="detail(b)" [queryParams]="{bookingId:b.id||b.bookingId}"
-  [attr.aria-label]="fr('Open reservation','Ouvrir la réservation')+' · '+bookingAssetName(b)+(reservationReference(b)?' · '+reservationReference(b):'')">{{fr('Open reservation','Ouvrir la réservation')}}</a></ng-container></article></ng-container>
+  [attr.aria-label]="fr('Open reservation','Ouvrir la réservation')+' · '+bookingAssetName(b)+(reservationReference(b)?' · '+reservationReference(b):'')">{{fr('Open reservation','Ouvrir la réservation')}}</a>
+<ng-container *ngIf="ownerReservations && !concierge && b.ownerId===uid && uid===access.authenticatedUid">
+ <button class="gd-renter-toggle" type="button" (click)="gdToggleRenter(b)"
+  [attr.aria-expanded]="gdRenterRow===b" [attr.aria-controls]="gdRenterId(b)"
+  [attr.aria-label]="(gdRenterRow===b?fr('Hide renter details','Masquer le détail du locataire'):fr('Show renter details','Afficher le détail du locataire'))+' · '+gdRenterName(b)+' · '+reservationReference(b)"
+  [title]="fr('Renter details','Détails du locataire')">
+  <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>
+ </button>
+ <div [id]="gdRenterId(b)" [hidden]="gdRenterRow!==b" class="gd-renter-panel" role="group" [attr.aria-label]="fr('Renter details','Détails du locataire')">
+  <ng-container *ngIf="gdRenterRow===b">
+   <div class="gd-renter-person">
+    <img *ngIf="gdRenterPhoto;else gdMonogram" [src]="gdRenterPhoto" alt="" referrerpolicy="no-referrer" (error)="gdRenterPhoto=''">
+    <ng-template #gdMonogram><span aria-hidden="true">{{gdRenterInitials(b)}}</span></ng-template>
+    <div><small>{{fr('Renter','Locataire')}}</small><strong>{{gdRenterName(b)}}</strong>
+     <small *ngIf="gdRenterCount(b) as count">{{fr('Bookings with you','Réservations chez vous')}} · {{count}}</small>
+    </div>
+   </div>
+   <div><small>E-mail</small><strong>{{b.customerEmail || fr('Not provided','Non renseigné')}}</strong>
+    <a *ngIf="gdRenterContact(b,'email') as mail" [href]="mail">{{fr('Send email','Envoyer un e-mail')}}</a></div>
+   <div><small>{{fr('Phone','Téléphone')}}</small><strong>{{b.customerPhone || fr('Not provided','Non renseigné')}}</strong>
+    <a *ngIf="gdRenterContact(b,'phone') as tel" [href]="tel">{{fr('Call','Appeler')}}</a></div>
+   <div *ngIf="b.rental?.guests || b.guests"><small>{{fr('Guests','Personnes')}}</small><strong>{{b.rental?.guests || b.guests}}</strong></div>
+   <div *ngIf="b.comments" class="gd-renter-note"><small>{{fr('Booking notes','Commentaire de réservation')}}</small>{{b.comments}}</div>
+  </ng-container>
+ </div>
+</ng-container></ng-container></article></ng-container>
 <section class="review-group received" *ngIf="owner && kind==='ratings' && !loading && !error && clickAndBoat as external" aria-labelledby="owner-clickandboat-title">
  <h2 id="owner-clickandboat-title">{{fr('Click&Boat reviews','Avis Click&Boat')}}</h2>
  <p><strong>★ {{external.overallRating | number:'1.1-1'}} / 5</strong> · {{external.reviews.length}} {{fr('guest review summaries (in French)','résumés d’avis de voyageurs')}}</p>

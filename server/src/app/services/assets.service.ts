@@ -13,6 +13,26 @@ import { FirebaseService } from './firebase.service.js';
 import { Asset } from '../models/domain.models.js';
 
 export function publicAsset(a:any):any{if(!a)return a;const raw=a.location;const location=raw&&typeof raw==='object'?Object.fromEntries(['city','area','region','country'].filter(k=>typeof raw[k]==='string').map(k=>[k,raw[k]])):{};return {...a,location,siteUrl:siteOrigin(a,String(a.id||''))};}
+// Sample without replacement. Check publication in small batches until ten qualify.
+async function gdRandomTen(rows:Asset[], allowed:(row:Asset)=>Promise<boolean>):Promise<Asset[]> {
+  const candidates=rows.filter(a=>a.published===true && a.status==='active' && a.enabled!==false && !a.deletedAt);
+  const selected:Asset[]=[];
+  while(candidates.length && selected.length<10){
+    const batch:Asset[]=[];
+    const count=Math.min(10-selected.length,candidates.length);
+    for(let i=0;i<count;i++){
+      const index=Math.floor(Math.random()*candidates.length);
+      const item=candidates[index]!;
+      candidates[index]=candidates[candidates.length-1]!;
+      candidates.pop();
+      batch.push(item);
+    }
+    const visible=await Promise.all(batch.map(allowed));
+    selected.push(...batch.filter((_,i)=>visible[i]));
+  }
+  return selected;
+}
+
 export class AssetsService {
   readonly calendar:AssetCalendarService;
   constructor(private readonly firebase: FirebaseService) {this.calendar=new AssetCalendarService(firebase);}
@@ -57,7 +77,13 @@ export class AssetsService {
     if(filter.type)rows=rows.filter(a=>a.assetType===filter.type);
     const directory=req.query.directory==='1'&&req.query.preview!=='owner'&&!domainAssetId(String(req.headers.host||''));
     if(!directory||!req.query.radius)rows=rows.filter(a=>locationMatches(a,filter.location));
-    rows=(await Promise.all(rows.map(async a=>await listingPublic(this.firebase,a.assetType,String(a.id),a)?a:null))).filter(Boolean) as Asset[];
+    const randomPreview=directory && req.query.discover==='10' && !filter.type && !filter.location &&
+      !filter.startAt && !filter.endAt && !req.query.q && !req.query.radius;
+    if(randomPreview){
+      rows=await gdRandomTen(rows,a=>listingPublic(this.firebase,a.assetType,String(a.id),a));
+    }else{
+      rows=(await Promise.all(rows.map(async a=>await listingPublic(this.firebase,a.assetType,String(a.id),a)?a:null))).filter(Boolean) as Asset[];
+    }
     if(filter.startAt){
       const legacy=rows.some(a=>a.assetType==='boat')?(await this.firebase.db.ref('bnBookings').once('value')).val()||{}:{};
       rows=(await Promise.all(rows.map(async a=>{

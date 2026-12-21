@@ -558,7 +558,7 @@
                     </dd>
                     <dt>
                       {{
-                        frOffer("Caution par carte", "Card security deposit")
+                        offer.plan?.manualCaution?'Caution gérée par le propriétaire':frOffer("Caution par carte", "Card security deposit")
                       }}
                     </dt>
                     <dd>
@@ -569,7 +569,18 @@
                       }}
                     </dd>
                   </dl>
-                  <p *ngIf="offer.cancellationPolicyVersion === 1">
+                  <section *ngIf="offer.plan as schedule" style="border:1px solid #b9d1c9;border-radius:12px;padding:1rem;margin:.75rem 0;background:#f3faf6;color:#163d34;overflow-wrap:anywhere">
+ <strong>À la réservation · {{schedule.atBooking/100 | number:'1.2-2'}} €</strong>
+ <div>Dont {{(schedule.atBooking-schedule.upfront)/100 | number:'1.2-2'}} € de frais GoDirect</div>
+ <p><strong>Sur place · {{schedule.onsite/100 | number:'1.2-2'}} €</strong></p>
+ <div *ngFor="let item of schedule.items" style="padding:.4rem 0;border-top:1px solid #d2e3db">
+ <b>{{item.key==='rental'?'Location':item.key==='extras'?'Extras et options':item.key==='cleaning'?'Nettoyage':item.key==='fuel'?'Carburant':item.key==='hostess'?'Hôtesse':'Skipper'}}</b>
+ <div *ngIf="item.now">À la réservation · {{item.now/100 | number:'1.2-2'}} €</div>
+ <div *ngIf="item.due">Sur place · {{item.due/100 | number:'1.2-2'}} € · {{item.method==='cash'?'Espèces':item.method==='online'?'Via GoDirect':schedule.terms.other}}</div>
+ </div>
+ <p *ngIf="schedule.online">Le paiement du solde en ligne s’ouvre après confirmation de la remise du bien.</p>
+ <p *ngIf="schedule.manualCaution">Caution de {{schedule.manualCaution/100 | number:'1.2-2'}} € gérée directement par le propriétaire. Aucune carte demandée pour la caution.</p>
+ </section><p *ngIf="offer.cancellationPolicyVersion === 1">
                     {{
                       frOffer(
                         "Barème d’annulation sur 10 jours. Vérifiez les conditions avant d’accepter.",
@@ -1090,7 +1101,27 @@
                   aria-describedby="offer-caution-help"
                 />
               </label>
-              <small id="offer-caution-help">{{
+              <fieldset style="border:1px solid #b9d1c9;border-radius:12px;padding:1rem;min-width:0">
+ <legend>Échéancier de paiement</legend>
+ <label><input type="checkbox" name="splitEnabled" [(ngModel)]="offer.terms.enabled"> Répartir les paiements entre réservation et remise du bien</label>
+ <div *ngIf="offer.terms.enabled">
+ <p>Les frais GoDirect de 5 % sont ajoutés à la réservation. Choisissez une part à régler maintenant et un solde à régler sur place.</p>
+ <label>Location à la réservation (%)<input type="number" min="0" max="100" step="1" required name="splitPercent"
+   #gdPercentField #gdPercentModel="ngModel"
+   (input)="gdPercentField.validity.rangeOverflow ? gdPercentModel.control.setValue(100) : gdPercentField.validity.rangeUnderflow ? gdPercentModel.control.setValue(0) : null"
+   [(ngModel)]="offer.terms.percent"></label>
+ <ng-container *ngFor="let row of [{k:'rental',l:'Solde de location'},{k:'cleaning',l:'Nettoyage'},{k:'extras',l:'Extras et options'},{k:'skipper',l:'Skipper'},{k:'hostess',l:'Hôtesse'},{k:'fuel',l:'Carburant'}]">
+ <label *ngIf="selected?.type==='boat'||row.k==='rental'||(selected?.type!=='pool'&&(row.k==='cleaning'||row.k==='extras'))" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));align-items:center;margin:.55rem 0">{{row.l}}
+ <select [name]="'split_'+row.k" [(ngModel)]="offer.terms[row.k]">
+ <option *ngIf="row.k!=='rental'" value="now">À la réservation · en ligne</option>
+ <option value="online">Sur place · via GoDirect</option>
+ <option value="cash">Sur place · espèces</option>
+ <option value="other">Sur place · autre moyen</option>
+ </select></label></ng-container>
+ <label>Autre moyen choisi par le propriétaire<input name="splitOther" maxlength="120" placeholder="Ex. virement instantané" [(ngModel)]="offer.terms.other"></label>
+ <label><input type="checkbox" name="splitCard" [(ngModel)]="offer.terms.card"> Demander une carte pour la caution à la réservation</label>
+ <small>{{offer.terms.card?'Carte enregistrée sans débit ni blocage de fonds.':'Vous gérez vous-même la caution, sa collecte et sa restitution.'}}</small>
+ </div></fieldset><small id="offer-caution-help">{{
                 frOffer(
                   "Champ vide : caution du bien. Saisissez 0 pour cette offre sans caution.",
                   "Leave blank to use the listing default. Enter 0 for no security deposit on this offer."
@@ -1110,6 +1141,10 @@
                   [disabled]="sending"
                 ></textarea>
               </label>
+              <p *ngIf="gdSplitPreview as preview">
+                <strong>À la réservation · {{preview.now/100 | currency:'EUR'}}</strong><br>
+                Sur place · {{preview.due/100 | currency:'EUR'}}
+              </p>
               <p *ngIf="offerRentalMinor > 0">
                 {{ frOffer("Total locataire", "Renter total") }}
                 <strong>{{

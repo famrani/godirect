@@ -1,3 +1,4 @@
+import {offerEnabled as gdScheduleAvailable} from '../services/booking-offer.js';
 import {gdChangeEmail} from '../services/gd-change-email.js';
 import {gdReviewAccess} from '../services/review-access.js';
 import {createPasswordResetHandler,passwordResetReturn} from '../services/password-reset.js';
@@ -184,6 +185,8 @@ export class WebServerComponent {
     this.app.post('/api/owner/customers/photos',this.asyncRoute((req,res)=>this.stripe.customers.gdPhotos(req,res,(uid,avatar)=>this.accounts.gdDirectoryPhoto(uid,avatar))));
     this.app.post('/api/owner/customers/:customerKey/contact',this.asyncRoute(this.stripe.customers.gdDirectoryContact));
     this.app.get('/api/owner/customers/:customerKey',this.asyncRoute(this.stripe.customers.detail));
+    this.app.get('/api/booking-schedule/status',(_req,res)=>{res.set('Cache-Control','no-store').json({available:gdScheduleAvailable('',100)});});
+    this.app.post('/api/owner/bookings/:type/:id/:bookingId/settlement-request',this.asyncRoute(this.stripe.warranty.settlementRequest));
     this.app.post('/api/owner/bookings/:type/:id/:bookingId/warranty-charges',this.asyncRoute(this.stripe.warranty.charge));
     this.app.post('/api/owner/bookings/:type/:id/:bookingId/warranty-charges/:requestId/reconcile',this.asyncRoute(this.stripe.warranty.reconcile));
     this.app.post('/api/me/bookings/:type/:id/:bookingId/warranty-consent',this.asyncRoute(this.stripe.warranty.consent));
@@ -272,6 +275,8 @@ export class WebServerComponent {
     this.app.patch('/api/me/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.customerBookingPatch));
     this.app.post('/api/me/bookings/:type/:assetId/:bookingId/cancellation-request', this.asyncRoute(this.bookings.customerCancelRequest));
     this.app.delete('/api/me/bookings/:type/:assetId/:bookingId/cancellation-request', this.asyncRoute(this.bookings.customerWithdrawCancellation));
+    this.app.post('/api/admin/bookings/:type/:assetId/:bookingId/cash-return',this.asyncRoute(this.bookings.gdCashBack));
+    this.app.post('/api/me/bookings/:type/:assetId/:bookingId/cash-return',this.asyncRoute(this.bookings.gdCashBack));
     this.app.post('/api/admin/bookings/:type/:assetId/:bookingId/cash-handover',this.asyncRoute(this.bookings.adminCashHandover));
     this.app.get('/api/admin/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.adminBookingGet));
     this.app.patch('/api/admin/bookings/:type/:assetId/:bookingId', this.asyncRoute(this.bookings.adminBookingPatch));
@@ -294,6 +299,7 @@ export class WebServerComponent {
     this.app.post('/api/me/platform-rentals/:assetId/:bookingId/checkout',this.asyncRoute(platformRental.checkout));
     this.app.post('/api/me/platform-rentals/:assetId/:bookingId/report',this.asyncRoute(platformRental.report));
     this.app.post('/api/platform/admin/platform-rentals/:assetId/:bookingId/resolve',this.asyncRoute(platformRental.resolve));
+    this.app.post('/api/payments/reconcile-deposit',this.asyncRoute(this.payments.reconcileDeposit));
     this.app.post('/api/payments/checkout', this.asyncRoute(this.payments.checkout));
     this.app.get('/api/assets/:assetId/reviews', this.asyncRoute(this.reviews.byAsset));
 
