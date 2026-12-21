@@ -1,3 +1,9 @@
+import {gd8tWrite} from './gd-publication-write.js';
+import {gdPostalOk} from './gd-postcodes.js';
+import {gdActiveTypes} from './asset-paths.service.js';
+import {gdVerified} from './registration-phone.js';
+import {catalogRevision} from './gd-public-catalog.js';
+import {ownerAssets,readBranches} from './gd-indexed.js';
 import {gdTerms,offerEnabled as splitEnabled} from './booking-offer.js';
 import {gdIdGate,gdWaived,gdPublishChecks,gdCanCreate} from './owner-identity.service.js';
 import {submitSite,siteEditor,reviewMessage} from './site-review.js';
@@ -8,7 +14,7 @@ import {clickAndBoatReviewDisplay,listingReviewCards,ratingSummary} from './work
 import {checkoutSessionMatches,expiredCheckoutUpdate} from './listing-checkout-state.js';
 import {queueListingUpdate} from './listing-update-notification.js';
 import {queueNotification,queueBookingChange,emitNotification} from './email-notifications.js';
-import {documentsPermitPublication,assetDocumentStatus} from './asset-documents.js';
+import {documentsPermitPublication,documentSummary} from './asset-documents.js';
 import {platformManagement,hasAssetPermission} from './asset-delegation.js';
 import {validPrefix,normalizePrefix,prefixTaken,prefixSuggestions,applyPrefixChange,applyCreation,ownerSitePrefix} from './asset-prefix.js';
 import {applyListingPhotos} from './listing-photos.js';
@@ -44,35 +50,56 @@ export function listingTariff(b:any,type:string){
  const p=retain?checkoutTariff(b,type)||current:{...current,amount:validAnnualAmount(b?.annualFeeOverride)?b.annualFeeOverride:current.amount};
  return {annualPrice:b?.waived===true?0:p.amount,annualTaxBehavior:p.tax};
 }
-export const listingSchema=z.object({terms:gdTerms.optional(),assetType:z.enum(ASSET_TYPES),prefix:z.string().optional(),name:z.string().trim().min(1).max(120),description:z.string().max(10000).default(''),headline:z.string().max(240).default(''),location:z.object({city:z.string().trim().max(120).default(''),area:z.string().trim().max(160).default(''),country:z.string().trim().max(120).default('France')}).default({}),pricing:z.object({fees:z.object({cleaning:z.number().min(0).max(1000000),extras:z.number().min(0).max(1000000),skipper:z.number().min(0).max(1000000),hostess:z.number().min(0).max(1000000),fuel:z.number().min(0).max(1000000)}).partial().optional(),basePrice:z.number().positive().max(1000000),currency:z.literal('EUR').default('EUR'),pricingUnit:z.enum(['hour','day','night']).default('day')}),properties:z.record(z.union([z.string().max(1000),z.number().nonnegative(),z.boolean()])).default({}),fullRefundNoticeHours:z.number().int().min(0).max(720).optional(),depositType:z.enum(['percentage','fixed']).default('percentage'),depositPercent:z.number().min(0).max(1000000).default(10),securityDeposit:z.number().min(0).max(1000000).default(0),photos:z.array(z.string().trim().min(1).max(2048)).max(50).optional()}).superRefine((value,ctx)=>{if(value.assetType==='car'){const {carCategory,carService}=value.properties;if(carCategory!==undefined&&carCategory!=='standard'&&carCategory!=='prestige')ctx.addIssue({code:z.ZodIssueCode.custom,path:['properties','carCategory'],message:'Catégorie de voiture invalide.'});if(carService!==undefined&&carService!=='selfDrive'&&carService!=='chauffeured')ctx.addIssue({code:z.ZodIssueCode.custom,path:['properties','carService'],message:'Service de chauffeur invalide.'});}if(value.terms?.enabled){
+export const listingSchema=z.object({terms:gdTerms.optional(),assetType:z.enum(ASSET_TYPES),prefix:z.string().optional(),name:z.string().trim().min(1).max(120),description:z.string().max(10000).default(''),headline:z.string().max(240).default(''),location:z.object({postcode:z.string().trim().max(12).default(''),city:z.string().trim().max(120).default(''),area:z.string().trim().max(160).default(''),country:z.string().trim().max(120).default('France')}).default({}),pricing:z.object({fees:z.object({cleaning:z.number().min(0).max(1000000),extras:z.number().min(0).max(1000000),skipper:z.number().min(0).max(1000000),hostess:z.number().min(0).max(1000000),fuel:z.number().min(0).max(1000000)}).partial().optional(),basePrice:z.number().positive().max(1000000),currency:z.literal('EUR').default('EUR'),pricingUnit:z.enum(['hour','day','night']).default('day')}),properties:z.record(z.union([z.string().max(1000),z.number().nonnegative(),z.boolean()])).default({}),fullRefundNoticeHours:z.number().int().min(0).max(720).optional(),depositType:z.enum(['percentage','fixed']).default('percentage'),depositPercent:z.number().min(0).max(1000000).default(10),securityDeposit:z.number().min(0).max(1000000).default(0),photos:z.array(z.string().trim().min(1).max(2048)).max(50).optional()}).superRefine((value,ctx)=>{if(value.assetType==='car'){const {carCategory,carService}=value.properties;if(carCategory!==undefined&&carCategory!=='standard'&&carCategory!=='prestige')ctx.addIssue({code:z.ZodIssueCode.custom,path:['properties','carCategory'],message:'Catégorie de voiture invalide.'});if(carService!==undefined&&carService!=='selfDrive'&&carService!=='chauffeured')ctx.addIssue({code:z.ZodIssueCode.custom,path:['properties','carService'],message:'Service de chauffeur invalide.'});}if(value.terms?.enabled){
  const t=value.terms,fees:any=value.pricing.fees||{};
  const keys=value.assetType==='pool'?[]:value.assetType==='boat'?['cleaning','extras','fuel','hostess','skipper']:['cleaning','extras'];
  if((t.percent===0&&!keys.some(k=>fees[k]>0&&(t as any)[k]==='now'))||
     (t.percent===100&&!keys.some(k=>fees[k]>0&&(t as any)[k]!=='now')))
     ctx.addIssue({code:z.ZodIssueCode.custom,path:['terms','percent'],message:'Prévoyez deux échéances non nulles.'});
  }
- if(value.depositType==='percentage'&&value.depositPercent>100)ctx.addIssue({code:z.ZodIssueCode.custom,path:['depositPercent'],message:'Maximum 100%'});if(['parking','pool','property'].includes(value.assetType)){for(const key of ['city','country'] as const)if(!value.location[key])ctx.addIssue({code:z.ZodIssueCode.custom,path:['location',key],message:'Localisation requise pour ce type de bien.'});}});
+ if(value.depositType==='percentage'&&value.depositPercent>100)ctx.addIssue({code:z.ZodIssueCode.custom,path:['depositPercent'],message:'Maximum 100%'});if(!gdPostalOk(value.location,true))ctx.addIssue({code:z.ZodIssueCode.custom,path:['location','postcode'],message:'Code postal et commune incompatibles.'});if(['parking','pool','property'].includes(value.assetType)){for(const key of ['city','country'] as const)if(!value.location[key])ctx.addIssue({code:z.ZodIssueCode.custom,path:['location',key],message:'Localisation requise pour ce type de bien.'});}});
 const objId=(v:any)=>typeof v==='string'?v:v?.id;
 const fail=(s:number,m:string)=>Object.assign(new Error(m),{status:s});
 export function paidEntitlement(e:any,now=Date.now()):boolean{return !!e&&e.mode===billingMode()&&(e.waived===true||!!tariff(e.plan,'boat')&&e.status==='active'&&e.paid===true&&Number(e.paidUntil)*1000>now);}
 export function billingMode():string{return String(process.env.STRIPE_BILLING_SECRET_KEY||process.env.STRIPE_SECRET_KEY||'').startsWith('sk_live_')?'live':'test';}
-export async function listingPublicationIssue(store:FirebaseService,type:string,id:string,a:any):Promise<string>{
+export async function listingPublicationIssue(store:FirebaseService,type:string,id:string,a:any,
+ checks?:{hidden:boolean;approved:boolean;moderation:string}):Promise<string>{
  if(!a||a.deletedAt)return 'listing_unavailable';
- const flags=await Promise.all(['gdVisibility/assets/'+type+'/'+id+'/hidden','gdVisibility/sites/'+a.ownerId+'/hidden'].map(async path=>(await store.db.ref(path).once('value')).val()));
- if(flags.includes(true))return 'listing_suspended';
- if(!await documentsPermitPublication(store,type,id,a.ownerId))return 'listing_documents_required';
- const m=(await store.db.ref(`listingModeration/${type}/${id}`).once('value')).val();
- if(moderationView(a,m).status!=='approved')return 'listing_moderation_required';
- if(a.enabled===false||a.published!==true||a.status!=='active')return 'listing_not_published';
+ const hidden=checks?checks.hidden:(await Promise.all(['gdVisibility/assets/'+type+'/'+id+'/hidden','gdVisibility/sites/'+a.ownerId+'/hidden'].map(async path=>(await store.db.ref(path).once('value')).val()))).includes(true);
+ if(hidden)return 'listing_suspended';
+ if(!(checks?checks.approved:await documentsPermitPublication(store,type,id,a.ownerId)))return 'listing_documents_required';
+ const moderation=checks?checks.moderation:moderationView(a,(await store.db.ref(`listingModeration/${type}/${id}`).once('value')).val()).status;
+ if(moderation!=='approved')return 'listing_moderation_required';
+ if(a.gd8tIntent===false||a.enabled===false||a.published!==true||a.status!=='active')return 'listing_not_published';
  if(a.ownerIdentityRequired===true&&!identityVerified((await store.db.ref(ownerIdentityPath(a.ownerId)).once('value')).val())&&!await gdWaived(store,a.ownerId))return 'owner_identity_required';
  return '';
+}
+// Keep shared reads local to a single public search. Never cache an authorization decision.
+export function searchVisibility(store:FirebaseService){
+ const shared=new Map<string,Promise<any>>();
+ const read=async(path:string)=>(await store.db.ref(path).once('value')).val();
+ const once=(path:string)=>{
+  let result=shared.get(path);
+  if(!result){result=read(path);shared.set(path,result);}
+  return result;
+ };
+ return async(type:string,id:string,a:any)=>{
+  if(!a||a.deletedAt||a.enabled===false||a.published!==true||a.status!=='active')return false;
+  const [site,asset,catalog,docs,record]=await Promise.all([
+   once('gdVisibility/sites/'+a.ownerId+'/hidden'),read('gdVisibility/assets/'+type+'/'+id+'/hidden'),
+   once('publicContent/documentRequirements'),read('assetDocuments/'+type+'/'+id),read('listingModeration/'+type+'/'+id)
+  ]);
+  const revision=catalogRevision(a);
+  return !await listingPublicationIssue(store,type,id,a,{hidden:site===true||asset===true,
+   approved:documentSummary(catalog,type,a.ownerId,docs).approved,moderation:revision?(record?.revision===revision?record.status:'pending'):moderationView(a,record).status});
+ };
 }
 export async function listingPublic(store:FirebaseService,type:string,id:string,a:any):Promise<boolean>{return !await listingPublicationIssue(store,type,id,a);}
 export class ListingBillingService{
  readonly stripe:Stripe;
  constructor(private store:FirebaseService,sdk?:Stripe){this.stripe=sdk||new Stripe(process.env.STRIPE_BILLING_SECRET_KEY||process.env.STRIPE_SECRET_KEY||'sk_test_missing');}
  async init():Promise<void>{await this.store.db.ref('listingBillingConfig').update({mode:billingMode(),updatedAt:new Date().toISOString()});}
- private async user(req:Request){const token=/^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];if(!token)throw fail(401,'authentication_required');try{return await this.store.auth.verifyIdToken(token);}catch{throw fail(401,'authentication_required');}}
+ private async user(req:Request){const token=/^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];if(!token)throw fail(401,'authentication_required');try{return (req.method==='GET'?gdVerified(req,this.store,token)?.identity:undefined)??await this.store.auth.verifyIdToken(token);}catch{throw fail(401,'authentication_required');}}
  private scope(req:Request){const t=String(req.params.type),id=String(req.params.id);assetPath(t,id);return{t,id};}
  private async owned(req:Request,scope?:{t:string;id:string}){const u=await this.user(req);const {t,id}=scope||this.scope(req);assetPath(t,id);const a=(await this.store.db.ref(assetPath(t,id)).once('value')).val();if(!a||a.ownerId!==u.uid)throw fail(403,'owner_required');return{u,t,id,a};}
  private async editable(req:Request,administration=false){if(!administration)return this.owned(req);const u=await this.user(req),{t,id}=this.scope(req);const profile=(await this.store.db.ref('backendusers/'+u.uid).once('value')).val();if(!platformManagement({backendusers:{[u.uid]:profile}},u.uid,u))throw fail(403,'platform_admin_required');const a=(await this.store.db.ref(assetPath(t,id)).once('value')).val();if(!a)throw fail(404,'asset_not_found');return {u,t,id,a};}
@@ -83,10 +110,10 @@ export class ListingBillingService{
  assignPrefix=async(req:Request,res:Response)=>{
   const {u,t,id}=await this.owned(req);const prefix=String(req.body?.prefix||'');if(!validPrefix(prefix))throw fail(400,'invalid_asset_prefix');let reason='asset_prefix_unavailable';
   const result=await this.store.db.ref().transaction((root:any)=>{if(root===null)return null;const asset=root.assets?.[t]?.[id];if(!asset||asset.ownerId!==u.uid){reason='owner_required';return;}if(asset.deletedAt){reason='listing_archived';return;}if(!applyPrefixChange(root,prefix,t,id,u.uid))return;return root;},undefined,false);
-  if(!result.committed||result.snapshot.val()?.assetPrefixes?.[prefix]?.assetId!==id)throw fail(reason==='owner_required'?403:409,reason);return res.json({prefix});
+  if(!result.committed||result.snapshot.child('assetPrefixes/'+prefix).val()?.assetId!==id)throw fail(reason==='owner_required'?403:409,reason);return res.json({prefix});
  };
  prefixes=async(req:Request,res:Response)=>this.prefixOptions(req,res);
- private async prefixOptions(req:Request,res:Response,administration=false){await this.user(req);const q=String(req.query.q||'');if(q.length>120)throw fail(400,'invalid_asset_prefix');let scope: {assetType:string;assetId:string}|undefined;if(administration){const {t,id}=await this.editable(req,true);scope={assetType:t,assetId:id};}else if(req.query.type||req.query.id){const {t,id}=await this.owned(req,{t:String(req.query.type||''),id:String(req.query.id||'')});scope={assetType:t,assetId:id};}const root=(await this.store.db.ref().once('value')).val();res.setHeader('Cache-Control','no-store');const query=normalizePrefix(q);const valid=validPrefix(query);const taken=prefixTaken(root,query,scope);return res.json({query,available:valid&&!taken,reason:!valid?'invalid':taken?'taken':null,suggestions:prefixSuggestions(root,q,scope)});};
+ private async prefixOptions(req:Request,res:Response,administration=false){await this.user(req);const q=String(req.query.q||'');if(q.length>120)throw fail(400,'invalid_asset_prefix');let scope: {assetType:string;assetId:string}|undefined;if(administration){const {t,id}=await this.editable(req,true);scope={assetType:t,assetId:id};}else if(req.query.type||req.query.id){const {t,id}=await this.owned(req,{t:String(req.query.type||''),id:String(req.query.id||'')});scope={assetType:t,assetId:id};}const root=await readBranches(this.store,['assets','assetPrefixes','bnFleet','resources']);res.setHeader('Cache-Control','no-store');const query=normalizePrefix(q);const valid=validPrefix(query);const taken=prefixTaken(root,query,scope);return res.json({query,available:valid&&!taken,reason:!valid?'invalid':taken?'taken':null,suggestions:prefixSuggestions(root,q,scope)});};
  siteSettings=async(req:Request,res:Response)=>{const u=await this.user(req);res.setHeader('Cache-Control','no-store');
  if(req.method==='PUT'&&Object.prototype.hasOwnProperty.call(req.body||{},'prefix')){
   const {prefix}=z.object({prefix:z.string().trim().toLowerCase().max(63)}).strict().parse(req.body);
@@ -97,14 +124,43 @@ export class ListingBillingService{
  }
  if(req.method==='PUT'&&req.body?.home){const home=z.object({title:z.string().trim().max(100),intro:z.string().trim().max(2500),coverImage:z.string().max(450000).regex(/^(?:data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2})?$/).optional()}).parse(req.body.home);return res.json(await submitSite(this.store,u.uid,'home',home));}
  if(req.method==='PUT'){const contact=z.object({email:z.union([z.literal(''),z.string().email().max(254)]),phone:z.string().max(40).regex(/^[+0-9 ().-]*$/),address:z.string().max(300)}).parse(req.body);return res.json(await submitSite(this.store,u.uid,'contact',contact));}
- const root=(await this.store.db.ref().once('value')).val();return res.json({prefix:ownerSitePrefix(root,u.uid),canEditPrefix:ASSET_TYPES.some(type=>Object.values<any>(root?.assets?.[type]||{}).some(asset=>asset?.ownerId===u.uid&&!asset.deletedAt)),...siteEditor(root,u.uid)});};
+ const root=await readBranches(this.store,['assets','assetPrefixes','bnFleet','resources','owners/'+u.uid,'siteModeration/'+u.uid]);root.owners={[u.uid]:root['owners/'+u.uid]};root.siteModeration={[u.uid]:root['siteModeration/'+u.uid]};return res.json({prefix:ownerSitePrefix(root,u.uid),canEditPrefix:ASSET_TYPES.some(type=>Object.values<any>(root?.assets?.[type]||{}).some(asset=>asset?.ownerId===u.uid&&!asset.deletedAt)),...siteEditor(root,u.uid)});};
  plans=async(_req:Request,res:Response)=>res.json({mode:billingMode(),ownerMode:ownerStripeTestMode()?'test':'live',currency:'EUR',interval:'year',taxBehavior:'inclusive',prices:ANNUAL_PRICES});
- list=async(req:Request,res:Response)=>{const u=await this.user(req);const all=(await this.store.db.ref('assets').once('value')).val()||{};const [bookingsSnap,legacySnap]=await Promise.all([this.store.db.ref('bookings').once('value'),this.store.db.ref('bnBookings').once('value')]);const bookings=bookingsSnap.val()||{},legacy=legacySnap.val()||{};const out=[];for(const t of ASSET_TYPES)for(const [id,a]of Object.entries<any>(all[t]||{})){if(!a||a.deletedAt||a.ownerId!==u.uid)continue;const b=(await this.store.db.ref(`listingBilling/${t}/${id}`).once('value')).val();const impact=listingImpact(a,bookings[t]?.[id],legacy,b,t,id);const moderation=moderationView(a,(await this.store.db.ref(`listingModeration/${t}/${id}`).once('value')).val());let ratings;if(req.query.includeRatings==='1'){
+ list=async(req:Request,res:Response)=>{
+  const u=await this.user(req);
+  res.setHeader('Cache-Control','private, no-store');
+  const all=await ownerAssets(this.store,u.uid);
+  const items=ASSET_TYPES.flatMap(t=>Object.entries<any>(all[t]||{})
+   .filter(([,a])=>a&&!a.deletedAt&&a.ownerId===u.uid).map(([id,a])=>({t,id,a})));
+  if(req.query.view==='workspace')return res.json(items.map(({t,id,a})=>({
+   id,assetType:t,ownerId:u.uid,name:a.name,coverImage:a.media?.cover||a.media?.hero||a.media?.gallery?.[0]||a.coverImage||null
+  })));
+  if(!items.length)return res.json([]);
+  const read=async(path:string)=>(await this.store.db.ref(path).once('value')).val();
+  const [legacy,catalog,hidden]=await Promise.all([items.some(x=>x.t==='boat')?read('bnBookings'):null,read('publicContent/documentRequirements'),
+   read('gdVisibility/sites/'+u.uid+'/hidden')]);
+  const out:any[]=[];
+  for(let i=0;i<items.length;i+=6){
+   out.push(...await Promise.all(items.slice(i,i+6).map(async({t,id,a})=>{
+    const [bookings,b,record,docs,blocked]=await Promise.all([read('bookings/'+t+'/'+id),read('listingBilling/'+t+'/'+id),
+     read('listingModeration/'+t+'/'+id),read('assetDocuments/'+t+'/'+id),read('gdVisibility/assets/'+t+'/'+id+'/hidden')]);
+    const impact=listingImpact(a,bookings,legacy||{},b,t,id);
+    const moderation=moderationView(a,record),documents=documentSummary(catalog,t,u.uid,docs);
+    const issue=await listingPublicationIssue(this.store,t,id,a,{hidden:blocked===true||hidden===true,
+     approved:documents.approved,moderation:moderation.status});
+    let ratings;if(req.query.includeRatings==='1'){
  let timer:ReturnType<typeof setTimeout>|undefined;
  try{const [native,external]=await Promise.race([Promise.all([
  this.store.db.ref('backendfeedbacks/'+t+'/'+id).once('value').then(s=>s.val()).catch(()=>null),
  this.store.db.ref('externalListingReviews/'+t+'/'+id+'/clickandboat').once('value').then(s=>s.val()).catch(()=>null)
-]),new Promise<[null,null]>(resolve=>{timer=setTimeout(()=>resolve([null,null]),1000);})]);const clickAndBoat=clickAndBoatReviewDisplay(external);ratings={goDirect:ratingSummary(listingReviewCards(native,u.uid)),clickAndBoat:clickAndBoat?{average:clickAndBoat.overallRating,count:clickAndBoat.reviews.length}:null};}finally{clearTimeout(timer);}}out.push({...a,ratings,documents:await assetDocumentStatus(this.store,t,id,a.ownerId),moderation,id,assetType:t,reservationSummary:{pending:impact.pending,confirmed:impact.confirmed,active:impact.active,total:impact.total},...listingTariff(b,t),public:await listingPublic(this.store,t,id,a),billing:subscriptionView(b,paidEntitlement(b))});}return res.json(out);};
+]),new Promise<[null,null]>(resolve=>{timer=setTimeout(()=>resolve([null,null]),1000);})]);const clickAndBoat=clickAndBoatReviewDisplay(external);ratings={goDirect:ratingSummary(listingReviewCards(native,u.uid)),clickAndBoat:clickAndBoat?{average:clickAndBoat.overallRating,count:clickAndBoat.reviews.length}:null};}finally{clearTimeout(timer);}}
+    return {...a,ratings,documents,moderation,id,assetType:t,reservationSummary:{pending:impact.pending,
+     confirmed:impact.confirmed,active:impact.active,total:impact.total},...listingTariff(b,t),public:!issue,publicationIssue:issue,
+     billing:subscriptionView(b,paidEntitlement(b))};
+   })));
+  }
+  return res.json(out);
+ };
  private async refreshCheckout(t:string,id:string,ownerId:string,b:any):Promise<any>{
   if(!b?.sessionId||b.subscriptionId||!['checkout_pending','checkout_expired'].includes(b.status))return b;
   if(b.ownerId!==ownerId||b.mode!==billingMode())throw fail(409,'billing_mode_mismatch');
@@ -127,14 +183,17 @@ export class ListingBillingService{
  create=async(req:Request,res:Response)=>{const u=await this.user(req);
  const gdEvidence=await new OwnerIdentityService(this.store).publicationEvidence(u.uid);
  let gdBlocked=false;
- const p=listingSchema.parse(req.body);
+ const {gd8tIntent:gd8tChoice,...gd8tBody}=req.body||{};
+ if(gd8tChoice!==undefined&&typeof gd8tChoice!=='boolean')throw fail(400,'invalid_publication');
+ const p=listingSchema.parse(gd8tBody);
  if(p.terms?.enabled&&!splitEnabled('',100))throw fail(409,'booking_offer_not_enabled');
- if(p.photos?.length)throw fail(400,'photo_upload_requires_asset');const prefix=p.prefix||'';const id=`${p.assetType}-${randomUUID()}`;const a={prefix,id,ownerId:u.uid,assetType:p.assetType,name:p.name,headline:p.headline,description:p.description,location:p.location,pricing:p.pricing,properties:p.properties,media:{gallery:[]},paymentPolicy:{...(p.terms?{terms:p.terms}:{}),fullRefundNoticeHours:p.fullRefundNoticeHours??0,bookingDeposit:{type:p.depositType,value:p.depositPercent},securityDeposit:{type:'fixed',value:p.securityDeposit}},enabled:true,published:false,ownerIdentityRequired:true,status:'active',createdAt:new Date().toISOString()};const updates:any={[assetPath(p.assetType,id)]:a,[`owners/${u.uid}/uid`]:u.uid,[`owners/${u.uid}/status`]:'active',[`owners/${u.uid}/assetIds/${id}`]:true,[`backendusers/${u.uid}/roles/assetOwner`]:true};if(p.assetType==='boat'){updates[`bnFleet/boat/${id}`]={boatId:id,assetId:id,assetType:'boat',ownerId:u.uid,boatName:p.name,boatType:p.properties.boatType||'Bateau',active:true,shortDescription:p.description,maxGuests:p.properties.capacity||1};updates[`siteContent/boat/${id}/fr`]={brand:{name:p.name},boatPage:{title:p.name,description:p.description},homePage:{hero:{title:p.name,description:p.description}}};}const result=await this.store.db.ref().transaction((root:any)=>root===null?null:(()=>{
+ if(!gdActiveTypes.includes(p.assetType))throw fail(400,'inactive_asset_type');
+ if(p.photos?.length)throw fail(400,'photo_upload_requires_asset');const prefix=p.prefix||'';const id=`${p.assetType}-${randomUUID()}`;const a={prefix,id,ownerId:u.uid,assetType:p.assetType,name:p.name,headline:p.headline,description:p.description,location:p.location,pricing:p.pricing,properties:p.properties,media:{gallery:[]},paymentPolicy:{...(p.terms?{terms:p.terms}:{}),fullRefundNoticeHours:p.fullRefundNoticeHours??0,bookingDeposit:{type:p.depositType,value:p.depositPercent},securityDeposit:{type:'fixed',value:p.securityDeposit}},enabled:true,published:false,gd8tIntent:req.body?.gd8tIntent===true,ownerIdentityRequired:true,status:'active',createdAt:new Date().toISOString()};const updates:any={[assetPath(p.assetType,id)]:a,[`owners/${u.uid}/uid`]:u.uid,[`owners/${u.uid}/status`]:'active',[`owners/${u.uid}/assetIds/${id}`]:true,[`backendusers/${u.uid}/roles/assetOwner`]:true};if(p.assetType==='boat'){updates[`bnFleet/boat/${id}`]={boatId:id,assetId:id,assetType:'boat',ownerId:u.uid,boatName:p.name,boatType:p.properties.boatType||'Bateau',active:true,shortDescription:p.description,maxGuests:p.properties.capacity||1};updates[`siteContent/boat/${id}/fr`]={brand:{name:p.name},boatPage:{title:p.name,description:p.description},homePage:{hero:{title:p.name,description:p.description}}};}const result=await this.store.db.ref().transaction((root:any)=>root===null?null:(()=>{
  gdBlocked=!gdCanCreate(root,u.uid,gdEvidence);
  if(gdBlocked)return;
  const next=applyCreation(root,updates,prefix,p.assetType,id,u.uid);if(next){queueNotification(next,{key:id,kind:'asset.created',type:p.assetType,assetId:id,ownerId:u.uid});}return next;})(),undefined,false);
  if(gdBlocked)throw fail(403,'owner_creation_identity_required');
- const saved=result.snapshot.val()?.assets?.[p.assetType]?.[id];if(!result.committed||saved?.ownerId!==u.uid)throw fail(409,'asset_prefix_unavailable');return res.status(201).json({...saved,moderation:{status:'draft',reason:''},public:false});};
+ const saved=result.snapshot.child('assets/'+p.assetType+'/'+id).val();if(!result.committed||saved?.ownerId!==u.uid)throw fail(409,'asset_prefix_unavailable');return res.status(201).json({...saved,moderation:{status:'draft',reason:''},public:false});};
  impact=async(req:Request,res:Response)=>this.listingEditImpact(req,res);
  private async listingEditImpact(req:Request,res:Response,administration=false){const {t,id,a}=await this.editable(req,administration);const [b,old,billing]=await Promise.all([this.store.db.ref(`bookings/${t}/${id}`).once('value'),this.store.db.ref(t==='boat'?'bnBookings':`bookings/${t}/${id}`).once('value'),this.store.db.ref(`listingBilling/${t}/${id}`).once('value')]);return res.json(listingImpact(a,b.val(),t==='boat'?old.val():{},billing.val(),t,id));};
  edit=async(req:Request,res:Response)=>this.mutateListing(req,res,false);
@@ -144,9 +203,8 @@ export class ListingBillingService{
   const body=z.object({revision:z.string().regex(/^[a-f0-9]{64}$/),acknowledgeReservations:z.boolean(),listing:z.unknown().optional()}).parse(req.body);
   const p=remove?null:listingSchema.parse(body.listing);if(p?.terms?.enabled&&!splitEnabled('',100))throw fail(409,'booking_offer_not_enabled');
   if(p&&p.assetType!==t)throw fail(400,'asset_type_immutable');
-  const now=new Date().toISOString(),saveId=randomUUID();let reason='listing_changed_reload_required';
+  const now=new Date().toISOString(),saveId=randomUUID(),gd8nListingKey=this.store.db.ref('messageMessages').push().key!;let reason='listing_changed_reload_required';
   // One atomic decision covers asset, both booking stores and billing. Concurrent booking writes retry this transaction.
-  await this.store.db.ref().once('value');
   const result=await this.store.db.ref().transaction((root:any)=>{
    if(root===null)return null;
    if(administration&&!platformManagement(root,u.uid,u)){reason='platform_admin_required';return;}
@@ -163,14 +221,14 @@ export class ListingBillingService{
    if(remove){root.assets[t][id]={...a,published:false,enabled:false,status:'archived',deletedAt:now,deletedBy:u.uid,updatedAt:now};}
    else if(p){root.assets[t][id]={...a,name:p.name,headline:p.headline,description:p.description,location:{...(a.location||{}),...p.location},pricing:{...(a.pricing||{}),...p.pricing},properties:{...(a.properties||{}),...p.properties},paymentPolicy:{...(a.paymentPolicy||{}),...(p.terms?{terms:p.terms}:{}),...(p.fullRefundNoticeHours!==undefined?{fullRefundNoticeHours:p.fullRefundNoticeHours}:{}),bookingDeposit:{...(a.paymentPolicy?.bookingDeposit||{}),type:p.depositType,value:p.depositPercent},securityDeposit:{...(a.paymentPolicy?.securityDeposit||{}),type:'fixed',value:p.securityDeposit}},updatedAt:now};}
    if(p?.photos)applyListingPhotos(root,t,id,p.photos);
-   if(!remove){root.listingModeration??={};root.listingModeration[t]??={};root.listingModeration[t][id]={status:'pending',revision:listingRevision(root.assets[t][id]),requestedAt:now,requestedBy:u.uid};}
+   if(!remove)gd8ListingReview(root,before,t,id,u.uid,now,saveId,administration,gd8nListingKey);
    if(t==='boat'&&root.bnFleet?.boat?.[id]){const b=root.bnFleet.boat[id];root.bnFleet.boat[id]=remove?{...b,active:false}:{...b,boatName:p!.name,shortDescription:p!.description,boatType:p!.properties.boatType||b.boatType,maxGuests:p!.properties.capacity??b.maxGuests};}
    if(administration){root.managementAudit??={};root.managementAudit[randomUUID()]={action:'listing.edit',actorId:u.uid,ownerId:a.ownerId,assetType:t,assetId:id,at:now};}
-   if(!remove)queueListingUpdate(root,before,root.assets[t][id],t,id,u.uid,saveId);if(!remove&&!administration)reviewMessage(root,t,id,u.uid,'Annonce modifiée à modérer · '+id,this.store.db.ref('messageMessages').push().key!);
+   
    return root;
   },undefined,false);
-  if(!result.committed||!result.snapshot.val()?.assets?.[t]?.[id])throw fail(reason==='owner_required'?403:409,reason);
-  return res.json({ok:true,archived:remove,prefix:result.snapshot.val()?.assets?.[t]?.[id]?.prefix||null});
+  if(!result.committed||!result.snapshot.child('assets/'+t+'/'+id).val())throw fail(reason==='owner_required'?403:409,reason);
+  return res.json({ok:true,archived:remove,prefix:result.snapshot.child('assets/'+t+'/'+id).val()?.prefix||null});
  }
  publication=async(req:Request,res:Response)=>{
   const {u,t,id}=await this.owned(req);
@@ -179,8 +237,7 @@ export class ListingBillingService{
   const evidence=published ? await new OwnerIdentityService(this.store).publicationEvidence(u.uid) : null;
   const now=new Date().toISOString();
   let reason='listing_archived';
-  await this.store.db.ref().once('value');
-  const result=await this.store.db.ref().transaction(root=>{
+  const result=await gd8tWrite(this.store,t,id,root=>{
    if(root===null)return null;
    const asset=root.assets?.[t]?.[id];
    if(!asset||asset.deletedAt)return;
@@ -189,11 +246,13 @@ export class ListingBillingService{
     reason='owner_identity_required';return;
    }
    const current=root.listingModeration?.[t]?.[id];
+   asset.gd8tIntent=published;
+   asset.gd8tHold=false;
    asset.published=published;
    asset.updatedAt=now;
    if(published){
     asset.ownerIdentityRequired=true;
-    if(moderationView(asset,current).status!=='approved'){
+    if(moderationView(asset,current).status!=='approved'&&!(current?.status==='pending'&&current.revision===listingRevision(asset))){
      const revision=listingRevision(asset);
      root.listingModeration??={};root.listingModeration[t]??={};
      root.listingModeration[t][id]={status:'pending',revision,requestedAt:now,requestedBy:u.uid};
@@ -201,7 +260,7 @@ export class ListingBillingService{
     }
    }
    return root;
-  },undefined,false);
+  });
   if(!result.committed||!result.snapshot.val()?.assets?.[t]?.[id])throw fail(reason==='owner_required'?403:409,reason);
   return res.json({ok:true});
  };
@@ -243,4 +302,18 @@ export class ListingBillingService{
   if(e.type==='charge.refunded'&&o.invoice){const invoice:any=await this.stripe.invoices.retrieve(objId(o.invoice));sub=objId(invoice.subscription||invoice.parent?.subscription_details?.subscription)||'';}
   if(sub){await this.sync(sub,true);if(e.type==='invoice.payment_failed'){const subscription:any=await this.stripe.subscriptions.retrieve(sub);const m=subscription.metadata||{};if(m.platform==='godirect-listing'&&isAssetType(m.assetType))await emitNotification(this.store,{key:String(o.id)+'|'+String(o.attempt_count||0),kind:'subscription.failed',type:m.assetType,assetId:m.assetId,ownerId:m.ownerId});}}return res.json({received:true});
  };
+}
+
+// GoDirect Focus 6c active categories
+
+function gd8ListingReview(root:any,before:any,t:string,id:string,actor:string,now:string,saveId:string,admin:boolean,noticeKey:string=saveId){
+ const asset=root.assets[t][id],revision=listingRevision(asset);
+ root.listingModeration??={};const rows=root.listingModeration[t]??={};
+ const prev=rows[id];
+ if(prev?.revision===revision && ['pending','approved','rejected'].includes(prev.status))return;
+ rows[id]={status:'pending',revision,requestedAt:now,requestedBy:actor};
+ if(admin){queueListingUpdate(root,before,asset,t,id,actor,saveId);return;}
+ if(!prev||!queueListingUpdate(root,before,asset,t,id,actor,saveId))
+   queueNotification(root,{key:revision,kind:'listing.pending',type:t,assetId:id,ownerId:asset.ownerId,actorId:actor});
+ reviewMessage(root,t,id,actor,'Annonce à modérer · Texte et photos · '+String(asset.name||id).slice(0,120),noticeKey);
 }

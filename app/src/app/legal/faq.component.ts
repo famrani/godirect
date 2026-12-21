@@ -9,6 +9,95 @@ import { PlatformLayoutComponent } from '../layout/platform-layout/platform-layo
 
 const topics = [
   {
+  "id": "reserver-sur-godirect",
+  "title": [
+    "Pourquoi réserver sur GoDirect ?",
+    "Why book on GoDirect?"
+  ],
+  "items": [
+  {
+    "question": [
+      "Que risque-t-on en contournant GoDirect ?",
+      "What happens if I bypass GoDirect?"
+    ],
+    "answer": [
+      "Il est interdit de conclure ou de proposer hors de GoDirect une location initiée sur la plateforme pour éviter les frais de réservation. Après examen individuel par un administrateur, tout participant ayant délibérément tenté ce contournement sera exclu définitivement. Un signalement seul ne suffit pas. Le paiement en espèces prévu dans l’offre reste autorisé. Vous pouvez demander un réexamen en contactant GoDirect.",
+      "Arranging or proposing an off-platform rental initiated on GoDirect to avoid booking fees is prohibited. After individual review by an administrator, any participant found to have deliberately attempted this will be permanently banned. A flag alone is insufficient. Cash payments specified in the offer remain allowed. Contact GoDirect to request a review."
+    ]
+  },
+  {
+    "question": [
+      "Pourquoi réserver ici si je suis déjà en contact avec le propriétaire ?",
+      "Why book here if I am already in touch with the owner?"
+    ],
+    "answer": [
+      "Imaginez qu’à votre arrivée, le propriétaire vous réclame un acompte que vous avez déjà payé. Dans GoDirect, vous pouvez lui montrer le règlement et le solde restant. En cas de désaccord, indiquez votre numéro de réservation à notre équipe. Si vous avez tout convenu par téléphone, WhatsApp ou sur les réseaux sociaux et payé en dehors de GoDirect, nous ne pouvons ni vérifier ce paiement ni le rembourser. Les conditions d’annulation de votre offre déterminent les possibilités de remboursement.",
+      "Imagine being asked to pay the deposit again when you arrive. With GoDirect, you can show the payment and remaining balance. If you disagree, give our team your booking reference. If you arranged the rental by phone, WhatsApp or social media and paid outside GoDirect, we cannot verify or refund that payment. Refund eligibility depends on your cancellation terms."
+    ]
+  },
+  {
+    "question": [
+      "Que couvrent les 5 % de frais ?",
+      "What does the 5% fee cover?"
+    ],
+    "answer": [
+      "Pour une location à 200 €, les frais standard sont de 10 €. Vous retrouvez dans GoDirect le prix convenu, les dates, les échanges et le suivi des paiements. En cas de désaccord, indiquez votre numéro de réservation à l’équipe pour qu’elle puisse consulter le dossier.",
+      "For a €200 rental, the standard fee is €10. GoDirect keeps the agreed price, dates, messages and payment status together. If a disagreement arises, give the team your booking reference so they can review the record."
+    ]
+  },
+  {
+    "question": [
+      "Quand dois-je payer ?",
+      "When do I pay?"
+    ],
+    "answer": [
+      "Pour une demande soumise au propriétaire, attendez son accord. Vérifiez ensuite le montant à régler dans la réservation. Par exemple, avec 30 % d’acompte sur 200 €, vous payez 60 € plus 10 € de frais, puis 140 € sur place. L’acompte fait partie du prix. Vérifiez aussi les conditions d’annulation avant de payer.",
+      "For requests requiring owner approval, wait for acceptance. Then check the amount due in your booking. For example, with a 30% deposit on €200, you pay €60 plus €10 in fees, then €140 on site. The deposit counts towards the price. Check the cancellation terms before paying."
+    ]
+  },
+  {
+    "question": [
+      "Comment limiter le risque qu’un locataire ne se présente pas ?",
+      "How can I reduce the risk of a no-show?"
+    ],
+    "answer": [
+      "Prévoyez un acompte dans vos tarifs. Avant de préparer le bateau ou le logement, vérifiez dans GoDirect que la réservation est confirmée et que le paiement prévu est enregistré. Une capture d’écran envoyée par le locataire ne suffit pas. En cas d’annulation, consultez les conditions de la réservation.",
+      "Set an upfront payment in your rates. Before preparing the boat or home, check that GoDirect shows a confirmed booking and the expected payment. A screenshot from the renter is insufficient. If the booking is cancelled, check its cancellation terms."
+    ]
+  },
+  {
+    "question": [
+      "Quels contrôles sont effectués sur les annonces et les profils ?",
+      "What checks are made on listings and profiles?"
+    ],
+    "answer": [
+      "GoDirect modère les annonces avant publication. Selon le dossier, des justificatifs du bien et une vérification de l’identité du propriétaire peuvent être demandés. La vérification du téléphone dépend du profil. Ces contrôles ne garantissent ni la solvabilité du locataire ni l’état du bien. Vérifiez celui-ci avant de communiquer votre code de remise.",
+      "GoDirect reviews listings before publication. Supporting documents and owner identity checks may be required. Phone verification depends on the profile. These checks do not guarantee the renter’s ability to pay or the condition of the rental. Inspect it before sharing your handover code."
+    ]
+  },
+  {
+    "question": [
+      "On me propose un prix plus bas sur WhatsApp. Que faire ?",
+      "What if someone offers a lower price on WhatsApp?"
+    ],
+    "answer": [
+      "Demandez au propriétaire de vous envoyer son offre dans GoDirect. Ouvrez la réservation depuis votre compte et vérifiez les dates, les options et le total avant de payer. GoDirect ne peut ni vérifier ni rembourser un virement fait en dehors de la plateforme.",
+      "Ask the owner to send the offer through GoDirect. Open the booking from your account and check the dates, extras and total before paying. GoDirect cannot verify or refund a bank transfer made outside the platform."
+    ]
+  },
+  {
+    "question": [
+      "Puis-je régler une partie en espèces ?",
+      "Can I pay part of the price in cash?"
+    ],
+    "answer": [
+      "Oui, si l’offre prévoit un règlement en espèces sur place. Réglez uniquement le montant indiqué pour ce mode de paiement et demandez un reçu. Le propriétaire peut confirmer la réception dans GoDirect. Cette confirmation ne permet pas à GoDirect de rembourser les espèces.",
+      "Yes, if the offer specifies a cash payment on site. Pay only the amount listed for cash and ask for a receipt. The owner can acknowledge receipt in GoDirect. This does not enable GoDirect to refund the cash."
+    ]
+  }
+]
+},
+  {
     id: 'owners',
     title: ['Votre site et vos annonces', 'Your site and listings'],
     items: [
@@ -63,7 +152,7 @@ const topics = [
     items: [
       {
         question: ['Quels frais sont facturés ?', 'What fees are charged?'],
-        answer: ['GoDirect fonctionne sans abonnement. Pour une offre payée en ligne, les frais de réservation de 5 % sont ajoutés au prix de la location. Le versement net au propriétaire est calculé sur 95 % du total encaissé, après déduction des frais de traitement Stripe réels.', 'GoDirect has no subscription. For an offer paid online, the 5% booking fee is added to the rental price. The net owner transfer is 95% of the total collected, less the actual Stripe processing fee.'],
+        answer: ["GoDirect fonctionne sans abonnement. Au tarif standard, le locataire paie 5 % en plus du prix de location. Les frais de traitement Stripe des paiements en ligne sont déduits du versement au propriétaire.", "GoDirect has no subscription. The standard renter fee is 5% on top of the rental price. Stripe processing fees for online payments are deducted from the owner’s transfer."],
       },
       {
         question: ['Qui reçoit mon paiement avant la remise du bien ?', 'Who receives my payment before handover?'],
@@ -88,6 +177,20 @@ const topics = [
         ],
       },
       {
+        question: ['Comment suis-je indemnisé en cas de dommages ?', 'How do I receive compensation for damage?'],
+        answer: [
+          'Pour une caution par carte, ouvrez la réservation, puis « Dommages et caution ». Indiquez le montant et le motif et transmettez vos justificatifs à GoDirect. Après examen du dossier et de l’autorisation du locataire, GoDirect peut demander le débit dans la limite de la caution. Une carte enregistrée ne garantit pas le paiement. Si vous gérez la caution vous-même, vous gérez aussi son règlement.',
+          'For a card guarantee, open the booking and select Damage and deposit. Enter the amount and reason and send supporting evidence to GoDirect. After checking the claim and renter authorization, GoDirect can request a charge up to the agreed limit. A saved card does not guarantee payment. If you manage the deposit yourself, you also handle settlement.',
+        ],
+      },
+      {
+        question: ['Comment suivre le versement des dommages en mode test ?', 'How do I track a damage transfer in test mode?'],
+        answer: [
+          'En mode test, les opérations sont simulées. Après confirmation du débit par Stripe, un administrateur vérifie les éventuels litiges et valide séparément le transfert sur votre compte Stripe Connect. Seuls les frais réels de traitement Stripe sont déduits, sans commission GoDirect. Retrouvez le montant débité, les frais, le net et le statut dans « Paiements ». GoDirect vous informe par messagerie et par e-mail après le transfert. Ce versement est distinct du loyer et aucun argent réel ne rejoint votre banque en mode test.',
+          'Test transactions are simulated. After Stripe confirms the charge, an administrator checks for disputes and separately approves the transfer to your Stripe Connect account. Only Stripe processing fees are deducted. GoDirect takes no commission. Open Payments to see the charge, fees, net amount and status. GoDirect sends a message and email after the transfer. This is separate from rent and no real money reaches your bank in test mode.',
+        ],
+      },
+      {
         question: ['Quand le propriétaire reçoit-il son versement ?', 'When does the owner receive their transfer?'],
         answer: ['Pour une offre payée en ligne, le locataire communique son code au moment de la remise du bien. Une fois la remise confirmée, le transfert vers le compte Stripe Connect peut partir à partir de 24 heures, sous réserve qu’aucun incident ne bloque le versement. Le virement bancaire suit ensuite le calendrier Stripe du propriétaire.', 'For an offer paid online, the renter shares their code at handover. Once handover is confirmed, the transfer to the owner’s Stripe Connect account can be initiated after 24 hours, provided no issue blocks it. The bank payout then follows the owner’s Stripe schedule.'],
       },
@@ -109,7 +212,8 @@ const topics = [
       </nav>
       <section *ngFor="let topic of topics" [id]="topic.id">
         <h2>{{pick(topic.title)}}</h2>
-        <details *ngFor="let item of topic.items">
+        <div *ngIf="topic.id==='reserver-sur-godirect'"><div data-gd-protection style="width:100%;min-width:0;color:#153e36;line-height:1.5;text-align:left"><h3 style="margin:0 0 .6rem;font-size:clamp(1.25rem,2.4vw,1.8rem);line-height:1.22">{{pick(['fr','en'])==='fr'?'Votre réservation, de l’acompte à la remise des clés':'Your booking, from deposit to handover'}}</h3><p style="margin:0 0 1rem">{{pick(['fr','en'])==='fr'?'Vous avez trouvé votre location par téléphone, sur WhatsApp ou sur les réseaux sociaux ? Demandez le lien GoDirect au propriétaire. Réservez et payez ici pour garder une preuve du prix, des dates et des sommes versées en ligne.':'Found a rental by phone, on WhatsApp or on social media? Ask the owner for the GoDirect link. Book and pay here to keep a record of the price, dates and online payments.'}}</p><table data-gd-benefits style="width:100%;table-layout:fixed;border-collapse:collapse;color:#153e36;text-align:left;overflow-wrap:anywhere;font-size:clamp(.875rem,2vw,1rem)"><caption style="caption-side:top;text-align:left;color:#153e36;font-weight:700;padding:0 0 .6rem">{{pick(['fr','en'])==='fr'?'Les protections et services GoDirect':'GoDirect safeguards and services'}}</caption><thead><tr><th scope="col" style="background:#114b40;color:white;padding:.7rem;text-align:left">{{pick(['fr','en'])==='fr'?'Locataire':'Renter'}}</th><th scope="col" style="background:#114b40;color:white;padding:.7rem;text-align:left">{{pick(['fr','en'])==='fr'?'Propriétaire':'Owner'}}</th></tr></thead><tbody><tr style="background:#fff"><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top"><strong style="display:block">{{pick(['fr','en'])==='fr'?'Avant de réserver':'Before booking'}}</strong>{{pick(['fr','en'])==='fr'?'GoDirect examine l’annonce avant publication. Selon le dossier, GoDirect vérifie aussi l’identité du propriétaire et les justificatifs du bien.':'GoDirect reviews the listing before publication. Owner identity and supporting documents are also checked when required.'}}</td><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top">{{pick(['fr','en'])==='fr'?'Choisissez un acompte pour limiter le risque de désistement.':'Set an upfront payment to reduce the risk of no-shows.'}}</td></tr><tr style="background:#edf7f2"><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top"><strong style="display:block">{{pick(['fr','en'])==='fr'?'Vos dates et votre prix par écrit':'Your dates and price in writing'}}</strong>{{pick(['fr','en'])==='fr'?'Votre confirmation précise les dates, les prestations et le montant convenus. Vous gardez une trace de ce que vous avez réservé.':'Your confirmation records the agreed dates, services and price so you can check what you booked.'}}</td><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top">{{pick(['fr','en'])==='fr'?'Gardez une trace de l’offre acceptée et des échanges.':'Keep the agreed offer and messages together.'}}</td></tr><tr style="background:#fff"><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top"><strong style="display:block">{{pick(['fr','en'])==='fr'?'Paiement sécurisé en ligne':'Secure online payment'}}</strong>{{pick(['fr','en'])==='fr'?'Vous payez via Stripe depuis votre réservation. Vous voyez ce qui a été réglé et le solde restant.':'Pay with Stripe from your booking. You can see what you have paid and the balance due.'}}</td><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top">{{pick(['fr','en'])==='fr'?'Suivez l’acompte, le solde et la caution si elle est prévue.':'Track upfront payments, balances and any security deposit.'}}</td></tr><tr style="background:#edf7f2"><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top"><strong style="display:block">{{pick(['fr','en'])==='fr'?'À la remise des clés':'At handover'}}</strong>{{pick(['fr','en'])==='fr'?'Vérifiez le logement ou le bateau avant de donner votre code au propriétaire. Ce code confirme la remise du bien.':'Check the home or boat before sharing your code with the owner. The code confirms handover.'}}</td><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top">{{pick(['fr','en'])==='fr'?'Le code du locataire confirme la remise du logement ou du bateau.':'The renter’s code confirms handover of the home or boat.'}}</td></tr><tr style="background:#fff"><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top"><strong style="display:block">{{pick(['fr','en'])==='fr'?'En cas de désaccord':'If something goes wrong'}}</strong>{{pick(['fr','en'])==='fr'?'Avec votre numéro de réservation, GoDirect peut retrouver l’offre, les échanges sur la plateforme et les paiements en ligne pour examiner votre demande.':'GoDirect can use your booking reference to review the offer, messages on the platform and online payments when looking into your issue.'}}</td><td style="padding:clamp(.45rem,1.4vw,.9rem);vertical-align:top">{{pick(['fr','en'])==='fr'?'Sans abonnement ni commission GoDirect. Des frais Stripe s’appliquent en ligne.':'No subscription or GoDirect commission. Stripe processing fees apply online.'}}</td></tr></tbody></table><p style="padding:1rem;background:#fff6e3;border-left:4px solid #b98429;color:#503914;margin:.8rem 0 0"><strong>{{pick(['fr','en'])==='fr'?'Si vous réservez hors de GoDirect':'If you book outside GoDirect'}}</strong><br>{{pick(['fr','en'])==='fr'?'GoDirect ne peut pas confirmer vos dates, vérifier un virement direct au propriétaire ni vous le rembourser. Le solde en espèces prévu dans une offre GoDirect reste autorisé.':'GoDirect cannot confirm your dates or verify or refund a direct bank transfer to the owner. A cash balance specified in a GoDirect offer is allowed.'}}</p></div></div>
+<details *ngFor="let item of topic.items">
           <summary>{{pick(item.question)}}</summary>
           <p>{{pick(item.answer)}}</p>
         </details>

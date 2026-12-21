@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../../services/runtime-firebase';
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
@@ -1226,9 +1227,7 @@ export const DEFAULT_GUEST_INFO_CONTENT: GuestInfoFirebaseContent = {
 
 @Injectable({ providedIn: 'root' })
 export class GuestContentService {
-  private readonly restDatabaseUrls = [
-    'https://ailla-poc-default-rtdb.firebaseio.com',
-  ];
+  private get restDatabaseUrls(){return [runtimeFirebaseDatabaseUrl()];}
 
   private cached?: GuestInfoFirebaseContent;
 

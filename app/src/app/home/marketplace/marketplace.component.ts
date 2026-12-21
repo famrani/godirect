@@ -17,7 +17,6 @@ export class MarketplaceComponent implements OnInit {
 
   readonly categories: { value: AssetType; label: string; icon: string }[] = [
     { value: 'boat', label: 'Boats', icon: 'boat-outline' },
-    { value: 'car', label: 'Cars', icon: 'car-sport-outline' },
     { value: 'property', label: 'Stays', icon: 'home-outline' },
   ];
 

@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../../services/runtime-firebase';
 import {inject} from '@angular/core';
 import {UiTextService} from '../../services/ui-text.service';
 import {AssetAccessService} from '../../services/asset-access.service';
@@ -208,7 +209,7 @@ export class BookingDetailComponent implements OnInit {
   financialHistoryRows: any[] = [];
   additionalPaymentRows: any[] = [];
 
-  private readonly firebaseBaseUrl = 'https://ailla-poc-default-rtdb.firebaseio.com';
+  private get firebaseBaseUrl(){return runtimeFirebaseDatabaseUrl();}
 
   currentLanguage: SiteLanguage = 'fr';
   private financeText: any = (SITE_CONTENT as any).fr?.bookingFinance || {};

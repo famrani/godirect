@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../../services/runtime-firebase';
 import { boatPath } from '../../services/boat-routing';
 
 import { Injectable } from '@angular/core';
@@ -143,7 +144,7 @@ export interface AlegriaOffer {
 export class OfferApiService {
   private readonly offersCollection = 'bnProposals';
   private readonly bookingsCollection = 'bnBookings';
-  private readonly firebaseUrl = 'https://ailla-poc-default-rtdb.firebaseio.com';
+  private get firebaseUrl(){return runtimeFirebaseDatabaseUrl();}
 
   constructor(
     private http: HttpClient,

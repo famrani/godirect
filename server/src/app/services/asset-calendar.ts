@@ -1,3 +1,4 @@
+import {gdVerified} from './registration-phone.js';
 import {FirebaseService} from './firebase.service.js';
 import {findAsset,isAssetType} from './asset-paths.service.js';
 import {listingPublic} from './listing-billing.service.js';
@@ -35,8 +36,9 @@ export class AssetCalendarService {
   try{if(!token)throw Error();uid=(await this.store.auth.verifyIdToken(token,true)).uid;}catch{return res.sendStatus(401);}
   const {start,end,action,rate}=req.body||{},keys=action==='baseRate'?[]:days(start,end);
   if((action!=='baseRate'&&!keys.length)||!['block','personal','open','rate','reset','baseRate'].includes(action)||(['rate','baseRate'].includes(action)&&(!Number.isFinite(rate)||rate<=0||rate>1000000||Math.abs(Math.round(rate*100)-rate*100)>0.000001)))return res.sendStatus(400);
-  const ref=this.store.db.ref();let failure=403;
-  const tx=await updateExisting(ref,(root:any)=>{const a=root.assets?.[type]?.[id];if(!a||a.deletedAt||a.ownerId!==uid)return;
+  const whole=action==='block'||action==='personal';
+  const ref=whole?this.store.db.ref():this.store.db.ref('assets/'+type+'/'+id);let failure=403;
+  const tx=await updateExisting(ref,(root:any)=>{const a=whole?root.assets?.[type]?.[id]:root;if(!a||a.deletedAt||a.ownerId!==uid)return;
    if(action==='baseRate'){a.pricing??={};a.pricing.basePrice=rate;return root;}
    if(action==='block'||action==='personal'){const legacy=type==='boat'?Object.values<any>(root.bnBookings||{}).filter(b=>String(b.assetId||b.boatId||'alegria')===id).map(legacySearchInterval):[];
    if([...Object.values<any>(root.bookings?.[type]?.[id]||{}),...legacy].some(b=>!['cancelled','canceled','rejected','refused'].includes(b.status)&&Number.isFinite(Date.parse(b.startAt))&&Number.isFinite(Date.parse(b.endAt))&&dayKey(Date.parse(b.startAt))<=end&&dayKey(Date.parse(b.endAt)-1)>=start)){failure=409;return;}}
@@ -56,7 +58,7 @@ export class AssetCalendarService {
    return res.status(400).json({error:'invalid_booking_scope'});
   let requesterUid='';
   let isOwner=false;let details=false,canManageBookings=false;const token=/^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1];
-  if(token){let user:any;try{user=await this.store.auth.verifyIdToken(token,true);}catch{return res.status(401).json({error:'authentication_required'});}
+  if(token){let user:any;try{user=gdVerified(req,this.store,token)?.identity??await this.store.auth.verifyIdToken(token,true);}catch{return res.status(401).json({error:'authentication_required'});}
    const profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};
    requesterUid=user.uid;isOwner=user.uid===asset.ownerId;canManageBookings=user.uid===asset.ownerId||await hasAssetPermission(this.store,user.uid,type,id,'bookings',user);
    details=canManageBookings||platformAdministrator(user,profile);
@@ -67,11 +69,32 @@ export class AssetCalendarService {
      (requesterUid!==excluded.customerId&&requesterUid!==excluded.ownerId)))
    return res.status(404).json({error:'booking_not_found'});
   if(!excluded&&!details&&!await listingPublic(this.store,type,id,asset))return res.status(404).json({error:'asset_not_found'});
-  const rows=Object.entries<any>(data).filter(([,b])=>b&&(!b.ownerId||b.ownerId===asset.ownerId)).map(([key,b])=>({...b,id:key,calendarSource:'booking'}));
+  const rows:any[]=Object.entries<any>(data).filter(([,b])=>b&&(!b.ownerId||b.ownerId===asset.ownerId)).map(([key,b])=>({...b,id:key,calendarSource:'booking'}));
   if(type==='boat'){
    const legacy=(await this.store.db.ref('bnBookings').once('value')).val()||{};
    for(const [key,b]of Object.entries<any>(legacy))if(b&&String(b.assetId||b.boatId||'alegria')===id&&(!b.assetType||b.assetType==='boat')&&(!b.ownerId||b.ownerId===asset.ownerId)&&!rows.some(row=>row.id===key||row.legacyBookingId===key))rows.push({...legacySearchInterval(b),id:key,calendarSource:'legacy'});
   }
-  return res.json({assetName:asset.name,assetType:type,assetId:id,timeZone:'Europe/Paris',isOwner,currency:asset.pricing?.currency||'EUR',unit:asset.pricing?.pricingUnit||'day',basePrice:asset.pricing?.basePrice,days:Object.fromEntries(Object.entries<any>(asset.calendarDays||{}).filter(([k])=>k>=dayKey(start)&&k<=dayKey(end))),canViewDetails:details,canManageBookings,occupiedDays:occupiedCalendarDays(rows,start,end),events:calendarRows(excluded?rows.filter(row=>row.id!==exclude):rows,start,end,details&&!excluded),...(excluded?{excludedBookingId:exclude}:{})});
+  if(type==='boat')for(const [i,s] of (asset.gdClickBusy||[]).entries()){
+   rows.push({id:'cb.'+i,calendarSource:'ical',status:'Click&Boat CSV',customerName:'Click&Boat',startAt:s.startAt,endAt:s.endAt});
+  }
+  const icalDepartures:string[]=[];
+  if(type==='property'&&asset.gdIcalBusy?.length){
+    const localBusy=new Set(occupiedCalendarDays(excluded?rows.filter(row=>row.id!==exclude):rows,start,end));
+    for(const span of asset.gdIcalBusy){
+      const k=dayKey(Date.parse(span.startAt));
+      if(span.nights&&k>=dayKey(start)&&k<=dayKey(end)&&!localBusy.has(k)&&
+        !asset.gdIcalBusy.some((x:any)=>x!==span&&Date.parse(x.startAt)<Date.parse(span.startAt)&&Date.parse(x.endAt)>Date.parse(span.startAt)))icalDepartures.push(k);
+    }
+  }
+  // The classification is kept separately from the public asset.
+  const stays=new Set<string>();
+  if(details&&!excluded&&type==='property'&&asset.gdIcalBusy?.length){
+   const meta=(await this.store.db.ref('gdIcalV1/property/'+id).once('value')).val();
+   if(meta?.owner===asset.ownerId&&Array.isArray(meta.reserved))for(const key of meta.reserved)stays.add(key);
+  }
+  for(const [i,s] of (asset.gdIcalBusy||[]).entries()){
+    rows.push({id:'ical.'+i,calendarSource:'ical',status:stays.has(s.startAt+'/'+s.endAt)?'airbnb_reserved':'Indisponible',customerName:type==='property'?'Airbnb':'Click&Boat',startAt:s.startAt,endAt:s.endAt});
+  }
+  return res.json({icalDepartures,assetName:asset.name,assetType:type,assetId:id,timeZone:'Europe/Paris',isOwner,currency:asset.pricing?.currency||'EUR',unit:asset.pricing?.pricingUnit||'day',basePrice:asset.pricing?.basePrice,days:Object.fromEntries(Object.entries<any>(asset.calendarDays||{}).filter(([k])=>k>=dayKey(start)&&k<=dayKey(end))),canViewDetails:details,canManageBookings,occupiedDays:occupiedCalendarDays(rows,start,end),events:calendarRows(excluded?rows.filter(row=>row.id!==exclude):rows,start,end,details&&!excluded),...(excluded?{excludedBookingId:exclude}:{})});
  };
 }

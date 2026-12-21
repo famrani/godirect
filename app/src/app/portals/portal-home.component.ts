@@ -1,9 +1,21 @@
+import {gdActiveTypes} from '../services/runtime-firebase';
 import {Component,OnDestroy,OnInit} from '@angular/core';import {Router} from '@angular/router';
 import {Subscription} from 'rxjs';
 import {ReservationAuthService} from '../services/reservation-auth.service';
 import {portalFor} from '../services/portal-policy';import {AssetAccessService} from '../services/asset-access.service';import {LanguageService} from '../services/language.service';
 @Component({standalone:false,selector:'app-portal-home',templateUrl:'./portal-home.component.html',styleUrls:['./portal-home.component.scss']})
 export class PortalHomeComponent implements OnInit,OnDestroy {
+ gdExpanded=false;
+ get gdShortText(){return String(this.site?.intro||'').trim().replace(/\s+/g,' ');}
+ get gdLongIntro(){return this.gdShortText.length>220;}
+ get gdIntroPreview(){
+  const text=this.gdShortText;
+  if(text.length<=220)return text;
+  const cut=text.slice(0,219).replace(/[\uD800-\uDBFF]$/,'');
+  const end=cut.lastIndexOf(' ');
+  return (end>145?cut.slice(0,end):cut).trimEnd()+'…';
+ }
+
  readonly showPhoneInstall = typeof window !== 'undefined'
    && /iPhone|Android.*Mobile/i.test(window.navigator.userAgent)
    && !(window.navigator as Navigator & {standalone?: boolean}).standalone
@@ -67,7 +79,17 @@ export class PortalHomeComponent implements OnInit,OnDestroy {
   this.destroyed=true;
   this.contextSubscription?.unsubscribe();
  }
-async ngOnInit(){if(this.portal==='asset'){void this.restoreSiteSession();try{const r=await fetch('/api/site-home',{cache:'no-store'});if(!r.ok)throw Error();this.site=await r.json();document.title=(!this.site.title||this.site.title==='Sorties en catamaran Côte d’Azur | Alegria Boat')?'goDirect | locations sans commissions':this.site.title;}catch{this.failed=true;}return;}if(typeof document!=='undefined')document.title=this.concierge?'GoDirect | Espace concierge':(this.fr?'goDirect | locations sans commissions':'GoDirect | Rent out directly');if(this.portal==='concierge'){try{await this.auth.user();await this.access.refresh();if(this.access.isAuthenticated)void this.router.navigateByUrl('/concierge');}catch{}}}
+async ngOnInit(){if(this.portal==='asset'){void this.restoreSiteSession();try{const r=await fetch('/api/site-home',{cache:'no-store'});if(!r.ok)throw Error();this.site=gdFilterStorefront6c(await r.json());document.title=(!this.site.title||this.site.title==='Sorties en catamaran Côte d’Azur | Alegria Boat')?'goDirect | locations sans commissions':this.site.title;}catch{this.failed=true;}return;}if(typeof document!=='undefined')document.title=this.concierge?'GoDirect | Espace concierge':(this.fr?'goDirect | locations sans commissions':'GoDirect | Rent out directly');if(this.portal==='concierge'){try{await this.auth.user();await this.access.refresh();if(this.access.isAuthenticated)void this.router.navigateByUrl('/concierge');}catch{}}}
  get fr(){return this.language.currentLanguage==='fr';}
  get concierge(){return this.portal==='concierge';}
 }
+
+function gdFilterStorefront6c(page:any):any{
+ if(!page || !Array.isArray(page.cards))return page;
+ const cards=page.cards.filter((card:any)=>card&&gdActiveTypes.includes(card.type));
+ const featuredCard=cards.find((card:any)=>card.type===page.featuredCard?.type&&card.id===page.featuredCard?.id)
+   || cards.find((card:any)=>card.image)||null;
+ return {...page,cards,featuredCard};
+}
+
+// GoDirect Focus 6c active categories

@@ -1,8 +1,12 @@
+import {gdTowns} from '../services/gd-postcodes.js';
+import {gdActiveTypes} from '../services/asset-paths.service.js';
+import {gdContactResponse} from '../services/gd-contacts.js';
 import {offerEnabled as gdScheduleAvailable} from '../services/booking-offer.js';
 import {gdChangeEmail} from '../services/gd-change-email.js';
 import {gdReviewAccess} from '../services/review-access.js';
 import {createPasswordResetHandler,passwordResetReturn} from '../services/password-reset.js';
-import {registrationPhoneGuard} from '../services/registration-phone.js';
+import {gdAuthRead} from '../services/gd-p2.js';
+import {gdRemember,registrationPhoneGuard} from '../services/registration-phone.js';
 import {OwnerIdentityService} from '../services/owner-identity.service.js';
 import {PlatformRentalPayment} from '../services/platform-rental-payment.js';
 import {createSignupEmailHandler} from '../services/signup-email.js';
@@ -38,6 +42,7 @@ import { BookingsService } from '../services/bookings.service.js';
 import { OwnersService } from '../services/owners.service.js';
 import { PaymentsService } from '../services/payments.service.js';
 import { ReviewsService } from '../services/reviews.service.js';
+import {GdIcal} from '../services/gd-ical.js';
 import { StripeService } from '../services/stripe.service.js';
 import { MediaService } from '../services/media.service.js';
 
@@ -72,12 +77,20 @@ export class WebServerComponent {
         return next();
       });
     }
+    this.app.use((req:Request,res:Response,next:NextFunction)=>{
+      const route=req.path;
+      if(/^\/api\//i.test(route)){
+        const json=res.json.bind(res);
+        res.json=(value?:any)=>json(gdContactResponse(route,value));
+      }
+      next();
+    });
     this.app.use(helmet({
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'unsafe-eval'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://js.stripe.com'],
-          scriptSrcElem: ["'self'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://js.stripe.com'],
+          scriptSrc: ["'self'", "'unsafe-eval'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://ailla-poc-europe.europe-west1.firebasedatabase.app/.lp', 'https://js.stripe.com'],
+          scriptSrcElem: ["'self'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://ailla-poc-europe.europe-west1.firebasedatabase.app/.lp', 'https://js.stripe.com'],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com', 'https://cdn.jsdelivr.net'],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
@@ -102,6 +115,23 @@ export class WebServerComponent {
       .filter(Boolean);
 
     this.app.use(cors({ origin: origins.length ? origins : true, credentials: true }));
+    // Opt-in timings. No query strings, tokens, identifiers or request bodies.
+    if(process.env.GD_API_TIMINGS==='true')this.app.use('/api',(req:Request,res:Response,next:NextFunction)=>{
+      const start=Date.now();
+      res.locals.gdApiStart=start;
+      res.once('finish',()=>{
+        const route=typeof req.route?.path==='string'?req.route.path:'unmatched';
+        const elapsed=Date.now()-start;
+        console.info('[GoDirect timing]',req.method,route,res.statusCode,elapsed,'ms');
+        if(res.locals.gdP2&&process.env.GD_MESSAGING_INDEX==='true'){
+          const stages=res.locals.gdP2;
+          const tracked=['beforeAuth','auth','identity','block','phone','site','alias','contexts','inbox','renderMs','rowsMs','messages','workspace','avatarThumb','avatarUser']
+            .reduce((n,k)=>n+(Number(stages[k])||0),0);
+          console.info('[GoDirect P3]',req.method,route,JSON.stringify({...stages,indexReady:!!this.accounts.store.gdP3,total:elapsed,otherMs:Math.max(0,elapsed-tracked)}));
+        }else if(res.locals.gdP2)console.info('[GoDirect P2]',req.method,route,JSON.stringify({...res.locals.gdP2,total:elapsed}));
+      });
+      next();
+    });
     this.app.get('/api/asset-domain', this.asyncRoute(this.assets.resolveDomain));
 
     // Stripe requires the unparsed request body. Keep this BEFORE express.json().
@@ -118,9 +148,20 @@ export class WebServerComponent {
 
     this.app.post('/api/billing/webhook',express.raw({type:'application/json'}),this.asyncRoute(this.billing.webhook));
 
+    this.app.get('/api/gd-postcodes/:cp',(req:Request,res:Response)=>{
+      res.setHeader('Cache-Control','public, max-age=86400');
+      res.json(gdTowns(String(req.params.cp)));
+    });
     this.app.post('/api/contact',express.json({limit:'32kb'}),this.asyncRoute(createContactHandler(undefined,slug=>ownerContactRecipient(this.accounts.store,slug))));
     this.app.use(express.json({ limit: '2mb' }));
     this.app.use(express.urlencoded({ extended: true }));
+    this.app.get('/api/payments/qr-return',(req,res)=>{
+      res.setHeader('Cache-Control','private, no-store');
+      res.setHeader('Referrer-Policy','no-referrer');
+      const message=req.query.cancel==='1'?'Vous avez quitté le paiement. Vous pouvez reprendre avec le QR code tant qu’il reste actif.':
+        'Vérifiez la confirmation du règlement avec le propriétaire avant tout nouvel essai.';
+      res.type('html').send('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GoDirect · Solde</title><body style="font:18px/1.5 system-ui;color:#153e37;background:#f8f7f2;margin:10vh auto;padding:24px;max-width:480px"><h1>GoDirect</h1><p>'+message+'</p><p>Vous pouvez fermer cette page.</p></body></html>');
+    });
     this.app.get('/api/account/password-reset/return/:site',passwordResetReturn);
     this.app.post('/api/account/password-reset',this.asyncRoute(createPasswordResetHandler(this.accounts.store)));
     this.app.use('/api',async (req:Request,res:Response,next:NextFunction)=>{
@@ -128,10 +169,17 @@ export class WebServerComponent {
       if(!token)return next();
       try{
         const store=this.accounts.store;
-        const identity=await store.auth.verifyIdToken(token,true);
+        const authStart=Date.now();
+        const identity=await gdAuthRead(req,store,token);
+        const blockStart=Date.now();
         res.locals.gdVerifiedUid=identity.uid;
         const block=(await store.db.ref('gdAccessBlocks/'+identity.uid+'/blocked').once('value')).val();
         if(block===true){res.status(403).json({error:'account_suspended'});return;}
+        gdRemember(req,store,token,identity);
+        if(process.env.GD_API_TIMINGS==='true'&&/^\/(messaging|me)\//.test(req.path))
+          res.locals.gdP2={beforeAuth:authStart-(res.locals.gdApiStart||authStart),auth:blockStart-authStart,block:Date.now()-blockStart};
+        if(process.env.GD_API_TIMINGS==='true'&&req.path.startsWith('/messaging/'))
+          console.info('[GoDirect P1] auth',blockStart-authStart,'ms block',Date.now()-blockStart,'ms');
       }catch(err:any){
         if(err?.code==='auth/id-token-revoked'){res.status(401).json({error:'session_revoked'});return;}
         if(err?.code==='auth/user-disabled'){res.status(403).json({error:'account_suspended'});return;}
@@ -140,6 +188,9 @@ export class WebServerComponent {
       next();
     });
     this.app.get('/api/review-access',this.asyncRoute(gdReviewAccess(this.accounts.store)));
+    const gdIcal=new GdIcal(this.accounts.store);
+    gdIcal.start();
+    this.app.get('/api/ical/:type/:id/:secret',this.asyncRoute(gdIcal.feed));
     this.app.use('/api',registrationPhoneGuard(this.accounts.store));
     installManagementEntry(this.app,this.accounts.store,express.urlencoded({extended:false,limit:'1kb'}));
     installPush(this.app,this.accounts.store,()=>!!this.messaging?.ready);
@@ -219,7 +270,19 @@ export class WebServerComponent {
     this.app.get('/api/platform/admin/assets/:type/:id',this.asyncRoute(this.accounts.platformAsset));
     this.app.post('/api/platform/admin/site-moderation',this.asyncRoute(this.accounts.gdDecideSite));
     this.app.post('/api/platform/admin/portraits',this.asyncRoute(this.accounts.gdPortraits));
+    this.app.post('/api/platform/admin/claims/:type/:id/:bookingId/test-transfer',this.asyncRoute(async(req,res)=>{
+      const admin=await this.accounts.verifiedChargeAdmin(req);
+      return this.stripe.warranty.testTransfer(req,res,admin);
+    }));
+    this.app.post('/api/platform/admin/claims/:type/:id/:bookingId/test-charge',this.asyncRoute(async(req,res)=>{
+      const admin=await this.accounts.verifiedChargeAdmin(req);
+      return this.stripe.warranty.testCharge(req,res,admin);
+    }));
     this.app.post('/api/platform/admin/operations',this.asyncRoute(this.accounts.gdOperations));
+    this.app.get('/api/platform/admin/trips/:type/:id/:bookingId/finance',this.asyncRoute(async(req,res)=>{
+      await this.accounts.verifiedChargeAdmin(req);
+      return this.bookings.platformTripFinance(req,res);
+    }));
     this.app.get('/api/platform/admin/overview',this.asyncRoute(this.accounts.platformOverview));
     this.app.get('/api/me/context',this.asyncRoute(this.accounts.context));
     this.app.get('/api/me/roles',this.asyncRoute(this.accounts.accountRoles));
@@ -256,6 +319,7 @@ export class WebServerComponent {
     this.app.get('/api/assets/:id', this.asyncRoute(this.assets.get));
     this.app.get('/api/assets/:assetId/faqs', this.asyncRoute(this.assets.faqs));
 
+    this.app.post('/api/assets/:type/:id/ical',this.asyncRoute(gdIcal.manage));
     this.app.patch('/api/assets/:type/:id/calendar',this.asyncRoute(this.assets.calendar.edit));
     this.app.get('/api/assets/:type/:id/calendar',this.asyncRoute(this.assets.calendar.get));
     this.app.post('/api/bookings', this.asyncRoute(this.bookings.create));
@@ -341,7 +405,7 @@ export class WebServerComponent {
           returnUrl: '/stripe-account-confirm',
         };
         return res.set('Cache-Control', 'no-store').json({
-          application: { name: 'godirect front-end', platform: browser.mode === 'live' ? 'prod' : 'test', release: '1.01', deploymentMode: browser.mode, hostnameRoutingInverted: hostnameRoutingInverted() },
+          application: { name: 'godirect front-end', platform: browser.mode === 'live' ? 'prod' : 'test', release: '1.01', activeAssetTypes: gdActiveTypes, deploymentMode: browser.mode, hostnameRoutingInverted: hostnameRoutingInverted() },
           dev: entry, test: entry, prod: entry,
         });
       });
@@ -437,3 +501,5 @@ export class WebServerComponent {
       Promise.resolve(handler(req, res)).catch(next);
   }
 }
+
+// GoDirect Focus 6c active categories

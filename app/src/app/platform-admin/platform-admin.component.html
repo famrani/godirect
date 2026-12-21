@@ -1,4 +1,7 @@
-<app-platform-layout [showFooter]="false"><main class="admin-shell"><header><div><p class="eyebrow">GoDirect / Admin</p><h1>{{tab==='users'?'Utilisateurs':tab==='trips'?'Réservations':tab==='sites'?'Sites':tab==='assets'?'Biens':t('title')}}</h1></div><button (click)="refresh()" [disabled]="loading">{{t('refresh')}}</button></header><p *ngIf="loading" role="status">{{t('loading')}}</p><p *ngIf="error" class="error" role="alert">{{ error | siteText }}</p><ng-container *ngIf="data">
+<app-platform-layout [showFooter]="false"><main class="admin-shell"><header><div><p class="eyebrow">GoDirect / Admin</p><h1>{{tab==='users'?'Utilisateurs':tab==='trips'?'Réservations':tab==='sites'?'Sites':tab==='assets'?'Biens':t('title')}}</h1></div><button (click)="refresh()" [disabled]="loading">{{t('refresh')}}</button></header><p *ngIf="loading" role="status">{{t('loading')}}</p><p *ngIf="error" class="error" role="alert">{{ error | siteText }}</p><p class="notice" role="status" *ngIf="gdChargeNotice && tab==='trips'">{{gdChargeNotice}}</p><ng-container *ngIf="data">
+<nav class="g2-links" *ngIf="gdClaimCount && tab!=='trips'">
+ <a routerLink="/platform/admin" [queryParams]="{tab:'trips',review:'damage'}">Cautions à examiner · {{gdClaimCount}}</a>
+</nav>
 <nav class="g2-links" *ngIf="tab==='sites'||tab==='assets'||tab==='requests'" aria-label="Modérations en attente">
  <a routerLink="/platform/admin" [queryParams]="{tab:'assets',review:'pending'}">Biens à modérer · {{gdTotal('pending')}}</a>
  <a routerLink="/platform/admin" [queryParams]="{tab:'sites',review:'pending'}">Sites à modérer · {{gdPendingSites}} ({{data.siteReviews?.length || 0}} demandes)</a>
@@ -13,11 +16,36 @@
 </div>
 </ng-container>
 
+<details *ngIf="tab==='users'" [open]="gdReviewLoaded||gdReviewBusy||!!gdReviewError" style="border:1px solid #bdd6ce;padding:1rem;border-radius:12px;margin:1rem 0">
+ <summary style="cursor:pointer;font-weight:700">Contournements possibles · Historique et décisions</summary>
+ <p>Un message bloqué peut être légitime. Vérifiez le contexte et le compte avant toute décision. Les espèces prévues dans l’offre sont autorisées. Aucun bannissement automatique.</p>
+ <button type="button" [disabled]="gdReviewBusy||working" (click)="gdReviews()">{{gdReviewBusy?'Chargement…':'Actualiser l’historique'}}</button>
+ <p role="alert" *ngIf="gdReviewError">{{gdReviewError}}</p>
+ <p *ngIf="gdReviewLoaded&&!gdSignals.length">Aucun signalement enregistré.</p>
+ <article *ngFor="let event of gdSignals" style="border-top:1px solid #d6e4df;padding:1rem 0;overflow-wrap:anywhere">
+  <strong>{{gdActor(event.uid)?.name || 'Compte absent de la liste'}} · {{event.at | date:'dd/MM/yyyy HH:mm:ss'}}</strong>
+  <div>Compte {{event.uid}} · {{event.source}} · {{event.asset}}</div>
+  <div>{{event.signal}}</div>
+  <p *ngIf="event.state!=='pending'">{{event.state==='banned'?'Bannissement enregistré':event.state==='dismissed'?'Classé sans suite':'Décision en cours, vérifier le compte'}} · {{(event.decidedAt||event.attemptAt) | date:'dd/MM/yyyy HH:mm'}} · {{event.by}} · {{event.note}}</p>
+  <span *ngIf="gdActor(event.uid)?.managed">Accès actuellement suspendu. </span>
+  <ng-container *ngIf="event.state==='pending'||(event.state==='processing'&&event.attemptAt+300000<gdReviewTime)">
+   <button type="button" [disabled]="gdReviewBusy||working" (click)="gdReviews(false,'dismiss',event)">Classer sans suite</button>
+   <button type="button" style="color:#922623;background:white;border:1px solid currentColor" [disabled]="gdReviewBusy||working||gdActor(event.uid)?.managed||gdActor(event.uid)?.disabled!==false" (click)="gdReviews(false,'ban',event)">Bannir le compte</button>
+  </ng-container>
+ </article>
+ <button type="button" *ngIf="gdReviewMore" [disabled]="gdReviewBusy||working" (click)="gdReviews(true)">Afficher les précédents</button>
+</details>
+
 <div *ngIf="tab==='users'" class="g2-metrics">
  <button *ngFor="let k of ['customers','owners','concierges']" [attr.aria-pressed]="gdRole===k" (click)="gdRole=gdRole===k?'':k;gdBrowse()">{{gdRoles[k]}}s<strong>{{gdCount(k)}}</strong></button>
 </div>
 <ng-container *ngIf="tab==='trips'">
- <div class="g2-tabs"><button [attr.aria-pressed]="!gdArchive" (click)="gdArchive=false;gdBrowse()">En cours et à venir</button><button [attr.aria-pressed]="gdArchive" (click)="gdArchive=true;gdBrowse()">Historique</button></div>
+ <div class="g2-tabs" style="flex-wrap:wrap">
+  <button [attr.aria-pressed]="!gdArchive && !gdClaims" (click)="gdPeriod('current')">En cours et à venir</button>
+  <button [attr.aria-pressed]="gdArchive" (click)="gdPeriod('past')">Historique</button>
+  <button [attr.aria-pressed]="gdClaims" (click)="gdPeriod('damage')">Cautions à examiner · {{gdClaimCount}}</button>
+ </div>
+ <p *ngIf="gdClaims">Toutes les périodes · Examinez les justificatifs avant de clôturer le suivi. Aucun débit automatique.</p>
  <div class="g2-pickers">
   <label>Type de bien<select [(ngModel)]="gdKind" (ngModelChange)="gdUnit='';gdBrowse()"><option value="">Tous les types</option><option *ngFor="let t of gdTypes | keyvalue" [value]="t.key">{{t.value}}</option></select></label>
   <label>Propriétaire<select [(ngModel)]="ownerId" (ngModelChange)="gdUnit='';gdBrowse()"><option value="">Tous les propriétaires</option><option *ngFor="let o of data.owners" [value]="o.uid">{{o.name}}</option></select></label>
@@ -100,9 +128,20 @@
   </div>
   <p *ngIf="r.part==='contact'">E-mail · {{r.value.email || '—'}}<br>Téléphone · {{r.value.phone || '—'}}<br>Adresse · {{r.value.address || '—'}}</p>
   <p *ngIf="r.part==='prefix'">{{r.value}}.godirect.fr</p>
-  <label>Motif en cas de refus <input maxlength="1000" [(ngModel)]="r.reason"></label>
-  <button type="button" [disabled]="working" (click)="gdDecideSite(r,'approved')">Approuver et publier</button>
+  <div class="gd8r-decision" style="display:block;width:100%;min-width:0;margin-top:1rem">
+   <label style="display:block;width:100%;min-width:0">
+    <strong>Commentaire de modération</strong>
+    <small style="display:block;margin:.25rem 0 .5rem">Facultatif pour approuver, obligatoire pour refuser.</small>
+    <textarea rows="6" maxlength="1000" [(ngModel)]="r.reason" [readonly]="working"
+     placeholder="Expliquez votre décision ou précisez les modifications à apporter…"
+     style="display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:11rem;resize:vertical;padding:.85rem 1rem;border:1px solid #96b1a7;border-radius:.65rem;background:white;color:#153f35;font:inherit;font-size:1rem;line-height:1.5"></textarea>
+   </label>
+   <small style="display:block;text-align:right;margin:.35rem 0 .75rem">{{ (r.reason || '').length }} / 1 000</small>
+   <div style="display:flex;flex-wrap:wrap;gap:.65rem;align-items:center">
+    <button type="button" [disabled]="working" (click)="gdDecideSite(r,'approved')">Approuver et publier</button>
   <button type="button" [disabled]="working || !r.reason?.trim()" (click)="gdDecideSite(r,'rejected')">Refuser</button>
+   </div>
+  </div>
  </details>
     <gd-site-summary #siteSummary [region]="'gd-summary-'+x.uid" [title]="x.home.title" [intro]="x.home.intro"></gd-site-summary>
     <div class="gd-tools">
@@ -114,13 +153,61 @@
     <ng-container *ngFor="let a of data.assets"><p *ngIf="a.ownerId===x.uid && !a.archived"><a [routerLink]="['/platform/admin/assets',a.assetType,a.id]">{{a.name}}</a> · {{a.hidden?'Suspendu':a.public?'En ligne':'Hors ligne'}}</p></ng-container></details>
    </div>
   </article>
-<details *ngIf="tab==='trips'" class="gd-detail">
+<details *ngIf="tab==='trips'" [open]="gdClaims" (toggle)="gdLoadFinance(x,$any($event.target).open)" class="gd-detail">
    <summary>
  <img *ngIf="gdTripPhoto(x) as pic" [src]="pic" alt="" loading="lazy">
- <span>{{x.asset}}<small>GD-{{x.key.slice(-8)}} · {{gdGeo(x)}}</small><small *ngIf="x.siteHost">{{x.siteHost}}</small></span>
+ <span><strong *ngIf="gdNeedsPayout(x)" style="display:block;color:#953715">Caution à reverser</strong><strong *ngIf="gdPendingClaim(x)" style="display:block;color:#953715">Caution à examiner · {{gdMoney(x.damage.amountMinor,x,true)}}</strong>{{x.asset}}<small>GD-{{x.key.slice(-8)}} · {{gdGeo(x)}}</small><small *ngIf="x.siteHost">{{x.siteHost}}</small></span>
  <span>{{x.customer}}<small>{{x.owner}}</small></span>
  <span>{{x.start | date:'dd/MM/yyyy HH:mm'}}<small>{{x.end | date:'dd/MM/yyyy HH:mm'}}</small></span>
  <span>{{x.price ? gdMoney(x.price.total,x,true) : gdMoney(x.rental,x)}}<small *ngIf="x.price">Total locataire · {{x.price.source}}</small><small>{{gdTripStatus(x)}} {{x.damage?"· Dommages":""}} {{x.review?.state==='open'?'· À vérifier':''}}</small></span>⌄</summary>
+   <section *ngIf="x.damage as claim" class="notice">
+    <strong>Demande de débit de caution · {{gdMoney(claim.amountMinor,x,true)}}</strong>
+    <p>{{claim.at | date:'dd/MM/yyyy HH:mm'}} · {{claim.reason}}</p>
+    <p>Vérifiez les justificatifs et l’autorisation du locataire. Clôturer le suivi ne déclenche aucun débit.</p>
+    <strong *ngIf="claim.chargeStatus">{{gdChargeLabel(claim.chargeStatus)}}</strong>
+    <section *ngIf="x.mode==='test' && claim.chargeStatus==='succeeded'">
+     <h3>Versement au propriétaire · Stripe test</h3>
+     <p *ngIf="x.hold || x.block">Versement bloqué. Vérifiez le dossier.</p>
+     <button *ngIf="!x.damagePayout" type="button" [disabled]="working || loading || x.hold || x.block" (click)="gdTransfer(x)">Calculer le versement</button>
+     <ng-container *ngIf="x.damagePayout as p">
+      <p>Débit {{gdMoney(p.grossMinor,x,true)}} · Frais Stripe {{gdMoney(p.feeMinor,x,true)}} · Commission GoDirect 0 €</p>
+      <p *ngIf="p.state==='paid'"><strong>Net transféré {{gdMoney(p.netMinor,x,true)}}</strong> · {{p.paidAt | date:'dd/MM/yyyy HH:mm'}} · {{p.transferId}}</p>
+      <ng-container *ngIf="p.state!=='paid'">
+       <button type="button" [disabled]="working || loading || x.hold || x.block" (click)="payDialog.showModal()">
+        {{p.state==='sending'?'Vérifier ou reprendre le transfert':'Verser au propriétaire'}} · {{gdMoney(p.netMinor,x,true)}}
+       </button>
+       <button *ngIf="p.state==='ready'" type="button" [disabled]="working || loading" (click)="gdTransfer(x)">Recalculer</button>
+       <dialog #payDialog aria-label="Confirmer le versement test" style="border:0;border-radius:16px;padding:24px;width:min(440px,80vw);color:#163d34">
+        <strong>STRIPE TEST · GD-{{x.key.slice(-8)}}</strong>
+        <h2>Verser {{gdMoney(p.netMinor,x,true)}} à {{x.owner}} ?</h2>
+        <p>{{x.asset}} · {{p.destination}}</p>
+        <p>Débit {{gdMoney(p.grossMinor,x,true)}} moins {{gdMoney(p.feeMinor,x,true)}} de frais Stripe. Vérifiez qu’aucun litige n’est en cours.</p>
+        <p>Aucun mouvement d’argent réel. Le locataire ne sera pas débité à nouveau.</p>
+        <button type="button" [disabled]="working" (click)="payDialog.close()">Annuler</button>
+        <button type="button" [disabled]="working" (click)="gdTransfer(x,payDialog)">{{working?'Traitement…':'Confirmer le transfert test'}}</button>
+       </dialog>
+      </ng-container>
+     </ng-container>
+    </section>
+    <ng-container *ngIf="gdPendingClaim(x) && x.mode==='test' && x.review?.state==='open' && claim.chargeStatus!=='canceled'">
+     <button type="button" [disabled]="working || loading" (click)="x.gdApproved=false;chargeDialog.showModal()">
+      {{claim.chargeId?'Vérifier le débit test':'Débiter la caution · '+gdMoney(claim.amountMinor,x,true)+' · Test'}}
+     </button>
+     <dialog #chargeDialog aria-label="Débit de caution en mode test" style="border:0;border-radius:16px;padding:24px;width:min(440px,80vw);color:#163d34">
+      <strong>STRIPE TEST · GD-{{x.key.slice(-8)}}</strong>
+      <h2>{{claim.chargeId?'Vérifier ou reprendre le débit':'Confirmer le débit test'}}</h2>
+      <p>{{x.customer}} · {{x.asset}}</p>
+      <p style="overflow-wrap:anywhere">{{claim.reason}}</p>
+      <p><strong>{{gdMoney(claim.amountMinor,x,true)}}</strong> sur une caution maximale de {{gdMoney(x.cap,x)}}.</p>
+      <p>Aucun débit réel. Une reprise conserve la même référence Stripe.</p>
+      <label style="display:flex;gap:10px;align-items:center"><input [(ngModel)]="x.gdApproved" type="checkbox" style="width:auto" (change)="gdChargeNotice=''"> J’ai vérifié le montant et les justificatifs.</label>
+      <div class="gd-tools" style="margin-top:16px">
+       <button type="button" [disabled]="working" (click)="chargeDialog.close()">Annuler</button>
+       <button type="button" [disabled]="working || !x.gdApproved" (click)="gdCharge(x,chargeDialog)">{{working?'Traitement…':claim.chargeId?'Vérifier ou reprendre':'Confirmer le débit test'}}</button>
+      </div>
+     </dialog>
+    </ng-container>
+   </section>
    <div class="gd-trip-info">
     <section>
      <h3>Site propriétaire</h3>
@@ -149,11 +236,50 @@
    <div class="gd-values">
     <div *ngIf="!x.price || x.price.source==='GoDirect'">Location hors frais GoDirect<strong>{{gdMoney(x.rental,x)}}</strong></div>
     <div *ngIf="x.fee!=null">Frais GoDirect prévus<strong>{{gdMoney(x.fee,x)}}</strong></div>
-    <div *ngIf="x.stripe!=null">Frais Stripe<strong>{{gdMoney(x.stripe,x,true)}}</strong></div>
-    <div *ngIf="x.net!=null">{{x.state==='transferred'?'Net versé':'Net prévu'}}<strong>{{gdMoney(x.net,x,true)}}</strong></div>
     <div>Caution maximale<strong>{{x.plan?.manualCaution?gdMoney(x.plan.manualCaution,x,true):gdMoney(x.cap,x)}}</strong></div>
     <div>Garantie<strong>{{x.plan?.manualCaution?'Gérée par le propriétaire':x.card?'Fournie':'Non confirmée'}}</strong></div>
    </div>
+   <section style="border:1px solid #c5dbd2;padding:1rem;border-radius:12px;background:#f4faf7;font-variant-numeric:tabular-nums;margin:1rem 0">
+    <h3>Récapitulatif financier du propriétaire</h3>
+    <p *ngIf="x.financeBusy" role="status"><progress aria-label="Chargement"></progress> Vérification des versements…</p>
+    <p *ngIf="x.financeError" role="alert">Récapitulatif indisponible. Vérifiez les données de la réservation ou réessayez.</p>
+    <ng-container *ngIf="x.finance as fin">
+     <ng-container *ngIf="fin.legacy; else gdSplitFinance">
+      <p>Réservation sans échéancier · seules les données enregistrées sont disponibles.</p>
+      <div>Frais Stripe connus · {{gdMoney(fin.fee,x,true)}}</div>
+      <div>{{fin.sent?'Net versé enregistré':'Net prévu'}} · {{gdMoney(fin.net,x,true)}}</div>
+      <div>Espèces reçues hors caution · {{gdMoney(fin.cash,x,true)}}</div>
+     </ng-container>
+     <ng-template #gdSplitFinance>
+      <p>Prix hors caution et frais GoDirect · <b>{{gdMoney(fin.gross,x,true)}}</b> · Frais GoDirect à la charge du locataire · {{gdMoney(fin.platformFee,x,true)}}</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px">
+       <div *ngFor="let r of fin.rows" style="background:white;padding:16px;border-radius:12px;overflow-wrap:anywhere">
+        <strong>{{r.second?'2 · Solde en ligne':'1 · À la réservation'}}</strong>
+        <p>{{gdFinanceStates[r.state]}}</p>
+        <div *ngIf="!r.second">Part locataire, frais inclus · {{gdMoney(r.charged,x,true)}}</div>
+        <div>Part propriétaire brute · {{gdMoney(r.gross,x,true)}}</div>
+        <div>Frais Stripe · {{gdMoney(r.fee,x,true)}}</div>
+        <p><b>{{r.state==='sent'||r.state==='direct'?'Net crédité':'Net prévu'}} · {{gdMoney(r.net,x,true)}}</b></p>
+        <small *ngIf="r.date">{{r.date | date:'dd/MM/yyyy HH:mm'}} · </small><small>{{r.ref}}</small>
+       </div>
+      </div>
+      <p *ngIf="fin.cash">{{fin.received?'Espèces reçues':'Espèces à confirmer'}} · <b>{{gdMoney(fin.cash,x,true)}}</b></p>
+      <p *ngIf="fin.other">{{fin.received?'Autres règlements reçus':'Autres règlements à confirmer'}} · <b>{{gdMoney(fin.other,x,true)}}</b></p>
+      <small *ngIf="fin.receivedAt">Réception confirmée le {{fin.receivedAt | date:'dd/MM/yyyy HH:mm'}}</small>
+      <div style="background:#153e35;color:white;border-radius:12px;padding:16px;margin-top:12px">
+       <div>Total des frais Stripe · {{gdMoney(fin.fees,x,true)}}</div>
+       <div *ngIf="fin.review">Total suspendu pendant la vérification.</div>
+       <ng-container *ngIf="!fin.review">
+        <div *ngIf="!fin.complete">Net déjà reçu · {{gdMoney(fin.credited,x,true)}}</div>
+        <strong style="font-size:1.2em">{{fin.complete?'Montant net total reçu':'Montant net total prévu'}} · {{gdMoney(fin.net,x,true)}}</strong>
+        <div *ngIf="fin.net==null">Total disponible après confirmation des paiements et des frais Stripe.</div>
+       </ng-container>
+      </div>
+      <p>Le net reçu inclut les crédits Stripe et les règlements hors ligne confirmés. Les virements bancaires sont suivis dans Stripe.</p>
+     </ng-template>
+    </ng-container>
+    <button type="button" [disabled]="x.financeBusy" (click)="gdLoadFinance(x)">Actualiser les versements</button>
+   </section>
    <p *ngIf="x.refunded">Remboursement · {{gdMoney(x.refunded,x,true)}}</p>
    <p *ngIf="x.due!=null">Frais d’annulation imputés au propriétaire · {{gdMoney(x.due,x,true)}}</p>
    <p *ngIf="x.hold || x.block"><strong>{{x.hold?'Versement suspendu. ':''}}{{x.block?'Nouveaux débits de caution bloqués.':''}}</strong></p>
@@ -171,15 +297,11 @@
  <p *ngIf="schedule.manualCaution">Caution de {{schedule.manualCaution/100 | number:'1.2-2'}} € gérée directement par le propriétaire. Aucune carte demandée pour la caution.</p>
  </section><p *ngIf="x.plan">Réservation · {{x.paid?'Payée':'En attente'}} <span *ngIf="x.plan.online"> · Solde via GoDirect {{x.siteOnlinePaid?'payé':'à régler'}}</span> <span *ngIf="x.plan.external"> · Hors GoDirect {{x.siteExternalPaid?'reçu':'à confirmer'}}</span></p>
    <p *ngIf="!x.plan">État du paiement · {{x.state || (x.paid?'Acompte ou frais réglés':'À vérifier')}}</p>
-   <section *ngIf="x.damage as claim" class="notice">
-    <strong>Demande de débit de caution · {{gdMoney(claim.amountMinor,x,true)}}</strong>
-    <p>{{claim.at | date:'dd/MM/yyyy HH:mm'}} · {{claim.reason}}</p>
-    <p>Vérifiez les justificatifs et l’autorisation du locataire. Clôturer le suivi ne déclenche aucun débit.</p>
-   </section>
+
    <p *ngFor="let c of x.charges">Débit de caution · {{gdMoney(c.amount,x,true)}} · {{c.status}}</p>
    <p *ngIf="x.review">Suivi interne · {{x.review.state==='done'?'Traité':'À vérifier'}} · {{x.review.note}}</p>
    <div class="gd-tools">
-    <button [disabled]="working" (click)="gdReview(x,x.review?.state==='open'?'done':'open')">{{x.review?.state==='open'?'Clôturer le suivi':'Ouvrir un suivi'}}</button>
+    <button *ngIf="!x.damage?.chargeId || x.damage?.chargeStatus==='canceled'" [disabled]="working" (click)="gdReview(x,x.review?.state==='open'?'done':'open')">{{x.review?.state==='open'?'Clôturer le suivi':'Ouvrir un suivi'}}</button>
     <button [disabled]="working" (click)="gdPost({action:'contact',uid:x.ownerId})">Écrire au propriétaire</button>
     <button *ngIf="x.customerId && !['guest','external'].includes(x.customerId)" [disabled]="working" (click)="gdPost({action:'contact',uid:x.customerId})">Écrire au client</button>
     <button *ngIf="x.state==='paid' && x.status==='confirmed'" [disabled]="working" (click)="gdPause(x,'payout')">{{x.hold?'Réautoriser le versement':'Suspendre le versement'}}</button>

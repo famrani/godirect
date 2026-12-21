@@ -28,6 +28,7 @@ export function createContactHandler(sender?:ContactSender,resolveRecipient?:(sl
   res.setHeader('Cache-Control','no-store');const origin=req.get('origin');if(origin&&!contactOriginAllowed(origin))return res.status(403).json({ok:false,code:'origin_not_allowed'});
   const slug=domainAssetId(req.hostname);
   if(slug&&origin&&origin!=='https://'+slug+'.godirect.fr')return res.status(403).json({ok:false,code:'origin_not_allowed'});
+
   const now=Date.now();for(const[k,v]of limits)if(now-v.start>900000)limits.delete(k);const ip=req.ip||req.socket.remoteAddress||'unknown';const bucket=limits.get(ip)||{start:now,count:0};if(limits.size>=10000&&!limits.has(ip)||++bucket.count>5)return res.status(429).json({ok:false,code:'too_many_requests'});limits.set(ip,bucket);
   if(!req.is('application/json'))return res.status(415).json({ok:false,code:'json_required'});
   if(typeof req.body?.website==='string'&&req.body.website.trim())return res.status(202).json({ok:true});

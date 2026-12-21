@@ -1,3 +1,5 @@
+import {gdActiveTypes} from './runtime-firebase';
+import { runtimeFirebaseDatabaseUrl } from './runtime-firebase';
 import {descriptionPlainText} from './listing-description';
 import {mediaObjectUrl} from './media-routes';
 import { Injectable } from '@angular/core';
@@ -27,8 +29,8 @@ export interface ResourceTypeSummary {
 
 @Injectable({ providedIn: 'root' })
 export class ResourceRegistryService {
-  private readonly firebaseUrl = 'https://ailla-poc-default-rtdb.firebaseio.com';
-  private readonly supported = ['boat', 'car', 'property', 'parking', 'pool'];
+  private get firebaseUrl(){return runtimeFirebaseDatabaseUrl();}
+  private readonly supported = gdActiveTypes;
   private readonly labels: Record<string, string> = { boat: 'Boats', car: 'Cars', property: 'Properties', parking: 'Parking', pool: 'Pools' };
 
   constructor(private http: HttpClient) {}
@@ -42,7 +44,7 @@ export class ResourceRegistryService {
   }
 
   private isPublic(asset: any): boolean {
-    return !!asset && asset.published === true && asset.status === 'active' && asset.enabled !== false;
+    return !!asset && this.supported.includes(asset.assetType) && asset.published === true && asset.status === 'active' && asset.enabled !== false;
   }
 
   async listTypes(): Promise<ResourceTypeSummary[]> {
@@ -73,3 +75,5 @@ export class ResourceRegistryService {
   }
   mediaUrl(path?: string): string { return mediaObjectUrl(path || ''); }
 }
+
+// GoDirect Focus 6c active categories

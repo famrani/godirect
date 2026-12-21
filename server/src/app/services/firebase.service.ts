@@ -1,3 +1,4 @@
+import {MessagingKeys,startMessagingKeys} from './gd-p3.js';
 import {storageNamespace} from './storage-namespace.js';
 import { browserFirebaseConfig } from './deployment-config.js';
 import fs from 'fs';
@@ -6,6 +7,7 @@ import admin from 'firebase-admin';
 import { UtilsService } from './utils.service.js';
 
 export class FirebaseService {
+  public gdP3?:MessagingKeys;
   private initialized = false;
   public db!: admin.database.Database;
   public auth!: admin.auth.Auth;
@@ -38,6 +40,18 @@ export class FirebaseService {
 
     // Force a real RTDB operation before the web server starts.
     await this.db.ref('.info/connected').once('value');
+    const indexMode=process.env.GD_MESSAGING_INDEX;
+    if(indexMode==='true'||indexMode==='check'){
+      try{
+        const name='gd-messaging-discovery';
+        const discovery=admin.apps.find(app=>app?.name===name)||admin.initializeApp(admin.app().options,name);
+        const db=discovery.database();
+        startMessagingKeys(this,db,indexMode==='check');
+        // A listener on .info alone may not open the second RTDB connection.
+        void db.ref('messageThreads').limitToFirst(1).once('value')
+          .catch(()=>console.warn('[GoDirect P3] discovery connection unavailable'));
+      }catch{console.warn('[GoDirect P3] setup failed, using P2');}
+    }
     this.initialized = true;
     console.log(`[Firebase] Admin initialized for ${databaseURL}`);
   }

@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../../services/runtime-firebase';
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, from, of } from 'rxjs';
@@ -150,8 +151,7 @@ export class BookingApiService {
   private get collectionPath(): string { return this.resourceContext.scopedPath(this.collectionName); }
   private get pricingModelPath(): string { return this.resourceContext.scopedPath('bnPricingModel'); }
 
-  private readonly restDatabaseUrls = [    'https://ailla-poc-default-rtdb.firebaseio.com',
-  ];
+  private get restDatabaseUrls(){return [runtimeFirebaseDatabaseUrl()];}
 
   private fallbackBookings: AlegriaBooking[] = [];
 

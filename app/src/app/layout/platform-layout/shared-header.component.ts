@@ -1,3 +1,4 @@
+import {gdOwnerDestination} from '../../services/login-destination';
 import { gdText } from '../../services/gd-text-size';
 import {isTestSite} from '../../services/portal-policy';
 import {PushButtonComponent} from '../../workspace/push-button.component';
@@ -108,7 +109,7 @@ export class SharedHeaderComponent implements OnInit {
     const ownerSignup=mode==='signup'&&!customer&&current.startsWith('/owner');
     const returnUrl=this.access.onOwnerSite?current:ownerSignup?'/owner/listings':
       current==='/'?(mode==='signup'?'/locations':undefined):current.startsWith('/')&&!current.startsWith('//')?current:'/locations';
-    void this.router.navigate(['/account/'+mode],{queryParams:{role:current.startsWith('/owner')?'assetOwner':'customer',returnUrl}});
+    void this.router.navigate(['/account/'+mode],{queryParams:{role:gdOwnerDestination(current)?'assetOwner':'customer',returnUrl}});
   }
   profile(){void this.router.navigateByUrl('/account/profile');}
   bookings(){void this.router.navigateByUrl(this.access.isOwner?'/owner/activity/reservations':'/account/bookings');}

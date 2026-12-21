@@ -1,40 +1,40 @@
+
+<section class="gd-question" *ngIf="gdQuestionOnly">
+      <h1>{{frOffer('Contacter le propriétaire','Contact the owner')}}</h1>
+      <p *ngIf="error" role="alert">{{error}}</p>
+      <progress *ngIf="contactLoading || gdQuestionBusy" style="width:100%;height:6px;accent-color:#014b38" aria-label="Chargement"></progress>
+      <strong>{{contactInfo?.assetName}}</strong>
+      <p *ngIf="contactLoading && !gdQuestionBusy" role="status">{{ct(6)}}</p>
+      <form *ngIf="contactInfo && recipientId" (ngSubmit)="gdAskOwner()">
+        <label for="gd-question-text">{{frOffer('Votre message','Your message')}}</label>
+        <textarea id="gd-question-text" name="question" rows="6" maxlength="4000" required
+          [(ngModel)]="gdQuestionText" [disabled]="gdQuestionBusy"
+          [placeholder]="frOffer('Posez votre question, même si vos dates restent à préciser.','Ask a question, even if your dates are still open.')"></textarea>
+        <button type="submit" [disabled]="contactLoading || gdQuestionBusy || !gdQuestionText.trim()">
+          {{gdQuestionBusy ? frOffer('Envoi en cours…','Sending…') : frOffer('Envoyer le message','Send message')}}
+        </button>
+      </form>
+      <a *ngIf="!contactLoading && !recipientId" href="/contact">{{frOffer('Ouvrir le formulaire de contact','Open contact form')}}</a>
+      <a routerLink="/messages">{{frOffer('Tous mes messages','All messages')}}</a>
+    </section>
+<ng-container *ngIf="!gdQuestionOnly">
+<div *ngIf="availabilitySending || sending || contactLoading || openingMessaging || loading || starting || openingThreads > 0 || !!offerAction"
+ class="gd6e-progress" style="position:fixed;inset:0 0 auto;z-index:2147483600;pointer-events:none">
+ <progress aria-hidden="true" style="width:100%;height:6px;display:block;accent-color:#14866e"></progress>
+ <div role="status" aria-live="polite" style="width:fit-content;max-width:90vw;margin:6px auto 0;padding:7px 16px;background:#113f36;color:white;border-radius:22px;box-shadow:0 2px 8px #0002;font-weight:600;font-size:14px">
+ {{ sending ? (gd6eSaving ? frOffer('Envoi en cours…','Sending…') : frOffer('Envoi confirmé · Actualisation…','Sent · Refreshing…')) : availabilitySending ? frOffer('Préparation de la demande…','Preparing request…') : frOffer('Chargement…','Loading…') }}
+ </div>
+</div>
 <app-platform-layout>
-  <main #shell class="messaging-shell gd-inbox-view" [class.contact]="contactMode"><a *ngIf="adminInbox" routerLink="/platform/admin" [queryParams]="{tab:'users'}" style="display:inline-flex;align-self:start;padding:.55rem .85rem;background:#165046;color:white;text-decoration:none;border-radius:9px">Nouveau message · Choisir un utilisateur</a>
-    <p
-      *ngIf="
-        openingMessaging ||
-        loading ||
-        contactLoading ||
-        openingThreads > 0 ||
-        starting ||
-        availabilitySending ||
-        sending ||
-        !!offerAction
-      "
-      class="messaging-loading d-flex align-items-center"
-      role="status"
-    >
-      <span
-        class="spinner-border spinner-border-sm me-2"
-        aria-hidden="true"
-      ></span>
-      {{
-        availabilitySending
-          ? frOffer("Envoi de la demande…", "Sending request…")
-          : sending
-            ? frOffer("Envoi en cours…", "Sending…")
-            : starting
-              ? frOffer(
-                  "Ouverture de la conversation…",
-                  "Opening conversation…"
-                )
-              : offerAction
-                ? frOffer("Traitement en cours…", "Processing…")
-                : frOffer("Chargement de la messagerie…", "Loading messages…")
-      }}
-    </p>
+  <main #shell [class]="availabilityRequest ? 'gd-availability-page' : 'messaging-shell gd-inbox-view'" [class.contact]="contactMode && !availabilityRequest" [style.padding]="availabilityRequest ? '16px 12px calc(24px + var(--gd-mobile-nav-height, 0px))' : null"><a *ngIf="adminInbox" routerLink="/platform/admin" [queryParams]="{tab:'users'}" style="display:inline-flex;align-self:start;padding:.55rem .85rem;background:#165046;color:white;text-decoration:none;border-radius:9px">Nouveau message · Choisir un utilisateur</a>
+    
     <p class="error" *ngIf="error && !offerForm" role="alert">{{ error }}</p>
     <section class="direct-contact" *ngIf="contactMode">
+      <h1 *ngIf="availabilityRequest">{{ frOffer('Demande de disponibilité', 'Availability request') }}</h1>
+      <div *ngIf="availabilityRequest && !contactLoading && !contactInfo">
+        <p *ngIf="!error" role="alert">{{ frOffer('Impossible de charger le contact du propriétaire.', 'Unable to load the owner contact.') }}</p>
+        <button type="button" (click)="retryAvailability()">{{ frOffer('Réessayer', 'Retry') }}</button>
+      </div>
       <h2 class="contact-title">{{ contactInfo?.assetName }}</h2>
       <label *ngIf="contactInfo && !availabilityRequest"
         >{{ ct(1)
@@ -140,8 +140,8 @@
           >
             {{
               language.currentLanguage === "fr"
-                ? "Envoyer la demande"
-                : "Send request"
+                ? (availabilitySending ? "Envoi en cours…" : "Envoyer la demande")
+                : (availabilitySending ? "Sending…" : "Send request")
             }}</button
           ><button
             *ngIf="!availabilityRequest"
@@ -212,21 +212,21 @@
             [attr.aria-expanded]="composeOpen"
             [attr.aria-label]="t(2)"
             [title]="t(2)"
-            (click)="composeOpen = !composeOpen"
+            (click)="toggleComposer(!composeOpen)"
           >
             ✎
           </button>
         </div>
         <section class="new-thread" *ngIf="composeOpen">
           <h2>{{ t(2) }}</h2>
-          <button class="plain" (click)="composeOpen = false">
+          <button class="plain" (click)="toggleComposer(false)">
             {{ ui(7) }}
           </button>
           <label
             >{{ interlocutorCopy(0) }}
             <select
               [ngModel]="interlocutorFilter"
-              (ngModelChange)="changeInterlocutor($event)"
+              (ngModelChange)="chooseGroup($event)"
               [disabled]="
                 loading || starting || sending || !!deleting || !!draft.trim()
               "
@@ -240,11 +240,28 @@
               </option>
             </select>
           </label>
+          <label>
+            {{ language.currentLanguage === 'fr' ? 'Rechercher un destinataire' : 'Find a recipient' }}
+            <input type="search" maxlength="100" autocomplete="off"
+              [placeholder]="language.currentLanguage === 'fr' ? 'Nom, bien, site ou réservation' : 'Name, asset, site or booking'"
+              [ngModel]="recipientQuery" (ngModelChange)="searchRecipients($event)"
+              [disabled]="starting || sending || !!deleting" />
+          </label>
+          <span *ngIf="recipientsBusy" role="status">
+            {{ language.currentLanguage === 'fr' ? 'Recherche en cours…' : 'Searching…' }}
+          </span>
+          <button *ngIf="recipientsError" type="button" (click)="loadRecipients()">
+            {{ language.currentLanguage === 'fr' ? 'Recherche indisponible · Réessayer' : 'Search unavailable · Retry' }}
+          </button>
+          <button *ngIf="recipientsMore && !recipientsError" type="button"
+            [disabled]="recipientsBusy || starting" (click)="loadRecipients(true)">
+            {{ language.currentLanguage === 'fr' ? 'Afficher plus de destinataires' : 'Show more recipients' }}
+          </button>
           <label *ngIf="contextAssets.length > 1 || contextAsset"
             >{{ interlocutorCopy(11) }}
             <select
-              [(ngModel)]="contextAsset"
-              (ngModelChange)="contextIndex = ''"
+              [ngModel]="contextAsset"
+              (ngModelChange)="chooseAsset($event)"
               [disabled]="loading || starting || sending || !!deleting"
             >
               <option value="">{{ interlocutorCopy(12) }}</option>
@@ -263,7 +280,7 @@
               [disabled]="starting || loading || sending || !!deleting"
             >
               <option value="">
-                {{ filteredContexts.length ? "—" : t(8) }}
+                {{ recipientsBusy || recipientsError || filteredContexts.length ? "—" : t(8) }}
               </option>
               <option
                 *ngFor="let c of filteredContexts; trackBy: trackContext"
@@ -296,7 +313,7 @@
         <button
           class="reset"
           *ngIf="contextAsset || interlocutorFilter"
-          (click)="contextAsset = ''; changeInterlocutor('')"
+          (click)="chooseGroup('')"
           [disabled]="!!draft.trim() || sending || starting || !!deleting"
         >
           {{ interlocutorCopy(1) }} ×
@@ -837,6 +854,7 @@
                 </svg>
               </button>
             </div>
+            
             <label class="sr-only" for="message-draft">{{ t(9) }}</label
             ><textarea
               #messageDraft
@@ -861,7 +879,7 @@
                   !!deleting || contactLoading || sending || !draft.trim()
                 "
               >
-                ↑
+                {{ sending ? '…' : '↑' }}
               </button>
             </div>
           </form>
@@ -920,7 +938,7 @@
               · {{ selected.assetId }}
             </p>
           </div>
-          <app-prebooking-summary
+          <app-prebooking-summary data-gd-offer="focus7e"
             [thread]="selected"
             [uid]="uid"
           ></app-prebooking-summary>
@@ -934,7 +952,7 @@
               frOffer("Voir la dernière offre reçue", "View the latest offer")
             }}
           </button>
-          <div class="booking-offer" *ngIf="canOffer">
+          <div class="booking-offer" *ngIf="canOffer && !gdOfferLocked7e && selected?.bookingContext?.status !== 'confirmed'">
             <button
               *ngIf="!offerForm && !pendingOffers.length"
               type="button"
@@ -1037,12 +1055,12 @@
                     required
                 /></label>
               </div>
+              <label *ngIf="gdNeedsGuests">{{ frOffer('Nombre de personnes','Guests') }}
+                <input type="number" name="offerGuests" [(ngModel)]="gdOfferGuests" min="1" max="1000" required step="1" [disabled]="sending" />
+              </label>
               <label
                 >{{ offerBaseLabel }} (EUR)<input
-                  type="number"
-                  min="1"
-                  max="1000000"
-                  step=".01"
+                  type="text" inputmode="decimal" autocomplete="off"
                   name="offerAmount"
                   [(ngModel)]="offer.amount"
                   [disabled]="sending"
@@ -1052,10 +1070,7 @@
                 *ngFor="let line of offerChargeLines; trackBy: trackOfferCharge"
                 >{{ line.label }} (EUR)
                 <input
-                  type="number"
-                  min="0"
-                  max="1000000"
-                  step=".01"
+                  type="text" inputmode="decimal" autocomplete="off"
                   [name]="'offerCharge-' + line.key"
                   [(ngModel)]="offer.charges[line.key]"
                   [disabled]="sending"
@@ -1076,9 +1091,7 @@
                     "Optional discount (EUR)"
                   )
                 }}<input
-                  type="number"
-                  min="0"
-                  step=".01"
+                  type="text" inputmode="decimal" autocomplete="off"
                   name="offerDiscount"
                   [(ngModel)]="offer.discount"
                   [disabled]="sending"
@@ -1091,10 +1104,7 @@
                   )
                 }}
                 <input
-                  type="number"
-                  min="0"
-                  max="1000000"
-                  step=".01"
+                  type="text" inputmode="decimal" autocomplete="off"
                   name="offerCaution"
                   [(ngModel)]="offer.caution"
                   [disabled]="sending"
@@ -1141,7 +1151,8 @@
                   [disabled]="sending"
                 ></textarea>
               </label>
-              <p *ngIf="gdSplitPreview as preview">
+              <p class="error" role="alert" *ngIf="gdOfferProblem as problem">{{ problem }}</p>
+              <p *ngIf="(!gdOfferProblem && gdSplitPreview) as preview">
                 <strong>À la réservation · {{preview.now/100 | currency:'EUR'}}</strong><br>
                 Sur place · {{preview.due/100 | currency:'EUR'}}
               </p>
@@ -1160,7 +1171,7 @@
                   [disabled]="
                     sending ||
                     !!offerAction ||
-                    !offer.start ||
+                    !!gdOfferProblem || !offer.start ||
                     !offer.end ||
                     offer.end <= offer.start ||
                     !offer.amount
@@ -1199,9 +1210,11 @@
       </ng-container>
       <ng-template #choose
         ><section class="empty" *ngIf="!contactMode">
-          <button (click)="composeOpen = true">{{ t(2) }}</button>{{ t(23) }}
+          <button (click)="toggleComposer(true)">{{ t(2) }}</button>{{ t(23) }}
         </section></ng-template
       >
     </div>
   </main></app-platform-layout
 >
+
+</ng-container>

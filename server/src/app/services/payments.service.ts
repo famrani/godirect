@@ -7,6 +7,7 @@ import {PLATFORM_BOOKING_ACCOUNT,stripeBookingOptions} from './booking-fee-polic
 import {stripeReturnOrigin} from './stripe-return-origin.js';
 import {connectedCustomer} from './connected-customer.js';
 import { randomUUID } from 'node:crypto';
+import {bookingPaymentApproved} from './reservation-workflow.js';
 import { cancellationBlocksPayment } from './cancellation.service.js';
 import { ownerStripeTestMode, ownerStripeAccountId, assertOwnerTestAccount } from './owner-stripe-mode.js';
 import { updateExisting } from './existing-transaction.js';
@@ -18,7 +19,27 @@ import { FirebaseService } from './firebase.service.js';
 import { StripeService } from './stripe.service.js';
 import { requireUser } from './stripe-auth.service.js';
 
+// A supervised card entry pays only the same online balance as the renter checkout.
+function gdOnlineDeskBalance(v:any):boolean{
+  if(!v || v.platformBookingFee!==true || v.paymentMode!=='online' || v.platformRental ||
+     v.clickAndBoat || v.externalBooking || v.airbnb || v.cashSettlement || v.financialReviewRequired ||
+     cancellationBlocksPayment(v) || !['confirmed','completed'].includes(v.status) ||
+     v.workflow?.version!==25 || !bookingPaymentApproved(v) || v.paymentStatus==='paid' ||
+     v.workflow.balancePaid || v.workflow.balancePaidProof ||
+     (Number(v.bookingDeposit)!==0 && v.workflow.depositPaid!==true) ||
+     (Number(v.securityDeposit)!==0 && v.workflow.warrantyProvided!==true))return false;
+  const minor=Math.round(Number(v.balanceAmount)*100);
+  if(!Number.isSafeInteger(minor)||minor<=0)return false;
+  if(!v.plan)return !v.acceptedOffer && minor===Math.round(Number(v.rentalAmount)*100);
+  const offer=v.acceptedOffer;
+  const early=ownerStripeTestMode() && v.stripeMode==='test' && v.status==='confirmed' &&
+    offer?.state==='paid' && !!offer.paidIntentId && offer.paidIntentId===v.workflow.depositPaidProof?.intentId &&
+    offerEnabled(v.assetId,v.plan.atBooking) && !v.gdPayoutHold;
+  return v.plan.online===minor && (!!offer?.handoverAt || early) &&
+    !v.acceptedOffer.incident && v.workflow.depositPaid===true;
+}
 function gdDeskBalance(v:any){
+  if(gdOnlineDeskBalance(v))return true;
   const cash=v?.cashSettlement;
   return !!cash?.receivedAt && !cash.rentReturnedAt && v.paymentMode==='cash' &&
     !v.platformBookingFee && !v.platformRental && !v.acceptedOffer && !v.plan && !v.clickAndBoat &&
@@ -28,7 +49,7 @@ function gdDeskBalance(v:any){
     Math.round(Number(v.rentalAmount)*100)-cash.cashMinor===Math.round(Number(v.balanceAmount)*100) &&
     Number(v.balanceAmount)>0;
 }
-const schema=z.object({gdDesk:z.object({type:z.enum(['boat','car','parking','property','pool']),assetId:z.string().regex(/^[a-zA-Z0-9_-]+$/),minor:z.number().int().positive(),currency:z.string().regex(/^[A-Za-z]{3}$/)}).strict().optional(),reconcileHostedFee:z.literal(true).optional(),returnOrigin:z.string().optional(),cancelHostedFee:z.string().uuid().optional(),bookingId:z.string().regex(/^[a-zA-Z0-9_-]+$/),kind:z.enum(['booking_deposit','balance','security_deposit','security_payment'])});
+const schema=z.object({gdDesk:z.object({qr:z.boolean().optional(),type:z.enum(['boat','car','parking','property','pool']),assetId:z.string().regex(/^[a-zA-Z0-9_-]+$/),minor:z.number().int().positive(),currency:z.string().regex(/^[A-Za-z]{3}$/)}).strict().optional(),reconcileHostedFee:z.literal(true).optional(),returnOrigin:z.string().optional(),cancelHostedFee:z.string().uuid().optional(),bookingId:z.string().regex(/^[a-zA-Z0-9_-]+$/),kind:z.enum(['booking_deposit','balance','security_deposit','security_payment'])});
 export class PaymentsService {
   config=async(_req:Request,res:Response)=>{
     ownerStripeTestMode();
@@ -44,7 +65,7 @@ export class PaymentsService {
     res.setHeader('Cache-Control','private, no-store');
     const uid=await requireUser(req,this.firebase);
     const key=z.string().regex(/^[-a-zA-Z0-9_]{1,180}$/);
-    const input=z.object({type:z.enum(['boat','car','property','parking','pool']),assetId:key,bookingId:key,kind:z.enum(['booking_deposit','security_deposit','balance']).optional()}).strict().safeParse(req.body);
+    const input=z.object({type:z.enum(['boat','car','property','parking','pool']),assetId:key,bookingId:key,qrAttempt:z.string().uuid().optional(),cancelBalance:z.string().uuid().optional(),kind:z.enum(['booking_deposit','security_deposit','balance']).optional()}).strict().safeParse(req.body);
     if(!input.success)return res.status(400).json({error:'invalid_booking_scope'});
     const {type,assetId,bookingId,kind='booking_deposit'}=input.data;
     const deposit=kind==='booking_deposit',setup=kind==='security_deposit';
@@ -67,13 +88,22 @@ export class PaymentsService {
     if(!eligible(b)||!(Number(b[price])>0))return review();
     const paid=b.workflow?.[field]===true,prior=b.workflow?.[field+'Proof'];
     if(paid&&(!prior?.intentId||prior.source!=='stripe_retrieve'||b.paymentMessages?.[prior.intentId]))return reply('confirmed');
+    if(input.data.qrAttempt){
+      if(kind!=='balance'||uid!==b.ownerId)return denied();
+      if(b.hostedBalance?.attempt!==input.data.qrAttempt||b.hostedBalance?.role!=='qr')return reply('expired');
+      return reply(await this.stripeSvc.syncHostedBalance(path,b,input.data.cancelBalance));
+    }
+    if(kind==='balance'&&b.hostedBalance){
+      const cancel=b.hostedBalance.role===(uid===b.ownerId?'admin/reservations':'my-bookings')?input.data.cancelBalance:undefined;
+      return reply(await this.stripeSvc.syncHostedBalance(path,b,cancel));
+    }
     if(deposit&&b.platformBookingFee){
       if(b.workflow?.version!==25||b.stripeMode!==mode)return review();
       if(!b.hostedBookingFee?.sessionId)return reply('missing');
       return reply(await this.stripeSvc.reconcileHostedFee(path,b)?'confirmed':'pending');
     }
     if((!setup&&(b.platformRental||deposit&&b.acceptedOffer||b.paymentMode==='cash'&&!(kind==='balance'&&gdDeskBalance(b))))||(!deposit&&b.workflow?.version!==25))return review();
-    const platform=setup&&b.platformBookingFee===true;
+    const platform=b.platformBookingFee===true&&(setup||kind==='balance'&&b.gdBalancePlatform===true);
     const consent=(v:any)=>v.warrantyConsent;
     if(setup&&!consent(b)?.intentId)return reply('missing');
     const records=await bookingPayments(this.firebase,bookingId);
@@ -99,7 +129,7 @@ export class PaymentsService {
       await this.stripeSvc.stripe.paymentIntents.retrieve(id,{expand:['latest_charge']},opts);
     const m=pi.metadata;
     if(pi.id!==id||pi.livemode!==(mode==='live')||('amount' in pi&&(pi.amount!==expected||pi.currency!==currency))||
-       m?.platform!=='godirect'||m.kind!==kind||(m.paymentScope==='platform_booking')!==platform||
+       m?.platform!=='godirect'||m.kind!==kind||(kind==='balance'&&platform&&(m.gdBalancePlatform!=='1'||b.plan?.online!==expected))||(m.paymentScope==='platform_booking')!==platform||
        m.bookingId!==bookingId||m.ownerId!==b.ownerId||m.assetId!==assetId||
        (m.bookingPath?m.bookingPath!==path:!!r.bookingPath)||
        (r.stripeCustomerId&&r.stripeCustomerId!==(typeof pi.customer==='string'?pi.customer:pi.customer?.id)))return review();
@@ -158,7 +188,7 @@ export class PaymentsService {
     let b:any;
     if(desk){
       res.setHeader('Cache-Control','private, no-store');
-      if(p.kind!=='balance'||p.reconcileHostedFee||p.cancelHostedFee||p.returnOrigin)return res.status(400).json({error:'invalid_booking_scope'});
+      if(p.kind!=='balance'||p.reconcileHostedFee||p.cancelHostedFee)return res.status(400).json({error:'invalid_booking_scope'});
       bookingPath='bookings/'+desk.type+'/'+desk.assetId+'/'+p.bookingId;
       b=(await this.firebase.db.ref(bookingPath).once('value')).val();
       if(!permitted(b)||!await matchesSite(this.firebase,String(req.headers.host||''),desk.type,desk.assetId))
@@ -185,8 +215,15 @@ export class PaymentsService {
       if(b.hostedBookingFee?.uid!==uid)return res.json({confirmed:false});
       return res.json({confirmed:await this.stripeSvc.reconcileHostedFee(bookingPath,b)});
     }
+    // Reconciliation and expiration of an existing session do not create a payment.
+    if(!p.cancelHostedFee&&!bookingPaymentApproved(b))
+      return res.status(409).json({error:'owner_approval_required'});
     if(p.kind==='security_deposit'&&b.securityDepositProposal?.status==='pending')return res.status(409).json({error:'security_deposit_proposal_pending'});
-    const platform=b.platformBookingFee===true&&(p.kind==='booking_deposit'||p.kind==='security_deposit');
+    // Keep an early checkout on the same Stripe account even if handover occurs while Elements is open.
+    const deferred=p.kind==='balance'&&!!b.plan&&(!b.acceptedOffer?.handoverAt||b.gdBalancePlatform===true);
+    if(deferred&&(!ownerStripeTestMode()||b.stripeMode!=='test'||b.customerId!==uid||!gdOnlineDeskBalance(b)))
+      return res.status(409).json({error:'balance_payment_not_available'});
+    const platform=b.platformBookingFee===true&&(deferred||p.kind==='booking_deposit'||p.kind==='security_deposit');
     if((b.platformBookingFee||b.clickAndBoat)&&p.kind==='security_payment')return res.status(409).json({error:'security_payment_disabled'});
     if(b.platformBookingFee&&p.kind==='balance'&&(b.paymentMode==='cash'||!['confirmed','completed'].includes(b.status)))return res.status(409).json({error:'balance_payment_not_available'});
     if(platform&&!process.env.STRIPE_PLATFORM_BOOKING_WEBHOOK_SECRET)return res.status(503).json({error:'platform_booking_webhook_not_configured'});
@@ -212,10 +249,10 @@ export class PaymentsService {
       if(ownerStripeTestMode())assertOwnerTestAccount(account,canonicalOwnerId);
       if((account as any).deleted || !(account as any).charges_enabled) return res.status(409).json({error:ownerStripeTestMode()?'stripe_test_account_not_ready':'owner_stripe_charges_not_enabled'});
     }
-    if(b.acceptedOffer&&p.kind==='balance'&&(!b.plan||!b.acceptedOffer.handoverAt||b.acceptedOffer.incident||!b.workflow?.depositPaid))return res.status(409).json({error:'booking_offer_total_required'});
+    if((b.acceptedOffer||b.plan)&&p.kind==='balance'&&(!b.plan||!gdOnlineDeskBalance(b)))return res.status(409).json({error:'booking_offer_total_required'});
     const combined=!!b.acceptedOffer&&p.kind==='booking_deposit';
     let payoutAccount='';
-    if(combined&&!p.cancelHostedFee){
+    if((combined||deferred)&&!p.cancelHostedFee){
       const totalMinor=(b.plan?.atBooking??Math.round((Number(b.rentalAmount)+Number(b.bookingDeposit))*100));
       if(!offerEnabled(b.assetId,totalMinor))return res.status(503).json({error:'booking_offer_not_enabled'});
       payoutAccount=ownerStripeAccountId(owner);
@@ -251,10 +288,17 @@ export class PaymentsService {
     for(const r of existing){if(r?.kind===p.kind&&r?.status==='succeeded')return res.status(409).json({error:'already_completed'});if(r?.kind===p.kind&&r?.status==='canceled')attempt++;}
     const operation=randomUUID();
     const locked=await updateExisting(this.firebase.db.ref(bookingPath),(current:any)=>{
+      if(!bookingPaymentApproved(current))return;
       if(p.kind==='security_deposit'&&current.securityDepositProposal?.status==='pending')return;
       if(desk&&(!permitted(current)||current.customerId!==uid))return;
       if(current?.platformBookingFee!==b.platformBookingFee||!!current.acceptedOffer!==!!b.acceptedOffer)return;
-      if(current?.plan&&p.kind==='balance'&&(!current.acceptedOffer?.handoverAt||current.acceptedOffer.incident||!current.workflow?.depositPaid||current.acceptedOffer.payoutAccount!==accountId))return;
+      if(p.kind==='balance'&&!!current.plan!==!!b.plan)return;
+      if(current.plan&&p.kind==='balance'){
+        if(!gdOnlineDeskBalance(current)||current.customerId!==uid||
+           current.acceptedOffer.payoutAccount!==(deferred?payoutAccount:accountId)||
+           deferred!==(!current.acceptedOffer.handoverAt||current.gdBalancePlatform===true))return;
+        if(deferred)current={...current,gdBalancePlatform:true};
+      }
       if(current?.platformBookingFee&&p.kind==='balance'&&!['confirmed','completed'].includes(current.status))return;
       if(current?.platformRental&&p.kind!=='security_deposit'&&!(current.platformRental.handoverV1&&p.kind==='booking_deposit'))return;
       if(cancellationBlocksPayment(current)||!platform&&current?.paymentMode==='cash'&&!(current.clickAndBoat&&p.kind==='security_deposit')&&(p.kind!=='balance'||!current.cashSettlement||current.cashSettlement.rentReturnedAt))return;
@@ -265,7 +309,7 @@ export class PaymentsService {
     if(locked.missing)return res.status(404).json({error:'booking_not_found'});
     if(!locked.committed)return res.status(409).json({error:'booking_changed_reload_required'});
     try{
-    const metadata={bookingId:String(b.id),bookingPath,kind:p.kind,assetId:String(b.assetId),ownerId:canonicalOwnerId,platform:'godirect',...(platform?{paymentScope:'platform_booking'}:{})};
+    const metadata={bookingId:String(b.id),bookingPath,kind:p.kind,assetId:String(b.assetId),ownerId:canonicalOwnerId,platform:'godirect',...(deferred?{gdBalancePlatform:'1'}:{}),...(platform?{paymentScope:'platform_booking'}:{})};
     const warranty=p.kind==='security_deposit';const options=stripeBookingOptions(accountId);
     const requestOptions: [options?: typeof options] = Object.keys(options).length ? [options] : [];
     const pending=existing.filter(r=>r.kind===p.kind&&r.status!=='canceled'&&r.status!=='succeeded');
@@ -273,12 +317,89 @@ export class PaymentsService {
     let pi:any=null;
     if(pending.length){
       const previous=pending[0];
-      if(desk&&(previous.customerUid!==uid||previous.bookingPath!==bookingPath||previous.ownerId!==actor||previous.stripeConnectedAccountId!==accountId))return res.status(409).json({error:'payment_scope_mismatch'});
+      if((desk||p.kind==='balance'&&b.platformBookingFee)&&(previous.customerUid!==uid||previous.bookingPath!==bookingPath||previous.ownerId!==canonicalOwnerId||previous.stripeConnectedAccountId!==accountId))return res.status(409).json({error:'payment_scope_mismatch'});
       const previousId=String(previous.stripePaymentIntentId||previous.id||'');
       pi=warranty?await this.stripeSvc.stripe.setupIntents.retrieve(previousId,{},...requestOptions):await this.stripeSvc.stripe.paymentIntents.retrieve(previousId,{},...requestOptions);
       if(['succeeded','processing','requires_capture'].includes(pi.status))return res.status(409).json({error:'payment_confirmation_pending'});
       if(pi.status==='canceled'&&!hosted)return res.status(409).json({error:'payment_cancellation_pending'});
       if(Object.entries(metadata).some(([key,value])=>pi.metadata?.[key]!==value)||(!warranty&&(pi.amount!==Math.round(Number(amount)*100)||pi.currency!==String(b.currency||'eur').toLowerCase())))return res.status(409).json({error:'payment_scope_mismatch'});
+    }
+    if(p.kind==='balance'){
+      res.setHeader('Cache-Control','private, no-store');
+      const host=String(req.headers.host||'').toLowerCase();
+      const origin=p.returnOrigin==='https://'+host&&/^[-a-z0-9]+\.godirect\.fr$/.test(host)&&domainAssetId(host)&&
+        await matchesSite(this.firebase,host,b.assetType,b.assetId)
+        ? 'https://'+host
+        : await stripeReturnOrigin(this.firebase,canonicalOwnerId,p.returnOrigin||'',process.env.FRONTEND_URL||'');
+      const ref=this.firebase.db.ref(bookingPath);
+      const sessions=this.stripeSvc.stripe.checkout.sessions;
+      const minor=Math.round(Number(amount)*100),currency=String(b.currency).toLowerCase();
+      const conflict=()=>res.status(409).json({error:'payment_confirmation_pending'});
+      if(!/^bookings\/(boat|car|property|parking|pool)\/[\w-]+\/[\w-]+$/.test(bookingPath)||
+         !Number.isSafeInteger(minor)||minor<1||b.customerId!==uid)return conflict();
+      // Retire an unconfirmed Elements intent before issuing a hosted checkout.
+      if(pi){
+        if(!['requires_payment_method','requires_confirmation'].includes(pi.status))return conflict();
+        const canceled=await this.stripeSvc.stripe.paymentIntents.cancel(pi.id,{},...requestOptions);
+        if(canceled.status!=='canceled')return conflict();
+        await updateExisting(this.firebase.db.ref('payments/'+pi.id),v=>({...v,status:'canceled'}));
+      }
+      const old=locked.snapshot.val().hostedBalance;
+      const role=desk?.qr?'qr':desk?'admin/reservations':'my-bookings';
+      const response=(url:string,flow:any)=>res.json({url,...(role==='qr'?{attempt:flow.attempt,expiresAt:flow.expiresAt}:{})});
+      if(old&&(old.accountId!==accountId||old.uid!==uid||old.minor!==minor||old.currency!==currency))return conflict();
+      if(old?.sessionId){
+        let prior=await sessions.retrieve(old.sessionId,{},...requestOptions);
+        if(prior.status==='open'&&prior.url&&old.role===role&&old.origin===origin)return response(prior.url,old);
+        // Only switch devices/roles after Stripe confirms the old checkout cannot be paid.
+        if(prior.status==='open')prior=await sessions.expire(old.sessionId,{},...requestOptions);
+        if(prior.status!=='expired')return conflict();
+      }
+      const now=Math.floor(Date.now()/1000);
+      const flow=old&&!old.sessionId&&old.expiresAt>now?old:{
+        attempt:randomUUID(),accountId,uid,minor,currency,role,origin,expiresAt:now+(desk?.qr?2100:3600)
+      };
+      if(flow.role!==role||flow.origin!==origin)return conflict();
+      const reserve=await updateExisting(ref,v=>{
+        if(v.hostedBalance?.attempt!==old?.attempt||v.hostedBalance?.sessionId!==old?.sessionId||
+           v.workflow?.balancePaid||v.workflow?.balancePaidProof||!bookingPaymentApproved(v)||cancellationBlocksPayment(v)||
+           v.financialReviewRequired||v.status!==b.status||v.customerId!==uid||v.ownerId!==canonicalOwnerId||
+           v.balanceAmount!==b.balanceAmount||v.currency!==b.currency||v.acceptedOffer?.incident||
+           (desk&&!permitted(v))||(v.plan&&!gdOnlineDeskBalance(v)))return;
+        return {...v,hostedBalance:flow,checkoutOperations:{...v.checkoutOperations,hostedBalance:true}};
+      });
+      if(!reserve.committed)return conflict();
+      const back=new URL('/'+b.assetType+'/'+b.assetId+'/'+role,origin);
+      back.searchParams.set('bookingId',b.id);
+      back.searchParams.set('balanceCheckout','returned');
+      const success_url=back.href;
+      back.searchParams.set('balanceCheckout','canceled');
+      back.searchParams.set('balanceAttempt',flow.attempt);
+      const tags={...metadata,gdHostedBalance:flow.attempt};
+      const session=await sessions.create({
+        mode:'payment',payment_method_types:['card'],expires_at:flow.expiresAt,
+        // The paying phone must never be redirected to the owner's authenticated workspace.
+        success_url:desk?.qr?origin+'/api/payments/qr-return':success_url,
+        cancel_url:desk?.qr?origin+'/api/payments/qr-return?cancel=1':back.href,metadata:tags,payment_intent_data:{metadata:tags},
+        line_items:[{quantity:1,price_data:{currency,unit_amount:minor,
+          product_data:{name:'Solde de location GoDirect · GD-'+String(b.id).slice(-8)}}}]
+      },{...options,idempotencyKey:'gd-balance-checkout-'+flow.attempt}).catch(async (err:any)=>{
+        if(err?.type==='StripeInvalidRequestError'&&err?.statusCode===400){
+          await updateExisting(ref,v=>{
+            if(v.hostedBalance?.attempt!==flow.attempt||v.hostedBalance.sessionId)return;
+            const checkoutOperations={...v.checkoutOperations};
+            delete checkoutOperations.hostedBalance;
+            return {...v,checkoutOperations,hostedBalance:null};
+          });
+        }
+        throw err;
+      });
+      const saved=await updateExisting(ref,v=>{
+        if(v.hostedBalance?.attempt!==flow.attempt||v.workflow?.balancePaid)return;
+        return {...v,hostedBalance:{...flow,sessionId:session.id}};
+      });
+      if(!saved.committed||session.status!=='open'||!session.url)return conflict();
+      return response(session.url,flow);
     }
     if(hosted){
       if(pi&&pi.status!=='canceled'){
@@ -303,7 +424,7 @@ export class PaymentsService {
         const priorAttempt=flow?.attempt;
         const proposed={attempt:randomUUID(),origin,expiresAt:Math.floor(Date.now()/1000)+3600,uid,...(combined?{payoutAccount}:{})};
         const reserved=await updateExisting(ref,current=>{
-          if(current.workflow?.depositPaid||cancellationBlocksPayment(current)||
+          if(!bookingPaymentApproved(current)||current.workflow?.depositPaid||cancellationBlocksPayment(current)||
               current.hostedBookingFee?.attempt!==priorAttempt)return;
           return {...current,hostedBookingFee:proposed,checkoutOperations:{...current.checkoutOperations,hostedBookingFee:true}};
         });
@@ -344,7 +465,7 @@ export class PaymentsService {
       // Preserve the previous idempotency recipe. Attach the Customer before returning to Elements.
       pi=warranty
        ?await this.stripeSvc.stripe.setupIntents.create({customer:customer.id,usage:'off_session',payment_method_types:['card'],metadata},{...options,idempotencyKey:`gd25:${idempotencyScope}:warranty:${attempt}`})
-       :await this.stripeSvc.stripe.paymentIntents.create({amount:Math.round(Number(amount)*100),currency:String(b.currency||'eur').toLowerCase(),automatic_payment_methods:{enabled:true},metadata},{...options,idempotencyKey:`gd25:${idempotencyScope}:${p.kind}:${Math.round(Number(amount)*100)}:${attempt}`});
+       :await this.stripeSvc.stripe.paymentIntents.create({amount:Math.round(Number(amount)*100),currency:String(b.currency||'eur').toLowerCase(),...(deferred?{payment_method_types:['card']}:{automatic_payment_methods:{enabled:true}}),metadata},{...options,idempotencyKey:`gd25:${idempotencyScope}:${p.kind}:${Math.round(Number(amount)*100)}:${attempt}`});
     }
     if(['succeeded','processing','requires_capture'].includes(pi.status))return res.status(409).json({error:'payment_confirmation_pending'});
     if(pi.status==='canceled')return res.status(409).json({error:'payment_cancellation_pending'});
@@ -352,8 +473,7 @@ export class PaymentsService {
       if(pi.customer&&(typeof pi.customer==='string'?pi.customer:pi.customer.id)!==customer.id)return res.status(409).json({error:'stripe_customer_scope_mismatch'});
       pi=await this.stripeSvc.stripe.paymentIntents.update(pi.id,{customer:customer.id,receipt_email:customer.email},...requestOptions);
     }else if((typeof pi.customer==='string'?pi.customer:pi.customer?.id)!==customer.id)return res.status(409).json({error:'stripe_customer_scope_mismatch'});
-    if(desk&&(pi.setup_future_usage||!pi.payment_method_types?.includes('card')||pi.status!=='requires_payment_method'))
-      return res.status(409).json({error:'payment_confirmation_pending'});
+
     const paymentId=pi.id;
     const payment={id:paymentId,stripeMode,bookingId:b.id,bookingPath,ownerId:canonicalOwnerId,assetId:b.assetId,customerUid:uid,stripeCustomerId:customer.id,customerEmail:customer.email,kind:p.kind,amount:Number(amount),currency:String(b.currency||'eur').toLowerCase(),stripePaymentIntentId:pi.id,stripeConnectedAccountId:accountId,goDirectCommissionAmount:0,goDirectCommissionPercent:0,...(platform&&p.kind==='booking_deposit'?{goDirectBookingFeeAmount:Number(amount)}:{}),status:pi.status,createdAt:new Date().toISOString()};
     await this.firebase.db.ref(`payments/${paymentId}`).transaction((old:any)=>{
@@ -362,7 +482,7 @@ export class PaymentsService {
       return {...old,customerUid:uid,stripeCustomerId:customer.id,customerEmail:customer.email};
     },undefined,false);
     await this.firebase.db.ref(`paymentsByBooking/${b.id}/${paymentId}`).set(true);
-    return res.json({clientSecret:pi.client_secret,connectedAccountId:platform?null:accountId,paymentId,mode:warranty?'setup':'payment',stripeMode});
+    return res.json({clientSecret:pi.client_secret,connectedAccountId:platform?null:accountId,gdBalancePlatform:deferred,paymentId,mode:warranty?'setup':'payment',stripeMode});
     }finally{
       await updateExisting(this.firebase.db.ref(bookingPath),(current:any)=>{const operations={...(current.checkoutOperations||{})};delete operations[operation];return {...current,checkoutOperations:operations};});
     }

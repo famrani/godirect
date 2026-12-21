@@ -97,15 +97,14 @@
   <input [attr.aria-invalid]="profileFieldError('phone') ? 'true' : 'false'" aria-describedby="gd-field-profile-phone" (input)="saved=false"  id="profile-phone" type="tel" autocomplete="tel" name="phone" [(ngModel)]="profile.phone" maxlength="32"><small id="gd-field-profile-phone" class="gd-profile-error" aria-live="polite">{{profileFieldError('phone')}}</small>
     <small class="gd-contact-sms" *ngIf="phoneVerificationOptional===true">{{fr('Optional. If you enter a number, save it and confirm it by SMS.','Téléphone facultatif. Si vous indiquez un numéro, enregistrez-le puis confirmez-le par SMS.')}}</small>
 </label>
-<label>{{t('address')}}<textarea [attr.aria-invalid]="profileFieldError('address') ? 'true' : 'false'" aria-describedby="gd-field-profile-address" (input)="saved=false"  name="address" [(ngModel)]="profile.address" maxlength="1000"></textarea><small id="gd-field-profile-address" class="gd-profile-error" aria-live="polite">{{profileFieldError('address')}}</small></label><label>{{fr('Postcode','Code postal')}}<input [attr.aria-invalid]="profileFieldError('postcode') ? 'true' : 'false'" aria-describedby="gd-field-profile-postcode" (input)="saved=false"  name="postcode" autocomplete="postal-code" [(ngModel)]="profile.postcode" maxlength="12"><small id="gd-field-profile-postcode" class="gd-profile-error" aria-live="polite">{{profileFieldError('postcode')}}</small></label>
-<label>{{fr('City','Ville')}}<input [attr.aria-invalid]="profileFieldError('city') ? 'true' : 'false'" aria-describedby="gd-field-profile-city" (input)="saved=false"  name="city" autocomplete="address-level2" [(ngModel)]="profile.city" maxlength="120"><small id="gd-field-profile-city" class="gd-profile-error" aria-live="polite">{{profileFieldError('city')}}</small></label>
-<p *ngIf="profileValidation" role="status">{{profileValidation}}</p><button [disabled]="loading || !!profileValidation">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
+<gd-address #gdProfile7 [place]="profile" (edited)="saved=false"></gd-address>
+<p *ngIf="profileValidation" role="status">{{profileValidation}}</p><button [disabled]="loading || !!profileValidation || gdProfile7.invalid">{{t('save')}}</button><p *ngIf="saved" role="status">{{t('saved')}}</p></form>
 </ng-container>
 <section *ngIf="createForClient && uid && !needsLogin && !loading" class="booking-revenue">
   <a routerLink="/owner/activity/reservations">{{fr('Back to bookings','Retour aux réservations')}}</a>
   <label>{{fr('Listing','Bien')}}<select [disabled]="clickBoatSaving || airbnbSaving" [ngModel]="entryAsset" (ngModelChange)="setEntryAsset($event)">
     <option value="">{{fr('Choose a listing','Choisir un bien')}}</option>
-    <option *ngFor="let asset of assets" [value]="asset.assetType+'/'+asset.id">{{asset.name}} · {{assetTypeLabel(asset.assetType)}}</option>
+    <option *ngFor="let asset of rentalAssets" [value]="asset.assetType+'/'+asset.id">{{asset.name}} · {{assetTypeLabel(asset.assetType)}}</option>
   </select></label>
   <label *ngIf="entryAsset">{{fr('Booking source','Origine de la réservation')}}<select [ngModel]="entrySource" (ngModelChange)="setEntrySource($event)" [disabled]="clickBoatSaving || airbnbSaving">
     <option value="" disabled>{{fr('Choose a platform','Choisir une plateforme')}}</option>
@@ -195,14 +194,19 @@
   <div>
     <h2 id="booking-revenue-title">{{fr('Net revenue','Revenus nets')}}<ng-container *ngIf="revenue as report"> · {{report.year}}</ng-container></h2>
     <strong class="booking-revenue-total" *ngFor="let total of revenueTotals">{{revenueMajor(total[1],total[0]) | currency:total[0]}}</strong>
-    <p *ngIf="revenueLoading" role="status">{{fr('Loading Stripe transfers…','Chargement des transferts Stripe…')}}</p>
-    <p *ngIf="revenueError" role="alert">{{fr('Could not load revenue. Use Refresh to try again.','Impossible de charger les revenus. Clique sur Actualiser pour réessayer.')}}</p>
+    <p *ngIf="revenueLoading" role="status">{{fr('Loading Stripe transfers…','Chargement des transferts Stripe…')}}
+      <button type="button" (click)="cancelRevenue()">{{fr('Stop loading','Arrêter le chargement')}}</button>
+    </p>
+    <p *ngIf="revenueError" role="alert">{{fr('Revenue unavailable. Your bookings remain accessible.','Revenus indisponibles. Vos réservations restent accessibles.')}}</p>
+    <button type="button" *ngIf="!loading && !error && !revenue && !revenueLoading" (click)="requestRevenue()">
+      {{revenueError?fr('Retry revenue','Réessayer pour les revenus'):fr('Show revenue for all listings','Afficher les revenus de tous les biens')}}
+    </button>
     <p *ngIf="revenue && !revenue.rows.length">{{fr('No confirmed transfers for this year.','Aucun transfert confirmé pour cette année.')}}</p>
     <p *ngIf="revenue">{{fr('Stripe Connect transfers · All listings','Transferts Stripe Connect · Tous les biens')}} <strong *ngIf="revenue.test">{{fr('Stripe test mode','Mode test Stripe')}}</strong></p>
   </div>
   <div class="booking-revenue-actions" *ngIf="revenueYears.length || revenue">
     <label *ngIf="revenueYears.length">{{fr('Year','Année')}}
-      <select [ngModel]="revenueYear" (ngModelChange)="changeRevenueYear($event)">
+      <select [disabled]="loading || revenueLoading" [ngModel]="revenueYear" (ngModelChange)="changeRevenueYear($event)">
         <option *ngFor="let year of revenueYears" [ngValue]="year">{{year}}</option>
       </select>
     </label>
@@ -240,6 +244,15 @@
     decoding="async" (error)="$any($event.target).hidden=true">
   <div>
     <h2>{{bookingAssetName(b)}}</h2><p *ngIf="(b.airbnb || b.externalBooking) as external">{{bookingSource(b)}} · {{external.reference}}</p><p *ngIf="b.clickAndBoat">Click&amp;Boat · {{b.clickAndBoat.reference}}</p><p *ngIf="showReferenceSearch && reservationReference(b) as reference">{{fr('Booking reference','Numéro de réservation')}} <strong>{{reference}}</strong></p>
+    <ng-container *ngIf="owner && !concierge && kind==='payments' && b.ownerId===uid">
+      <section *ngIf="b.damagePayout as p" class="review-card">
+        <strong>{{fr('Damage compensation · Stripe test','Indemnisation des dommages · Stripe test')}}</strong>
+        <p>GD-{{(b.bookingId || b.id).slice(-8)}} · {{fr('Charged','Débité')}} {{p.grossMinor/100 | currency:'EUR'}}</p>
+        <p *ngIf="p.feeMinor!==null">{{fr('Stripe fees','Frais Stripe')}} {{p.feeMinor/100 | currency:'EUR'}} · Net {{p.netMinor/100 | currency:'EUR'}}</p>
+        <strong>{{p.state==='paid'?fr('Transferred to Stripe Connect','Transféré sur Stripe Connect'):p.state==='sending'?fr('Transfer being verified','Transfert en cours de vérification'):fr('Awaiting GoDirect approval','En attente de validation GoDirect')}}</strong>
+        <span *ngIf="p.paidAt"> · {{p.paidAt | date:'dd/MM/yyyy HH:mm'}}</span>
+      </section>
+    </ng-container>
     <p *ngIf="kind!=='payments' && bookingPrice(b) !== null" class="booking-price">
       <strong>{{bookingPrice(b) | currency:(b.currency || 'EUR').toUpperCase()}}</strong>
       <span>{{(b.airbnb || b.externalBooking) ? fr('Recorded net host payout','Versement net saisi') : b.clickAndBoat ? (owner ? fr('Expected amount before direct payment fees','Montant prévu avant frais de paiement direct') : fr('Total renter price','Total locataire')) : !owner && b.platformBookingFee ? fr('including booking fee','frais de réservation inclus') : fr('rental price','prix de la location')}}</span>
@@ -278,9 +291,9 @@
      <small *ngIf="gdRenterCount(b) as count">{{fr('Bookings with you','Réservations chez vous')}} · {{count}}</small>
     </div>
    </div>
-   <div><small>E-mail</small><strong>{{b.customerEmail || fr('Not provided','Non renseigné')}}</strong>
+   <div><small>E-mail</small><strong>{{(b.customerEmail || fr('Not provided','Non renseigné'))}}</strong>
     <a *ngIf="gdRenterContact(b,'email') as mail" [href]="mail">{{fr('Send email','Envoyer un e-mail')}}</a></div>
-   <div><small>{{fr('Phone','Téléphone')}}</small><strong>{{b.customerPhone || fr('Not provided','Non renseigné')}}</strong>
+   <div><small>{{fr('Phone','Téléphone')}}</small><strong>{{(b.customerPhone || fr('Not provided','Non renseigné'))}}</strong>
     <a *ngIf="gdRenterContact(b,'phone') as tel" [href]="tel">{{fr('Call','Appeler')}}</a></div>
    <div *ngIf="b.rental?.guests || b.guests"><small>{{fr('Guests','Personnes')}}</small><strong>{{b.rental?.guests || b.guests}}</strong></div>
    <div *ngIf="b.comments" class="gd-renter-note"><small>{{fr('Booking notes','Commentaire de réservation')}}</small>{{b.comments}}</div>

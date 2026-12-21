@@ -28,6 +28,7 @@
         <input [class.gd-signup-invalid]="!!fieldError(f['country'])" [attr.aria-invalid]="!!fieldError(f['country'])" [attr.aria-describedby]="fieldError(f['country']) ? ('gd-country') : null" class="form-control form-control-sm" formControlName="country" [placeholder]="'auto.login.signup.signup.component.fr' | siteText" /><div class="gd-field-error" *ngIf="fieldError(f['country']) as problem" [id]="'gd-country'" aria-live="polite">{{problem}}</div>
       </div>
 
+      <div class="col-12"><gd-address kind="signup" [place]="gdSignupPlace" [country]="form.get('country')?.value || ''"></gd-address></div>
       <div class="col-md-6">
         <label class="form-label small mb-1">{{ 'auto.login.signup.signup.component.email' | siteText }}</label>
         <input [class.gd-signup-invalid]="!!fieldError(f['email'])" [attr.aria-invalid]="!!fieldError(f['email'])" [attr.aria-describedby]="fieldError(f['email']) ? ('gd-email') : null" type="email" class="form-control form-control-sm" formControlName="email" /><div class="gd-field-error" *ngIf="fieldError(f['email']) as problem" [id]="'gd-email'" aria-live="polite">{{problem}}</div>

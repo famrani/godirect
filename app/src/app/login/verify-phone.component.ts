@@ -1,3 +1,5 @@
+import {AssetAccessService} from '../services/asset-access.service';
+import {portalFor} from '../services/portal-policy';
 import {gdPhonePolicy} from '../services/gd-phone-policy';
 import {CommonModule} from '@angular/common';
 import {HttpClient} from '@angular/common/http';
@@ -73,7 +75,7 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
     return {phoneEntry:query.get('customerEntry'),phoneReturn:query.get('returnUrl')};
   }
   get emailSent(){return this.route.snapshot.queryParamMap.get('emailSent')==='1';}
-  constructor(private store:StoreDbService, private auth:ReservationAuthService, private http:HttpClient,
+  constructor(private gd8Access:AssetAccessService,private store:StoreDbService, private auth:ReservationAuthService, private http:HttpClient,
     private route:ActivatedRoute, private router:Router, private language:LanguageService){}
   copy(fr:string,en:string){return this.language.currentLanguage==='fr'?fr:en;}
   ngOnInit(){void this.load();}
@@ -190,9 +192,28 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
       location.replace(result.url);
       return;
     }
-    const requested=this.route.snapshot.queryParamMap.get('returnUrl');
-    const target=siteReturn(requested,location.hostname,'/account/profile');
-    await this.router.navigateByUrl(/^\/account\/verify-phone(?:[/?#]|$)/.test(target)?'/account/profile':target,{replaceUrl:true});
+    const query=this.route.snapshot.queryParamMap;
+    const requested=query.get('returnUrl');
+    let target=siteReturn(requested,location.hostname,'/account/profile');
+    if(/^\/account\/verify-phone(?:[/?#]|$)/.test(target))target='/account/profile';
+    const portal=portalFor(location.hostname);
+    const ownerRoute=/^\/owner\/(listings|start)\/?(?:[?#]|$)/.test(target);
+    const defaultRoute=['/','/locations','/account/profile'].includes(target)&&query.get('verify')!=='1'&&query.get('role')!=='customer';
+    if((portal==='owner'||portal==='local')&&(ownerRoute||defaultRoute)){
+      const access=this.gd8Access;
+      await access.gd8RefreshAfterPhone(this.uid);
+      if(this.destroyed||this.uid!==access.authenticatedUid)return;
+      if(!access.isPlatformAdmin){
+        if(access.isOwner){
+          access.rememberSiteMode('owner');
+          if(!ownerRoute)target='/owner/listings';
+        }else if(ownerRoute&&!access.isConcierge){
+          // The existing first-listing flow is available to signed-in customers.
+          target='/owner/start';
+        }
+      }
+    }
+    await this.router.navigateByUrl(target,{replaceUrl:true});
   }
   private message(error:unknown):string{
     const code=(error as {code?:string})?.code;

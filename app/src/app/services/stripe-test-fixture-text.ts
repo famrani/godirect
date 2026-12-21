@@ -63,3 +63,15 @@ export const STRIPE_TEST_FIXTURE_TEXT:Record<string,Record<string,string>>={
     "failed": "Не удалось создать аккаунт. Проверьте ошибку сервера и журналы Stripe."
   }
 };
+
+export function gd8TestStripeText(lang:string,consent=false):string{
+ const copy:Record<string,string[]>={
+ fr:["Le compte Stripe de test et son compte bancaire fictif reprendront votre prénom et votre nom d’inscription. Votre e-mail GoDirect sera transmis à Stripe.","J’accepte la création de ce compte de test."],
+ en:["Your Stripe test account and simulated bank account will use your registration name. Your GoDirect email will be sent to Stripe.","I agree to create this test account."],
+ es:["La cuenta de prueba de Stripe y la cuenta bancaria ficticia usarán tu nombre y apellidos de registro. Enviaremos tu correo de GoDirect a Stripe.","Acepto crear esta cuenta de prueba."],
+ it:["Il conto di prova Stripe e il conto bancario simulato useranno il nome e cognome di registrazione. Invieremo la tua email GoDirect a Stripe.","Accetto la creazione di questo conto di prova."],
+ de:["Das Stripe-Testkonto und das fiktive Bankkonto verwenden Ihren Vor- und Nachnamen aus der Registrierung. Ihre GoDirect-E-Mail-Adresse wird an Stripe übermittelt.","Ich stimme der Erstellung dieses Testkontos zu."],
+ nl:["De Stripe-testaccount en de fictieve bankrekening gebruiken je voor- en achternaam bij registratie. Je GoDirect-e-mailadres wordt aan Stripe doorgegeven.","Ik ga akkoord met het aanmaken van dit testaccount."],
+ ru:["Для тестового аккаунта Stripe и фиктивного банковского счёта будут использованы имя и фамилия при регистрации. Ваш адрес электронной почты GoDirect будет передан Stripe.","Я согласен на создание тестового аккаунта."]};
+ return (copy[lang]||copy['en'])[consent?1:0];
+}

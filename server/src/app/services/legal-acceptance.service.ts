@@ -1,3 +1,4 @@
+import {gdVerified} from './registration-phone.js';
 import {legalReleasePublished} from './legal-publication.js';
 import {platformManagement} from './asset-delegation.js';
 import {createHash} from 'node:crypto';
@@ -11,7 +12,7 @@ export function contentLanguage(value:unknown):string{const lang=String(value||'
 export function legalAccepting(published:boolean){return published||(process.env.NODE_ENV!=='production'&&process.env.LEGAL_ALLOW_DRAFT_ACCEPTANCE==='true');}
 export class LegalAcceptanceService{
  constructor(private store:FirebaseService){}
- private async identity(req:Request){const t=/^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];if(!t)throw fail(401,'authentication_required');try{return await this.store.auth.verifyIdToken(t);}catch{throw fail(401,'invalid_authentication');}}
+ private async identity(req:Request){const t=/^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];if(!t)throw fail(401,'authentication_required');try{return (req.method==='GET'?gdVerified(req,this.store,t)?.identity:undefined)??await this.store.auth.verifyIdToken(t);}catch{throw fail(401,'invalid_authentication');}}
  private async bundle(roleValue:unknown,languageValue:unknown){
   const role=legalRole(roleValue),language=contentLanguage(languageValue);
   const legal=(await this.store.db.ref('publicContent/legal').once('value')).val();const releaseId=String(legal?.activeRelease||''),release=legal?.releases?.[releaseId];

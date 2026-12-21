@@ -8,3 +8,33 @@
 @media(max-width:650px){.day-rate,.blocked-label{font-size:10px}.event{line-height:1.2}}
 
 .day.occupied .day-number s { text-decoration: line-through; text-decoration-thickness: 2px; }
+
+.gd-ical{background:#f2faf6;border:1px solid #c1dcd0;border-radius:14px;padding:1rem;margin:1rem 0;color:#153e35}
+.gd-ical fieldset{min-width:0;margin:1rem 0;padding:1rem;border:1px solid #c1dcd0;border-radius:10px;background:white}
+.gd-ical legend{font-weight:700}
+.gd-ical input{display:block;width:100%;padding:.75rem;box-sizing:border-box;margin:.5rem 0}
+.gd-ical button{margin:.25rem .4rem .25rem 0}
+.gd-ical [role=alert]{padding:.75rem;background:#fff2d6;color:#783e12;border-radius:8px}
+
+.gd-grid-tools{scroll-margin-top:145px}
+.month-nav.gd-month-tools{padding:10px;gap:8px;background:#eef6f2;border:1px solid #ceded6;border-radius:12px;margin:12px 0}
+.gd-month-tools h2{flex:1;min-width:0;margin:0;text-align:center;font-size:clamp(15px,2vw,20px)}
+.gd-month-tools form,.gd-month-tools label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0}
+.gd-month-tools input{width:auto;min-width:0;max-width:100%;padding:7px;border-radius:6px;border:1px solid #9db8ad;background:white;color:inherit;font:inherit}
+.gd-month-tools button{min-height:44px;min-width:44px;padding:7px 10px}
+.gd-month-tools button[type=submit]{background:#153e35;color:white}
+@media(max-width:700px){
+ .gd-month-tools form{width:100%}
+ .gd-month-tools label{flex:1;min-width:0;font-size:14px}
+ .gd-month-tools input{width:100%;box-sizing:border-box}
+ .gd-month-tools button:nth-of-type(3){width:100%}
+}
+
+.month-grid .day.gd-past:not(.in-range){background:#ecefed;color:#515e5c}
+.month-grid .day.gd-past:not(.range-edge) .day-number{background:#e2e7e5;color:#485553}
+.day.gd-past .day-rate{color:#566260}
+.day .event.gd-airbnb{background:#ffedef;border-left:3px solid #bc3850;color:#7f2034;font-weight:700}
+.gd-stays{margin:12px 0;padding:12px;background:#f4f8f6;border-radius:10px}
+.gd-stays summary{cursor:pointer;padding:8px 0}
+.gd-period-list{display:flex;gap:6px;flex-wrap:wrap;max-height:230px;overflow:auto}
+.gd-period-list button{text-align:left;overflow-wrap:anywhere;max-width:100%}

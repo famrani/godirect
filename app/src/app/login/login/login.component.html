@@ -9,7 +9,10 @@
   <form class="form-box" [formGroup]="loginForm" (ngSubmit)="loginWithEmail()">
     <h4 class="text-center mb-4">{{ 'login.formTitle' | siteText:'Connexion à Alegria' }}</h4>
 
-    <button *ngIf="signedIn" class="btn btn-primary w-100 mb-3" type="button"
+    <p *ngIf="gdPublicContact"><a href="/contact">{{ 'login.contactWithoutAccount' | siteText:'Contacter le propriétaire sans se connecter' }}</a></p>
+    <p *ngIf="gdExpired" role="alert">Votre session a expiré. Reconnectez-vous avec votre adresse et votre mot de passe actuels.</p>
+    <p *ngIf="gdResumeError" role="alert">{{gdResumeError}} <a *ngIf="accessOwner" href="/owner/activity/reservations">Mes réservations</a></p>
+    <button *ngIf="signedIn && !gdExpired" class="btn btn-primary w-100 mb-3" type="button"
       (click)="continueWithCurrentAccount()" [disabled]="sending">
       {{ 'login.continueCurrentAccount' | siteText:'Continuer avec le compte connecté' }}
     </button>

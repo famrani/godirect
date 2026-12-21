@@ -1,10 +1,18 @@
+import {gd8tWrite} from './gd-publication-write.js';
+import {reviewMessage as gd8nReviewMessage} from './site-review.js';
+import {gdPostalOk} from './gd-postcodes.js';
+import {gdContactReview} from './gd-contact-review.js';
+import {gdPublicLabels,gdThumbnail} from './gd-p5.js';
+import {gdPhoneSummary} from './auth-session.service.js';
+import {workspaceData} from './gd-indexed.js';
 import {gdSyncLoginEmail} from './gd-change-email.js';
 import {gdIdGate,gdWaived,gdPublishChecks,gdIdGatePath} from './owner-identity.service.js';
 import {gdOverview,gdAction,gdPeople,gdAccountAccess} from './admin-operations.js';
 import {siteQueue,reviewSite} from './site-review.js';
 import {gdJoinCustomerSite} from './owner-customers.service.js';
 import {gdDirectoryOwner} from './owner-customers.service.js';
-import {verifiedRegistrationPhone} from './registration-phone.js';
+import {gdStage,gdDuring} from './gd-p2.js';
+import {gdVerified,verifiedRegistrationPhone} from './registration-phone.js';
 import {identityVerified, ownerIdentityPath, ownerIdentityRecord, OwnerIdentityService} from './owner-identity.service.js';
 import {Storage} from '@google-cloud/storage';
 import {storageNamespace,storageObjectPath} from './storage-namespace.js';
@@ -48,36 +56,47 @@ const profileSchema=z.object({
   photos:z.array(z.string().max(2000)).max(20).optional(),photoURL:z.string().max(2000).optional(),
   socialnetwork:z.array(z.object({label:z.string().max(120),url:z.string().max(2000)})).max(20).optional(),
 });
+function gd8SignupName(old:any,input:any,signup:boolean,role:string){
+  if(process.env.STRIPE_OWNER_MODE!=='test'||!signup||role!=='assetOwner'||old?.gd8SignupName||
+     !input.firstname?.trim()||!input.lastname?.trim())return {};
+  return {gd8SignupName:{firstname:input.firstname.trim(),lastname:input.lastname.trim()}};
+}
 export class AccountAccessService {
   constructor(public readonly store:FirebaseService){}
   private async identity(req:Request){
     const token=/^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];
     if(!token)throw fail(401,'authentication_required');
-    try{return await this.store.auth.verifyIdToken(token);}catch{throw fail(401,'invalid_authentication');}
+    try{return gdVerified(req,this.store,token)?.identity ?? await this.store.auth.verifyIdToken(token);}catch{throw fail(401,'invalid_authentication');}
   }
   context=async(req:Request,res:Response)=>{
     const user=await this.identity(req);
-    const profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};
+    const [snapshot,account]=await Promise.all([
+      this.store.db.ref('backendusers/'+user.uid).once('value'),
+      req.query.includePhone==='1'?gdStage(res,'phone',()=>this.store.auth.getUser(user.uid)):null
+    ]);
+    const profile=snapshot.val()||{};
+    const phonePolicy=account?gdPhoneSummary(user,account,snapshot.val()):undefined;
     await gdSyncLoginEmail(this.store,user,profile);
 
     const role=accountRole(profile.role);
     const platformAdmin=platformAdministrator(user,profile);
     const type=String(req.query.type||''),id=String(req.query.id||'');let ownsAsset=false;
-    if(isAssetType(type)&&/^[a-zA-Z0-9_-]+$/.test(id)){
-      const asset=(await this.store.db.ref(assetPath(type,id)).once('value')).val();
-      ownsAsset=asset?.ownerId===user.uid;
-    }
-    const assets=(await this.store.db.ref('assets').once('value')).val()||{},grants=(await this.store.db.ref('assetDelegations').once('value')).val()||{};const delegated=delegatedAssets({assets,assetDelegations:grants},user.uid);const grant=activeDelegation({assets,assetDelegations:grants},user.uid,type,id);const managementPermissions=Object.fromEntries(['content','bookings','customers','payments'].map(p=>[p,(platformAdmin&&p==='content')||ownsAsset||grant?.permissions?.[p]===true]));
     const slug=domainAssetId(String(req.headers.host||''));
+    const {assets,grants,alias}=await gdStage(res,'workspace',()=>gdDuring(this.store,
+      JSON.stringify(['workspace',user.uid,slug||null]),()=>workspaceData(this.store,user.uid,slug)));
+    if(isAssetType(type)&&/^[a-zA-Z0-9_-]+$/.test(id))ownsAsset=assets?.[type]?.[id]?.ownerId===user.uid;
+    const delegated=delegatedAssets({assets,assetDelegations:grants},user.uid);const grant=activeDelegation({assets,assetDelegations:grants},user.uid,type,id);const managementPermissions=Object.fromEntries(['content','bookings','customers','payments'].map(p=>[p,(platformAdmin&&p==='content')||ownsAsset||grant?.permissions?.[p]===true]));
     let ownsSite=false;
     if(slug){
-      const alias=(await this.store.db.ref('assetPrefixes/'+slug).once('value')).val();
       const anchor=assets[alias?.assetType]?.[alias?.assetId];
       const owners=new Set(ASSET_TYPES.flatMap(t=>Object.entries<any>(assets[t]||{}).filter(([key,a])=>key===slug||a?.prefix===slug).map(([,a])=>a?.ownerId).filter(Boolean)));
       const siteOwner=alias?(alias.ownerId&&(!anchor||anchor.ownerId===alias.ownerId)?alias.ownerId:null):owners.size===1?[...owners][0]:null;
       ownsSite=siteOwner===user.uid;
     }
-    res.setHeader('Cache-Control','no-store');return res.json({ownsSite,conciergePermissions:Object.fromEntries(['content','bookings','customers','payments'].map(p=>[p,delegated.some(a=>a.permissions?.[p]===true)])),isConcierge:delegated.length>0,delegatedAssetCount:delegated.length,managementPermissions,uid:user.uid,displayName:String(profile.displayName||[profile.firstname||profile.firstName,profile.lastname||profile.lastName].filter(Boolean).join(' ')||profile.name||profile.username||user.name||user.email||''),role,platformAdmin,ownsAsset,isAssetOwner:role==='assetOwner'||profile.roles?.assetOwner===true||ownsAsset||ASSET_TYPES.some(t=>Object.values<any>(assets[t]||{}).some(a=>a?.ownerId===user.uid)),scope:type&&id?`${type}/${id}`:''});
+    const owner=role==='assetOwner'||profile.roles?.assetOwner===true||ASSET_TYPES.some(t=>Object.values<any>(assets[t]||{}).some(a=>a?.ownerId===user.uid));
+    const roles=[...(platformAdmin?['admin']:[]),...(delegated.length?['concierge']:[]),...(owner?['assetOwner']:[]),'customer'];
+    const accountRoles={uid:user.uid,roles,primaryRole:roles[0],delegatedAssetCount:delegated.length};
+    res.setHeader('Cache-Control','no-store');return res.json({phonePolicy,accountRoles,ownsSite,conciergePermissions:Object.fromEntries(['content','bookings','customers','payments'].map(p=>[p,delegated.some(a=>a.permissions?.[p]===true)])),isConcierge:delegated.length>0,delegatedAssetCount:delegated.length,managementPermissions,uid:user.uid,displayName:String(profile.displayName||[profile.firstname||profile.firstName,profile.lastname||profile.lastName].filter(Boolean).join(' ')||profile.name||profile.username||user.name||user.email||''),role,platformAdmin,ownsAsset,isAssetOwner:role==='assetOwner'||profile.roles?.assetOwner===true||ownsAsset||ASSET_TYPES.some(t=>Object.values<any>(assets[t]||{}).some(a=>a?.ownerId===user.uid)),scope:type&&id?`${type}/${id}`:''});
   };
   gdDecideSite=async(req:Request,res:Response)=>{
     const u=await this.identity(req),p=(await this.store.db.ref('backendusers/'+u.uid).once('value')).val();
@@ -106,6 +125,14 @@ export class AccountAccessService {
   }));
   return res.json(Object.fromEntries(rows));
  };
+  async verifiedChargeAdmin(req:Request){
+    const token=/^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];
+    if(!token)throw fail(401,'authentication_required');
+    const u=await this.store.auth.verifyIdToken(token,true).catch(()=>{throw fail(401,'authentication_required');});
+    const profile=(await this.store.db.ref('backendusers/'+u.uid).once('value')).val();
+    if(!platformAdministrator(u,profile))throw fail(403,'platform_admin_required');
+    return u.uid;
+  }
 gdOperations=async(req:Request,res:Response)=>{
    const u=await this.identity(req),profile=(await this.store.db.ref('backendusers/'+u.uid).once('value')).val();
    if(!platformAdministrator(u,profile))throw fail(403,'platform_admin_required');
@@ -116,7 +143,6 @@ gdOperations=async(req:Request,res:Response)=>{
        throw fail(400,'invalid_waiver');
      const entry={active,reason:note.trim(),by:u.uid,at:new Date().toISOString(),version:randomUUID()};
      const path=gdIdGatePath().split('/')[1];
-     await this.store.db.ref().once('value');
      const result=await this.store.db.ref().transaction((root:any)=>{
        if(root===null)return null;
        if(!platformAdministrator(u,root.backendusers?.[u.uid]||{}))return;
@@ -132,10 +158,11 @@ gdOperations=async(req:Request,res:Response)=>{
        root.gdIdentityWaiverAudit[entry.version]={...entry,uid,mode:path};
        return root;
      },undefined,false);
-     if(!result.committed||result.snapshot.val()?.gdIdentityWaivers?.[path]?.[uid]?.version!==entry.version)throw fail(409,'waiver_changed');
+     if(!result.committed||result.snapshot.child('gdIdentityWaivers/'+path+'/'+uid).val()?.version!==entry.version)throw fail(409,'waiver_changed');
      return res.json({ok:true});
    }
-   if(req.body?.action==='access')return res.json(await gdAccountAccess(this.store,u,req.body));
+   if(['gdSignals','gdResolve'].includes(req.body?.action)){res.setHeader('Cache-Control','no-store');return res.json(await gdContactReview(this.store,u,req.body));}
+if(req.body?.action==='access')return res.json(await gdAccountAccess(this.store,u,req.body));
    return res.json(await gdAction(this.store,u,req.body));
   };
   platformOverview=async(req:Request,res:Response)=>{
@@ -189,28 +216,25 @@ gdOperations=async(req:Request,res:Response)=>{
     const type=String(req.params.type),id=String(req.params.id);if(!isAssetType(type)||!/^[a-zA-Z0-9_-]+$/.test(id))throw fail(400,'invalid_asset_scope');
     const body=z.object({decision:z.enum(['approved','rejected']),revision:z.string().regex(/^[a-f0-9]{64}$/),reason:z.string().trim().max(2000).default(''),reviewDraft:z.boolean().optional(),publish:z.boolean().optional()}).parse(req.body);if(body.decision==='rejected'&&!body.reason)throw fail(400,'rejection_reason_required');
     const target=body.decision==='approved'?(await this.store.db.ref(assetPath(type,id)).once('value')).val():null;
-    const evidence=target?.ownerId&&(body.publish===true||target.published===true)?
+    const evidence=target?.ownerId&&gd8tWants(target)?
       await new OwnerIdentityService(this.store).publicationEvidence(target.ownerId):null;
-    const now=new Date().toISOString(),audit=randomUUID();let error='listing_changed_reload_required';
-    await this.store.db.ref().once('value');
-    const result=await this.store.db.ref().transaction((root:any)=>{if(root===null)return null;if(!platformAdministrator(user,root.backendusers?.[user.uid]||{})){error='platform_admin_required';return;}const a=root.assets?.[type]?.[id];if(!a||a.deletedAt){error='listing_unavailable';return;}if(listingRevision(a)!==body.revision)return;
+    const now=new Date().toISOString(),audit=randomUUID(),gd8nListingKey=this.store.db.ref('messageMessages').push().key!;let error='listing_changed_reload_required';
+    const result=await gd8tWrite(this.store,type,id,(root:any)=>{if(root===null)return null;if(!platformAdministrator(user,root.backendusers?.[user.uid]||{})){error='platform_admin_required';return;}const a=root.assets?.[type]?.[id];if(!a||a.deletedAt){error='listing_unavailable';return;}if(listingRevision(a)!==body.revision)return;
       const current=root.listingModeration?.[type]?.[id];if(moderationView(a,current).status!=='pending'&&body.reviewDraft!==true){error='moderation_not_pending';return;}
-      if((body.publish===true||(body.decision==='approved'&&a.published===true))&&
-         (!evidence || target.ownerId!==a.ownerId || !Object.values(gdPublishChecks(
-           evidence,root.backendusers?.[a.ownerId],ownerIdentityRecord(root,a.ownerId),gdIdGate(root,a.ownerId)
-         )).every(Boolean))){error='owner_identity_required';return;}
-      if(body.decision==='approved'&&(body.publish===true||a.published===true))a.ownerIdentityRequired=true;
-      if(body.publish===true){if(body.decision!=='approved'||!documentSummary(root.publicContent?.documentRequirements,type,a.ownerId,root.assetDocuments?.[type]?.[id]).approved){error='publication_requirements_not_met';return;}a.published=true;a.enabled=true;a.status='active';a.updatedAt=now;}
-      const record={status:body.decision,revision:body.revision,reason:body.reason,publish:body.publish===true,reviewedAt:now,reviewedBy:user.uid,requestedAt:current?.requestedAt||a.createdAt||null,requestedBy:current?.requestedBy||a.ownerId||null};
-      root.listingModeration??={};root.listingModeration[type]??={};root.listingModeration[type][id]=record;root.listingModerationHistory??={};root.listingModerationHistory[type]??={};root.listingModerationHistory[type][id]??={};root.listingModerationHistory[type][id][audit]=record;queueNotification(root,{key:body.revision+'|'+body.decision,kind:'listing.'+body.decision,type,assetId:id,ownerId:a.ownerId,reason:body.reason});return root;
-    },undefined,false);
+      const gd8IdentityHold=gd8tApprove(a,body,evidence,target,root,now);
+      const record={gd8IdentityHold,status:body.decision,revision:body.revision,reason:body.reason,publish:body.decision==='approved'&&a.published===true,reviewedAt:now,reviewedBy:user.uid,requestedAt:current?.requestedAt||a.createdAt||null,requestedBy:current?.requestedBy||a.ownerId||null};
+      root.listingModeration??={};root.listingModeration[type]??={};root.listingModeration[type][id]=record;root.listingModerationHistory??={};root.listingModerationHistory[type]??={};root.listingModerationHistory[type][id]??={};root.listingModerationHistory[type][id][audit]=record;
+      gd8nListing(root,type,id,a,user.uid,current,record,gd8nListingKey);
+      queueNotification(root,{key:body.revision+'|'+body.decision,kind:'listing.'+body.decision,type,assetId:id,ownerId:a.ownerId,reason:body.reason});return root;
+    },user.uid);
     if(!result.committed||!result.snapshot.val()?.listingModeration?.[type]?.[id])throw fail(409,error);
-    res.setHeader('Cache-Control','no-store');return res.json({ok:true});
+    res.setHeader('Cache-Control','no-store');return res.json({ok:true,gd8IdentityHold:result.snapshot.val().listingModeration[type][id].gd8IdentityHold===true});
   };
   accountRoles=async(req:Request,res:Response)=>{
     const user=await this.identity(req),profile=(await this.store.db.ref(`backendusers/${user.uid}`).once('value')).val()||{};
-    const [assetsSnap,grantsSnap]=await Promise.all([this.store.db.ref('assets').once('value'),this.store.db.ref('assetDelegations').once('value')]);
-    const assets=assetsSnap.val()||{},delegated=delegatedAssets({assets,assetDelegations:grantsSnap.val()||{}},user.uid);
+    const {assets,grants}=await gdStage(res,'workspace',()=>gdDuring(this.store,
+      JSON.stringify(['workspace',user.uid,null]),()=>workspaceData(this.store,user.uid)));
+    const delegated=delegatedAssets({assets,assetDelegations:grants||{}},user.uid);
     const admin=platformAdministrator(user,profile),owner=accountRole(profile.role)==='assetOwner'||profile.roles?.assetOwner===true||ASSET_TYPES.some(type=>Object.values<any>(assets[type]||{}).some(a=>a?.ownerId===user.uid));
     const roles=[...(admin?['admin']:[]),...(delegated.length?['concierge']:[]),...(owner?['assetOwner']:[]),'customer'];
     res.setHeader('Cache-Control','no-store');return res.json({uid:user.uid,primaryRole:roles[0],roles,delegatedAssetCount:delegated.length});
@@ -241,6 +265,27 @@ gdOperations=async(req:Request,res:Response)=>{
   }
   getAvatar=async(req:Request,res:Response)=>{
     const u=await this.identity(req);
+    if(req.query.size==='thumb'){
+      res.set('Cache-Control','private, no-store');
+      const avatar=(await this.store.db.ref('profileAvatars/'+u.uid).once('value')).val();
+      if(avatar?.source==='google'){
+        const user=await gdStage(res,'avatarUser',()=>this.store.auth.getUser(u.uid));
+        const url=user.providerData.find(p=>p.providerId==='google.com')?.photoURL||'';
+        return res.json({photo:/^https:\/\/lh[0-9]+\.googleusercontent\.com\/[^\s]+$/.test(url)?url:''});
+      }
+      if(avatar?.source!=='upload')return res.json({photo:''});
+      if(!avatar.objectId)return res.json({photo:avatar.photo||''});
+      let original:Buffer|undefined;
+      const download=async()=>{
+        const [bytes]=await this.avatarFile(u.uid,avatar.objectId).download();
+        original=bytes;
+        return bytes;
+      };
+      const thumb=await gdStage(res,'avatarThumb',()=>gdThumbnail('avatar',
+        [String(storageNamespace()),u.uid,avatar.objectId],download));
+      const data=thumb?.bytes??original??await download();
+      return res.json({photo:'data:'+(thumb?.mime||'image/jpeg')+';base64,'+data.toString('base64')});
+    }
     const [saved,account]=await Promise.all([
       this.store.db.ref('profileAvatars/'+u.uid).once('value'),
       this.store.auth.getUser(u.uid)
@@ -350,7 +395,8 @@ gdOperations=async(req:Request,res:Response)=>{
     const existing=(await ref.once('value')).val();
     const candidate={...existing,...input};
     const addressFields=['address','postcode','city'];
-    const changedAddress=addressFields.some(k=>Object.prototype.hasOwnProperty.call(input,k));
+    const changedAddress=Object.prototype.hasOwnProperty.call(input,'country')||addressFields.some(k=>Object.prototype.hasOwnProperty.call(input,k));
+    if(changedAddress&&!gdPostalOk(candidate))throw fail(400,'invalid_postcode_city');
     for(const key of ['firstname','lastname','phone',...(changedAddress?addressFields:[])]){
       if(!addressFields.includes(key)&&!Object.prototype.hasOwnProperty.call(input,key))continue;
       if(gdProfileIssue(candidate,key))throw fail(400,'invalid_profile_'+key);
@@ -391,8 +437,10 @@ gdOperations=async(req:Request,res:Response)=>{
     const now=Date.now();
     const result=await ref.transaction((old:any)=>{
       // Re-evaluate the stored role on every retry; profile editing must not revoke an administrator.
+      if(changedAddress&&!gdPostalOk({...old,...input}))return;
       const role=accountRole(old?.role)==='admin'?'admin':requested==='admin'?accountRole(old?.role):requested;
       return {...(old||{phoneVerificationRequired:true}),...input,
+        ...gd8SignupName(old,input,req.body?.gdAccountSignup===true,role),
         ...(source&&!old?.gdSignupSource&&!old?.firstname&&!old?.firstName&&!old?.lastname&&!old?.lastName?{gdSignupSource:source}:{}),
         ...(input.phone!==undefined?{pendingPhoneVerification:input.phone&&input.phone!==verifiedPhone?input.phone:null}:{}),
         role,userId:user.uid,email:user.email||old?.email||'',
@@ -404,7 +452,9 @@ gdOperations=async(req:Request,res:Response)=>{
     if(req.body?.gdAccountSignup===true && requested==='customer')
       await gdJoinCustomerSite(this.store,req,user,profile);
     if(accountRole(profile.role)==='assetOwner'){
-      await this.store.db.ref(`owners/${user.uid}`).update({uid:user.uid,status:'active'});
+      if(req.body?.gdAccountSignup===true && existing?.roles?.assetOwner!==true){
+        await gd8tRegister(this.store,user.uid);
+      }else await this.store.db.ref(`owners/${user.uid}`).update({uid:user.uid,status:'active'});
       await ref.child('roles/assetOwner').set(true);
       profile.roles={...(profile.roles||{}),assetOwner:true};
     }
@@ -416,8 +466,13 @@ gdOperations=async(req:Request,res:Response)=>{
   };
   uiContent=async(_req:Request,res:Response)=>{
     res.setHeader('Cache-Control','no-store');
-    const [uiSnapshot,labelSnapshot]=await Promise.all([this.store.db.ref('uiTranslations').once('value'),this.store.db.ref('publicContent/labels').once('value')]);
-    const ui=uiSnapshot.val()||{},labels=labelSnapshot.val()||{};const documentLabels=(await this.store.db.ref('publicContent/documentRequirements/labels').once('value')).val()||{};for(const [lang,copy]of Object.entries<any>(documentLabels)){ui[lang]??={};ui[lang].ui??={};ui[lang].ui.documents=copy;}for(const [lang,copy] of Object.entries<any>(labels)){ui[lang]??={};ui[lang].ui??={};ui[lang].ui.legal={conditions:copy.conditions,faq:copy.faq,contact:copy.contact};}const adminLabels=(await this.store.db.ref('publicContent/legalAdminLabels').once('value')).val()||{};for(const [lang,copy]of Object.entries<any>(adminLabels)){ui[lang]??={};ui[lang].ui??={};ui[lang].ui.legal??={};ui[lang].ui.legal.manage=copy.title;}return res.json(ui);
+    const text=await gdPublicLabels(this.store,async()=>{
+      const [ui,labels,documentLabels,adminLabels]=await Promise.all([
+        'uiTranslations','publicContent/labels','publicContent/documentRequirements/labels','publicContent/legalAdminLabels'
+      ].map(async path=>(await this.store.db.ref(path).once('value')).val()||{}));
+      for(const [lang,copy]of Object.entries<any>(documentLabels)){ui[lang]??={};ui[lang].ui??={};ui[lang].ui.documents=copy;}for(const [lang,copy] of Object.entries<any>(labels)){ui[lang]??={};ui[lang].ui??={};ui[lang].ui.legal={conditions:copy.conditions,faq:copy.faq,contact:copy.contact};}for(const [lang,copy]of Object.entries<any>(adminLabels)){ui[lang]??={};ui[lang].ui??={};ui[lang].ui.legal??={};ui[lang].ui.legal.manage=copy.title;}return ui;
+    });
+    return res.type('application/json').send(text);
   };
 }
 
@@ -443,4 +498,76 @@ function gdProfileIssue(p:any,key:string):string {
   }
  }
  return '';
+}
+
+async function gd8tRegister(store:FirebaseService,uid:string){
+ const db=store.db;
+ const threadId=avatarHash('sha256').update('gd-support/'+uid).digest('hex');
+ const read=async(path:string)=>(await db.ref(path).once('value')).val();
+ const [profiles,ownerUid,registered,thread]=await Promise.all([
+  read('backendusers'),read('owners/'+uid+'/uid'),read('owners/'+uid+'/gd8RegisteredAt'),read('messageThreads/'+threadId)
+ ]);
+ const profile=profiles?.[uid];
+ if(!profile||profile.userId!==uid||accountRole(profile.role)!=='assetOwner'||(ownerUid&&ownerUid!==uid))
+  throw fail(409,'profile_changed_reload_required');
+ if(registered)return;
+ if(thread&&(thread.kind!=='gd_support'||thread.ownerId!==uid||thread.recipientId!==uid||thread.audience!=='management'||thread.assetId!==uid))
+  throw fail(409,'site_thread_conflict');
+ const at=Date.now();
+ const root:any={backendusers:profiles,owners:{[uid]:{uid}}};
+ gd8OwnerNotice(root,uid,profile,at);
+ const base='owners/'+uid+'/';
+ const patch:Record<string,any>={[base+'uid']:uid,[base+'gd8RegisteredAt']:at,
+  ['messageMessages/'+threadId+'/gd-owner-registration']:root.messageMessages[threadId]['gd-owner-registration']};
+ if(!ownerUid)patch[base+'status']='active';
+ for(const [k,v] of Object.entries(root.messageThreads[threadId]))
+  if(!thread||['lastMessageId','lastSenderId','updatedAt','preview','previewDeleted'].includes(k))
+   patch['messageThreads/'+threadId+'/'+k]=v;
+ for(const branch of ['messageSignals','notificationEvents','notificationQueue','notificationPushQueue'])
+  for(const [key,v] of Object.entries(root[branch]||{}))patch[branch+'/'+key]=v;
+ if(!await read(base+'gd8RegisteredAt'))await db.ref().update(patch);
+}
+function gd8OwnerNotice(root:any,uid:string,p:any,at:number){
+ const owner=root.owners[uid];
+ if(owner.gd8RegisteredAt)return;
+ owner.gd8RegisteredAt=at;
+ const threadId=avatarHash('sha256').update('gd-support/'+uid).digest('hex');
+ const label=String([p.firstname||p.firstName,p.lastname||p.lastName].filter(Boolean).join(' ')||p.displayName||'Propriétaire').slice(0,120);
+ const text='Nouveau compte propriétaire · '+label;
+ root.messageThreads??={};root.messageMessages??={};root.messageSignals??={};
+ const thread=root.messageThreads[threadId]??={kind:'gd_support',audience:'management',type:'support',assetId:uid,ownerId:uid,recipientId:uid,recipientName:label,recipientGroup:'owners',title:label,assetName:'GoDirect',createdAt:at};
+ const messages=root.messageMessages[threadId]??={};
+ const key='gd-owner-registration';
+ messages[key]={senderId:uid,senderName:'GoDirect',text,createdAt:at,system:true};
+ Object.assign(thread,{updatedAt:at,lastSenderId:uid,lastMessageId:key,preview:text.slice(0,120),previewDeleted:false});
+ for(const id of Object.keys(root.backendusers||{})){
+   const admin=root.backendusers[id];
+   if(admin&&platformAdministrator({},admin))root.messageSignals[id]={at,nonce:avatarId()};
+ }
+ queueNotification(root,{kind:'owner.registered',type:'owner',assetId:uid,ownerId:uid,actorId:uid,key:uid});
+}
+
+function gd8tWants(a:any){
+ return a.gd8tIntent===true||(a.gd8tIntent==null&&a.published===true);
+}
+function gd8tApprove(a:any,body:any,evidence:any,target:any,root:any,now:string){
+ if(body.decision!=='approved')return false;
+ const wanted=gd8tWants(a);
+ const hold=wanted&&(!evidence||target?.ownerId!==a.ownerId||!Object.values(gdPublishChecks(
+  evidence,root.backendusers?.[a.ownerId],ownerIdentityRecord(root,a.ownerId),gdIdGate(root,a.ownerId)
+ )).every(Boolean));
+ // Publication intent is independent of document validity and administrative suspensions.
+ // listingPublicationIssue still checks those gates on every visibility check.
+ a.published=wanted&&!hold;
+ if(wanted)a.ownerIdentityRequired=true;
+ a.gd8tHold=hold;
+ a.updatedAt=now;
+ return hold;
+}
+function gd8nListing(root:any,type:string,id:string,a:any,actor:string,old:any,r:any,key:string){
+ if(old?.revision===r.revision&&old?.status===r.status&&old?.reason===r.reason&&!!old?.publish===r.publish&&!!old?.gd8IdentityHold===r.gd8IdentityHold)return;
+ const text=(r.status==='approved'?'Annonce validée':'Annonce refusée')+' · '+String(a.name||id).slice(0,120)+
+  (r.status==='rejected'?'\nMotif : '+r.reason+'\nModifiez votre annonce puis soumettez-la de nouveau.':
+   r.gd8IdentityHold?'\nLe contenu est validé. Vérifiez votre compte avant de demander la publication.':'\nLe texte et les photos ont été approuvés. Consultez le statut de publication dans Mes biens.');
+ gd8nReviewMessage(root,type,id,actor,text,key);
 }

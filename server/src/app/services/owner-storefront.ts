@@ -1,3 +1,5 @@
+import {gdActiveTypes} from './asset-paths.service.js';
+import {siteAssets} from './gd-indexed.js';
 import {listingUrl} from './listing-import.js';
 import {clickAndBoatReviewDisplay,listingReviewCards,ratingSummary} from './workspace-feedback.js';
 import {listingPublic} from './listing-billing.service.js';
@@ -28,7 +30,7 @@ function storefrontRatings(sources:any,uid:string,hasClickAndBoat:boolean){
 }
 async function resolveSite(store:any,slug:string){
   const read=async(p:string)=>(await store.db.ref(p).once('value')).val();
-  const [assets,alias]=await Promise.all([read('assets'),read('assetPrefixes/'+slug)]);
+  const alias=await read('assetPrefixes/'+slug),assets=await siteAssets(store,alias,gdActiveTypes);
   const all=types.flatMap(type=>Object.entries<any>(assets?.[type]||{}).map(([id,a])=>({id,type,a})));
   const anchor=alias&&assets?.[alias.assetType]?.[alias.assetId];
   const owners=new Set(all.filter(x=>x.id===slug||x.a.prefix===slug).map(x=>x.a.ownerId).filter(Boolean));
@@ -59,11 +61,13 @@ export function installOwnerStorefront(app:any,store:any){
   }
   if(!uid)return res.status(404).send('Site introuvable.');
   const page=(title:string,body:string)=>res.type('html').send(`<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ${esc(slug)}</title><style>body{margin:0;background:#f8f6f1;color:#173b36;font:1rem/1.6 system-ui}header,main,footer{max-width:66rem;margin:auto;padding:1rem}header,footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem;border-bottom:1px solid #d2dcd4}a{color:#165853}article{background:white;border-radius:12px;padding:1.2rem}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}nav{display:flex;flex-wrap:wrap;gap:1rem}main{min-height:55vh}p{white-space:pre-line}</style><header><a href="/"><strong>${esc(slug)}</strong></a><nav><a href="/">Les biens</a><a href="/account/bookings">Mes réservations</a><a href="/contact">Contact</a></nav></header><main><h1>${esc(title)}</h1>${body}</main><footer><span>© ${new Date().getFullYear()} ${esc(slug)}.godirect.fr powered by <a href="https://godirect.fr">GoDirect.fr</a></span><nav><a href="https://godirect.fr/legal">Conditions générales</a><a href="https://godirect.fr/faq">FAQ</a><a href="/contact">Nous contacter</a></nav></footer></html>`);
-  const rows=all.filter(x=>x.a.ownerId===uid&&!x.a.deletedAt);
+  const rows=all.filter(x=>gdActiveTypes.includes(x.type)&&x.a.ownerId===uid&&!x.a.deletedAt);
   const photo=(a:any)=>{const raw=a.media?.cover||a.media?.gallery?.[0],v=typeof raw==='string'?raw:raw?.path||'';return typeof v==='string'&&/^assets\/[\w/ .-]+$/.test(v)&&!v.includes('..')?'<img loading="lazy" alt="" style="width:100%;max-height:20rem;object-fit:cover;border-radius:8px" src="/api/media/object?path='+esc(encodeURIComponent(v))+'">':'';};
   const detail=(x:any)=>'/bien/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id);
   if(path==='/api/site-home'){const home=await read('owners/'+uid+'/siteHome')||{};const cards=await Promise.all(rows.map(async x=>{if(!await listingPublic(store,x.type,x.id,x.a))return null;const [feedback,external,sources]=await Promise.all([read('backendfeedbacks/'+x.type+'/'+x.id).catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/clickandboat').catch(()=>null),read('externalListingReviews/'+x.type+'/'+x.id+'/sources/'+uid).catch(()=>null)]);const reviews=listingReviewCards(feedback,uid);const image=photo(x.a).match(/src="([^"]+)"/)?.[1];return {name:x.a.name,city:x.a.location?.city||'',headline:x.a.headline||'',image:image||'',base:'/'+encodeURIComponent(x.type)+'/'+encodeURIComponent(x.id),type:x.type,id:x.id,price:storefrontPrice(x.a,x.type),externalRatings:storefrontRatings(sources,uid,!!clickAndBoatReviewDisplay(external)),reviews,rating:ratingSummary(reviews),clickAndBoat:clickAndBoatReviewDisplay(external)};}));const published=cards.filter(Boolean);const featuredCard=published.find(card=>card?.type===alias?.assetType&&card?.id===alias?.assetId&&card?.image)||published.find(card=>card?.image)||null;return res.json({title:home.title||slug,intro:home.intro||'',coverImage:home.coverImage||'',cards:published,featuredCard});}
   const x=rows.find(r=>detail(r)===path);if(!x||!await listingPublic(store,x.type,x.id,x.a))return res.sendStatus(404);
-  return page(x.a.name,`<article>${photo(x.a)}<p>${esc(x.a.description)}</p><a href="/${encodeURIComponent(x.type)}/${encodeURIComponent(x.id)}/home">Disponibilités et réservation sur GoDirect</a></article>`);
+  return page((String(x.a.name||'')),`<article>${photo(x.a)}<p>${esc((String(x.a.description||'')))}</p><a href="/${encodeURIComponent(x.type)}/${encodeURIComponent(x.id)}/home">Disponibilités et réservation sur GoDirect</a></article>`);
  }catch(e){next(e);}});
 }
+
+// GoDirect Focus 6c active categories

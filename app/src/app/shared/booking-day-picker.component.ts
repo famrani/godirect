@@ -72,6 +72,9 @@ export class BookingDayPickerComponent implements OnChanges {
    const events=(data.events||[]).filter((e:any)=>!['cancelled','canceled','rejected','refused'].includes(String(e.status||'').toLowerCase()));
    const occupiedDays=new Set<string>(data.occupiedDays||[]);
    this.unavailable=new Set(cells.filter(c=>occupiedDays.has(c.key)||data.days?.[c.key]?.blocked||events.some((e:any)=>calendarEventOnDay(e,c.key))).map(c=>c.key));
+   if(this.afterStart&&this.assetType==='property')for(const k of data.icalDepartures||[]){
+    if(k>this.after&&!data.days?.[k]?.blocked)this.unavailable.delete(k);
+   }
   }catch{if(request===this.sequence)this.failed=true;}
   finally{if(request===this.sequence)this.loading=false;}
  }

@@ -60,6 +60,10 @@ export class CancellationService {
       if(['capturing','captured','transferring','refunding','transferred'].includes(b.platformRental?.state))throw fail('platform_rental_refund_review_required');
       if(b.ownerId===ownerId&&initiate&&(past||!refundRequestAllowed(b)))throw fail('refund_request_after_start');
       if(b.ownerId!==ownerId||['cancelled','rejected'].includes(b.status)||(!past&&b.status==='completed'))return;
+      // Existing requests and refund retries must remain actionable.
+      if(initiate && !past && b.status!=='confirmed' && !cancellationLocked(b) &&
+         !b.cashCancellationAt && (ownerInitiated || !['pending','approved'].includes(b.cancellationRequestStatus)))
+        throw fail('booking_not_confirmed');
       if(!past&&(b.acceptedOffer?.handoverAt||['transferring','transferred'].includes(b.acceptedOffer?.state)))return;
       if(past&&!cancellationLocked(b))return;
       if(Object.values<any>(b.cashReturns||{}).some(r=>r.state!=='confirmed'))throw fail('cash_return_required');
@@ -118,7 +122,7 @@ export class CancellationService {
       const seen=new Set<string>();
       for(const record of records){
         const id=String(record.stripePaymentIntentId||record.id||'');const account=String(record.stripeConnectedAccountId||'');
-        const platform=account===PLATFORM_BOOKING_ACCOUNT&&b.platformBookingFee===true&&['booking_deposit','security_deposit'].includes(record.kind);
+        const platform=account===PLATFORM_BOOKING_ACCOUNT&&b.platformBookingFee===true&&(['booking_deposit','security_deposit'].includes(record.kind)||record.kind==='balance'&&b.gdBalancePlatform===true);
         if(record.bookingPath!==path||record.ownerId!==ownerId||record.assetId!==b.assetId||!account||(!platform&&!/^acct_[a-zA-Z0-9]+$/.test(account))||! /^(pi|seti)_[a-zA-Z0-9]+$/.test(id))throw fail('cancellation_financial_review_required');
         if(record.stripeMode&&record.stripeMode!==expectedMode)throw fail('booking_stripe_mode_mismatch');
         if(!['booking_deposit','balance','security_deposit','security_payment'].includes(record.kind))throw fail('cancellation_financial_review_required');
@@ -128,6 +132,12 @@ export class CancellationService {
         const requestOptions: [options?: typeof opts] = Object.keys(opts).length ? [opts] : [];
         let intent:any=setup?await this.stripe.setupIntents.retrieve(id,{},...requestOptions):await this.stripe.paymentIntents.retrieve(id,{},...requestOptions);
         if((intent.metadata?.paymentScope==='platform_booking')!==platform||intent.metadata?.kind!==record.kind||setup!==(record.kind==='security_deposit')||intent.livemode!==(expectedMode==='live')||intent.metadata?.platform!=='godirect'||intent.metadata?.bookingPath!==path||intent.metadata?.bookingId!==b.id||intent.metadata?.ownerId!==ownerId)throw fail('cancellation_payment_scope_mismatch');
+        if(platform&&record.kind==='balance'){
+          if(intent.metadata?.gdBalancePlatform!=='1'||intent.amount!==b.plan?.online||intent.livemode)
+            throw fail('cancellation_payment_scope_mismatch');
+          const sent=await this.stripe.transfers.list({transfer_group:'gd-balance-'+id,limit:1});
+          if(b.gdBalanceTransfer||sent.data.length)throw fail('cancellation_transfer_review_required');
+        }
         if(!setup&&intent.metadata?.combinedBookingOffer==='1'){
           if(!platform||id!==b.acceptedOffer?.paidIntentId)throw fail('cancellation_payment_scope_mismatch');
           const transfers=await this.stripe.transfers.list({transfer_group:'gd-offer-'+id,limit:1});

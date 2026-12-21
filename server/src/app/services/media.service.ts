@@ -1,3 +1,4 @@
+import {gdThumbnail} from './gd-p5.js';
 import {storageObjectPath} from './storage-namespace.js';
 import {hasAssetPermission} from './asset-delegation.js';
 import { hostnameMatches } from './asset-domain.js';
@@ -352,6 +353,19 @@ export class MediaService {
         .file(this.getPhysicalPath(tenant, objectPath));
       const [metadata] = await file.getMetadata();
 
+      if(req.query.thumb==='card' && metadata.generation && Number(metadata.size)>0 &&
+         Number(metadata.size)<=8388608 && /^image\/(jpeg|png|webp)$/i.test(String(metadata.contentType))){
+        const generation=String(metadata.generation);
+        const thumb=await gdThumbnail('card',[tenant.bucket,file.name,generation],async()=>{
+          const [data]=await this.storage.bucket(tenant.bucket).file(file.name,{generation}).download();
+          return data;
+        });
+        if(thumb){
+          res.setHeader('Cache-Control','public, max-age=3600, stale-while-revalidate=86400');
+          res.type(thumb.mime).send(thumb.bytes);
+          return;
+        }
+      }
       res.setHeader('Content-Type', metadata.contentType || 'application/octet-stream');
       if (metadata.size) res.setHeader('Content-Length', String(metadata.size));
       if (metadata.etag) res.setHeader('ETag', String(metadata.etag));

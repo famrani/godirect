@@ -18,7 +18,15 @@ export class ListingPublicationGuard implements CanActivateChild{
     const headers=await this.auth.headers();
     const context=await firstValueFrom(this.http.get<any>('/api/me/context',{headers,params:{type,id}}));
     if(context?.scope===type+'/'+id&&(context.ownsAsset===true&&(!differentAsset||context.ownsSite===true)||!differentAsset&&parts.length===4&&context.managementPermissions?.bookings===true))return true;
-   }catch{}
+   }catch(err:any){
+    // A denied scope is never a reason to retry login.
+    const expired=err?.status===401||['auth/user-token-expired','auth/invalid-user-token'].includes(err?.code);
+    if(expired||err?.message==='Connectez-vous pour continuer.'){
+     return this.router.createUrlTree(['/account/login'],{queryParams:{
+      role:'assetOwner',returnUrl:state.url,...(expired?{chooseAccount:'1',expired:'1'}:{})
+     }});
+    }
+   }
    return this.router.createUrlTree(['/__asset_unavailable'],{queryParams:{reason:'management'}});
   }
   // The public landing page needs no Firebase login, including on a fresh dedicated hostname.

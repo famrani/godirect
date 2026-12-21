@@ -1,7 +1,7 @@
 /** Offline fallback. Live copy: uiTranslations/{lang}/ui/discovery. */
 export const DISCOVERY_TEXT:Record<string,Record<string,string>>={
-fr:{eyebrow:'Votre prochaine expérience commence ici',title:'Un lieu, une envie,',titleAccent:'le bien qu’il vous faut.',intro:'Un bateau pour prendre le large, une voiture pour partir, un appartement pour rester. Louez directement auprès de propriétaires.',find:'Trouver une location',publish:'Publier mon bien',manage:'Mes annonces',allTypes:'Tous les types de biens',type:'Quel bien ?',where:'Où ?',address:'Adresse, ville ou quartier',addressHint:'Recherche par ville, quartier ou secteur public. Les adresses exactes restent privées.',start:'Début',end:'Fin',search:'Rechercher',dateHint:'Dates et heures dans votre fuseau horaire. Renseignez les deux champs, ou laissez-les vides pour explorer.',browse:'À chaque envie, son bien',browseIntro:'Cinq façons de profiter, un contact direct avec le propriétaire.',discover:'À découvrir',results:'Résultats de votre recherche',resultOne:'annonce',resultMany:'annonces',availableDates:'Disponible sur la période recherchée',availabilityNote:'La disponibilité est vérifiée à la recherche, puis à nouveau lors de votre demande de réservation.',noResults:'Aucun bien ne correspond à votre recherche',noResultsHint:'Essayez une autre ville, une période différente ou tous les types de biens.',clear:'Effacer les filtres',searchFailed:'Impossible de charger les annonces. Réessayez dans quelques instants.',invalidDates:'Choisissez un début et une fin valides. La fin doit être postérieure au début.',invalidType:'Ce type de bien n’est pas disponible.',invalidLocation:'La localisation ne doit pas dépasser 200 caractères.',view:'Voir le bien',from:'À partir de',day:'jour',night:'nuit',hour:'heure',ownerTitle:'Votre bien mérite de vivre.',ownerIntro:'Bateau, voiture, appartement, parking ou piscine : créez votre annonce, présentez-la et gérez vos réservations au même endroit.',ownerStep1:'Présentez votre bien',ownerStep1Text:'Ajoutez ses photos, ses caractéristiques et sa localisation approximative.',ownerStep2:'Activez votre annonce',ownerStep2Text:'Demandez la publication.',ownerStep3:'Accueillez vos clients',ownerStep3Text:'Gérez les demandes, les acomptes et la garantie depuis votre espace propriétaire.',ownerNote:'La publication passe par la vérification des justificatifs et la modération.',direct:'En direct avec les propriétaires',allFive:'Bateaux · Voitures · Appartements · Parkings · Piscines',offline:'Cette annonce est hors ligne. Retrouvez-la dans votre espace propriétaire.',back:'Retour à l’accueil',artTop:'Changez d’air.'},
-en:{eyebrow:'Your next experience starts here',title:'A place, a plan,',titleAccent:'the right rental.',intro:'A boat to escape, a car to explore, a place to stay. Rent directly from owners.',find:'Find a rental',publish:'List my asset',manage:'My listings',allTypes:'All asset types',type:'What?',where:'Where?',address:'Address, city or neighbourhood',addressHint:'Search public cities, neighbourhoods and areas. Exact addresses remain private.',start:'From',end:'To',search:'Search',dateHint:'Dates and times use your time zone. Enter both, or leave both empty to explore.',browse:'Something for every plan',browseIntro:'Five ways to enjoy, with a direct connection to the owner.',discover:'Explore rentals',results:'Your search results',resultOne:'listing',resultMany:'listings',availableDates:'Available for your selected period',availabilityNote:'Availability is checked during search and checked again when you request a booking.',noResults:'No rentals match your search',noResultsHint:'Try another city, different dates or all asset types.',clear:'Clear filters',searchFailed:'We could not load listings. Please try again shortly.',invalidDates:'Choose a valid start and end. The end must be after the start.',invalidType:'This asset type is unavailable.',invalidLocation:'Location must be 200 characters or fewer.',view:'View rental',from:'From',day:'day',night:'night',hour:'hour',ownerTitle:'Put your asset to good use.',ownerIntro:'Boat, car, apartment, parking space or pool: create your listing and manage bookings in one place.',ownerStep1:'Introduce your asset',ownerStep1Text:'Add photos, features and an approximate location.',ownerStep2:'Activate your listing',ownerStep2Text:'Request publication.',ownerStep3:'Welcome your customers',ownerStep3Text:'Manage requests, deposits and security warranties from your owner account.',ownerNote:'Publication requires document checks and listing review.',direct:'Directly with owners',allFive:'Boats · Cars · Apartments · Parking · Pools',offline:'This listing is offline. Find it in your owner account.',back:'Back to home',artTop:'Go somewhere.'}
+fr:{eyebrow:'Votre prochaine expérience commence ici',title:'Un lieu, une envie,',titleAccent:'le bien qu’il vous faut.',intro:'Louez un bateau ou un logement directement auprès du propriétaire.',find:'Trouver une location',publish:'Publier mon bien',manage:'Mes annonces',allTypes:'Tous les types de biens',type:'Quel bien ?',where:'Où ?',address:'Adresse, ville ou quartier',addressHint:'Recherche par ville, quartier ou secteur public. Les adresses exactes restent privées.',start:'Début',end:'Fin',search:'Rechercher',dateHint:'Dates et heures dans votre fuseau horaire. Renseignez les deux champs, ou laissez-les vides pour explorer.',browse:'À chaque envie, son bien',browseIntro:'Échangez avec le propriétaire avant de réserver.',discover:'À découvrir',results:'Résultats de votre recherche',resultOne:'annonce',resultMany:'annonces',availableDates:'Disponible sur la période recherchée',availabilityNote:'La disponibilité est vérifiée à la recherche, puis à nouveau lors de votre demande de réservation.',noResults:'Aucun bien ne correspond à votre recherche',noResultsHint:'Essayez une autre ville, une période différente ou tous les types de biens.',clear:'Effacer les filtres',searchFailed:'Impossible de charger les annonces. Réessayez dans quelques instants.',invalidDates:'Choisissez un début et une fin valides. La fin doit être postérieure au début.',invalidType:'Ce type de bien n’est pas disponible.',invalidLocation:'La localisation ne doit pas dépasser 200 caractères.',view:'Voir le bien',from:'À partir de',day:'jour',night:'nuit',hour:'heure',ownerTitle:'Votre bien mérite de vivre.',ownerIntro:'Présentez votre bateau ou votre logement et gérez vos réservations au même endroit.',ownerStep1:'Présentez votre bien',ownerStep1Text:'Ajoutez ses photos, ses caractéristiques et sa localisation approximative.',ownerStep2:'Activez votre annonce',ownerStep2Text:'Demandez la publication.',ownerStep3:'Accueillez vos clients',ownerStep3Text:'Gérez les demandes, les acomptes et la garantie depuis votre espace propriétaire.',ownerNote:'La publication passe par la vérification des justificatifs et la modération.',direct:'En direct avec les propriétaires',allFive:'Bateaux · Logements',offline:'Cette annonce est hors ligne. Retrouvez-la dans votre espace propriétaire.',back:'Retour à l’accueil',artTop:'Changez d’air.'},
+en:{eyebrow:'Your next experience starts here',title:'A place, a plan,',titleAccent:'the right rental.',intro:'Rent a boat or a holiday home directly from the owner.',find:'Find a rental',publish:'List my asset',manage:'My listings',allTypes:'All asset types',type:'What?',where:'Where?',address:'Address, city or neighbourhood',addressHint:'Search public cities, neighbourhoods and areas. Exact addresses remain private.',start:'From',end:'To',search:'Search',dateHint:'Dates and times use your time zone. Enter both, or leave both empty to explore.',browse:'Something for every plan',browseIntro:'Talk to the owner before you book.',discover:'Explore rentals',results:'Your search results',resultOne:'listing',resultMany:'listings',availableDates:'Available for your selected period',availabilityNote:'Availability is checked during search and checked again when you request a booking.',noResults:'No rentals match your search',noResultsHint:'Try another city, different dates or all asset types.',clear:'Clear filters',searchFailed:'We could not load listings. Please try again shortly.',invalidDates:'Choose a valid start and end. The end must be after the start.',invalidType:'This asset type is unavailable.',invalidLocation:'Location must be 200 characters or fewer.',view:'View rental',from:'From',day:'day',night:'night',hour:'hour',ownerTitle:'Put your asset to good use.',ownerIntro:'List your boat or holiday home and manage your bookings in one place.',ownerStep1:'Introduce your asset',ownerStep1Text:'Add photos, features and an approximate location.',ownerStep2:'Activate your listing',ownerStep2Text:'Request publication.',ownerStep3:'Welcome your customers',ownerStep3Text:'Manage requests, deposits and security warranties from your owner account.',ownerNote:'Publication requires document checks and listing review.',direct:'Directly with owners',allFive:'Boats · Stays',offline:'This listing is offline. Find it in your owner account.',back:'Back to home',artTop:'Go somewhere.'}
 };
 
 // Publication authentication choice. Firebase values take priority over these fallbacks.
@@ -21,7 +21,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "eyebrow": "Tu próxima experiencia empieza aquí",
     "title": "Un lugar, un plan,",
     "titleAccent": "el alquiler perfecto.",
-    "intro": "Un barco para escapar, un coche para explorar, un alojamiento para quedarse. Alquila directamente a propietarios.",
+    "intro": "Alquila un barco o un alojamiento directamente al propietario.",
     "find": "Buscar alquiler",
     "publish": "Publicar mi bien",
     "manage": "Mis anuncios",
@@ -35,7 +35,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "search": "Buscar",
     "dateHint": "Fechas y horas en tu zona horaria. Rellena ambos campos o déjalos vacíos para explorar.",
     "browse": "Un bien para cada plan",
-    "browseIntro": "Cinco formas de disfrutar, con contacto directo con el propietario.",
+    "browseIntro": "Habla con el propietario antes de reservar.",
     "discover": "Descubrir alquileres",
     "results": "Resultados de tu búsqueda",
     "resultOne": "anuncio",
@@ -55,7 +55,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "night": "noche",
     "hour": "hora",
     "ownerTitle": "Aprovecha tu bien.",
-    "ownerIntro": "Barco, coche, apartamento, aparcamiento o piscina: crea tu anuncio y gestiona reservas en un solo lugar.",
+    "ownerIntro": "Publica tu barco o alojamiento y gestiona las reservas en un solo lugar.",
     "ownerStep1": "Presenta tu bien",
     "ownerStep1Text": "Añade fotos, características y una ubicación aproximada.",
     "ownerStep2": "Activa tu anuncio",
@@ -64,7 +64,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "ownerStep3Text": "Gestiona solicitudes, anticipos y garantías desde tu cuenta de propietario.",
     "ownerNote": "La publicación requiere verificar los documentos y revisar el anuncio.",
     "direct": "Directamente con los propietarios",
-    "allFive": "Barcos · Coches · Apartamentos · Aparcamientos · Piscinas",
+    "allFive": "Barcos · Alojamientos",
     "offline": "Este anuncio está fuera de línea. Encuéntralo en tu cuenta de propietario.",
     "back": "Volver al inicio",
     "artTop": "Cambia de aires."
@@ -73,7 +73,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "eyebrow": "La tua prossima esperienza inizia qui",
     "title": "Un luogo, un progetto,",
     "titleAccent": "il bene giusto.",
-    "intro": "Una barca per evadere, un'auto per esplorare, un alloggio per fermarsi. Noleggia direttamente dai proprietari.",
+    "intro": "Prenota una barca o un alloggio direttamente dal proprietario.",
     "find": "Trova un noleggio",
     "publish": "Pubblica il mio bene",
     "manage": "I miei annunci",
@@ -87,7 +87,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "search": "Cerca",
     "dateHint": "Date e orari nel tuo fuso orario. Compila entrambi i campi o lasciali vuoti per esplorare.",
     "browse": "Un bene per ogni desiderio",
-    "browseIntro": "Cinque modi per divertirsi, in contatto diretto con il proprietario.",
+    "browseIntro": "Parla con il proprietario prima di prenotare.",
     "discover": "Scopri i noleggi",
     "results": "Risultati della ricerca",
     "resultOne": "annuncio",
@@ -107,7 +107,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "night": "notte",
     "hour": "ora",
     "ownerTitle": "Dai valore al tuo bene.",
-    "ownerIntro": "Barca, auto, appartamento, parcheggio o piscina: crea il tuo annuncio e gestisci prenotazioni in un unico posto.",
+    "ownerIntro": "Pubblica la tua barca o il tuo alloggio e gestisci le prenotazioni in un unico spazio.",
     "ownerStep1": "Presenta il tuo bene",
     "ownerStep1Text": "Aggiungi foto, caratteristiche e posizione approssimativa.",
     "ownerStep2": "Attiva il tuo annuncio",
@@ -116,7 +116,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "ownerStep3Text": "Gestisci richieste, acconti e garanzie dal tuo account proprietario.",
     "ownerNote": "La pubblicazione richiede la verifica dei documenti e dell’annuncio.",
     "direct": "Direttamente con i proprietari",
-    "allFive": "Barche · Auto · Appartamenti · Parcheggi · Piscine",
+    "allFive": "Barche · Alloggi",
     "offline": "Questo annuncio è offline. Lo trovi nel tuo account proprietario.",
     "back": "Torna alla home",
     "artTop": "Cambia aria."
@@ -125,7 +125,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "eyebrow": "Ihr nächstes Erlebnis beginnt hier",
     "title": "Ein Ort, ein Plan,",
     "titleAccent": "das passende Mietobjekt.",
-    "intro": "Ein Boot zum Ausspannen, ein Auto zum Erkunden, eine Unterkunft zum Bleiben. Direkt von Eigentümern mieten.",
+    "intro": "Mieten Sie ein Boot oder eine Unterkunft direkt beim Eigentümer.",
     "find": "Mietobjekt finden",
     "publish": "Mein Mietobjekt anbieten",
     "manage": "Meine Inserate",
@@ -139,7 +139,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "search": "Suchen",
     "dateHint": "Datum und Uhrzeit in Ihrer Zeitzone. Beide Felder ausfüllen oder zum Erkunden leer lassen.",
     "browse": "Für jeden Plan das passende Objekt",
-    "browseIntro": "Fünf Möglichkeiten zum Genießen, direkt mit dem Eigentümer.",
+    "browseIntro": "Kontaktieren Sie den Eigentümer vor der Buchung.",
     "discover": "Mietobjekte entdecken",
     "results": "Ihre Suchergebnisse",
     "resultOne": "Inserat",
@@ -159,7 +159,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "night": "Nacht",
     "hour": "Stunde",
     "ownerTitle": "Nutzen Sie Ihr Mietobjekt.",
-    "ownerIntro": "Boot, Auto, Wohnung, Parkplatz oder Pool: Inserat erstellen und Buchungen zentral verwalten.",
+    "ownerIntro": "Inserieren Sie Ihr Boot oder Ihre Unterkunft und verwalten Sie Ihre Buchungen an einem Ort.",
     "ownerStep1": "Mietobjekt vorstellen",
     "ownerStep1Text": "Fotos, Eigenschaften und ungefähren Standort hinzufügen.",
     "ownerStep2": "Inserat aktivieren",
@@ -168,7 +168,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "ownerStep3Text": "Anfragen, Anzahlungen und Kautionen im Eigentümerbereich verwalten.",
     "ownerNote": "Die Veröffentlichung erfordert eine Prüfung der Unterlagen und des Inserats.",
     "direct": "Direkt mit den Eigentümern",
-    "allFive": "Boote · Autos · Wohnungen · Parkplätze · Pools",
+    "allFive": "Boote · Unterkünfte",
     "offline": "Dieses Inserat ist offline. Sie finden es im Eigentümerbereich.",
     "back": "Zur Startseite",
     "artTop": "Mal rauskommen."
@@ -177,7 +177,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "eyebrow": "Je volgende ervaring begint hier",
     "title": "Een plek, een plan,",
     "titleAccent": "het juiste huurobject.",
-    "intro": "Een boot om te ontsnappen, een auto om te ontdekken, een plek om te verblijven. Huur direct van eigenaren.",
+    "intro": "Huur een boot of accommodatie rechtstreeks van de eigenaar.",
     "find": "Een huurobject zoeken",
     "publish": "Mijn object aanbieden",
     "manage": "Mijn advertenties",
@@ -191,7 +191,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "search": "Zoeken",
     "dateHint": "Datums en tijden in je tijdzone. Vul beide velden in of laat beide leeg om te ontdekken.",
     "browse": "Een object voor elk plan",
-    "browseIntro": "Vijf manieren om te genieten, direct in contact met de eigenaar.",
+    "browseIntro": "Neem vóór het boeken contact op met de eigenaar.",
     "discover": "Ontdek huurobjecten",
     "results": "Je zoekresultaten",
     "resultOne": "advertentie",
@@ -211,7 +211,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "night": "nacht",
     "hour": "uur",
     "ownerTitle": "Haal meer uit je object.",
-    "ownerIntro": "Boot, auto, appartement, parkeerplek of zwembad: maak je advertentie en beheer boekingen op één plek.",
+    "ownerIntro": "Plaats uw boot of accommodatie en beheer uw boekingen op één plek.",
     "ownerStep1": "Presenteer je object",
     "ownerStep1Text": "Voeg foto's, kenmerken en een globale locatie toe.",
     "ownerStep2": "Activeer je advertentie",
@@ -220,7 +220,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "ownerStep3Text": "Beheer aanvragen, aanbetalingen en borg vanuit je eigenaarsaccount.",
     "ownerNote": "Voor publicatie worden de documenten en de advertentie gecontroleerd.",
     "direct": "Direct met eigenaren",
-    "allFive": "Boten · Auto's · Appartementen · Parkeerplekken · Zwembaden",
+    "allFive": "Boten · Accommodaties",
     "offline": "Deze advertentie is offline. Je vindt hem in je eigenaarsaccount.",
     "back": "Terug naar startpagina",
     "artTop": "Ga er even uit."
@@ -229,7 +229,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "eyebrow": "Ваше следующее впечатление начинается здесь",
     "title": "Место, желание,",
     "titleAccent": "подходящий объект.",
-    "intro": "Лодка для отдыха, автомобиль для поездок, жильё для проживания. Арендуйте напрямую у владельцев.",
+    "intro": "Арендуйте лодку или жильё напрямую у владельца.",
     "find": "Найти объект аренды",
     "publish": "Разместить объект",
     "manage": "Мои объявления",
@@ -243,7 +243,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "search": "Искать",
     "dateHint": "Даты и время в вашем часовом поясе. Заполните оба поля или оставьте оба пустыми для просмотра.",
     "browse": "Объект для любого плана",
-    "browseIntro": "Пять способов отдохнуть, напрямую с владельцем.",
+    "browseIntro": "Свяжитесь с владельцем до бронирования.",
     "discover": "Смотреть объекты",
     "results": "Результаты поиска",
     "resultOne": "объявление",
@@ -263,7 +263,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "night": "ночь",
     "hour": "час",
     "ownerTitle": "Пусть ваш объект приносит пользу.",
-    "ownerIntro": "Лодка, автомобиль, квартира, парковка или бассейн: создайте объявление и управляйте бронированиями в одном месте.",
+    "ownerIntro": "Разместите объявление об аренде лодки или жилья и управляйте бронированиями в одном месте.",
     "ownerStep1": "Представьте объект",
     "ownerStep1Text": "Добавьте фото, характеристики и приблизительное местоположение.",
     "ownerStep2": "Активируйте объявление",
@@ -272,7 +272,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
     "ownerStep3Text": "Управляйте запросами, предоплатой и обеспечением из кабинета владельца.",
     "ownerNote": "Перед публикацией проверяются документы и объявление.",
     "direct": "Напрямую с владельцами",
-    "allFive": "Лодки · Автомобили · Квартиры · Парковки · Бассейны",
+    "allFive": "Лодки · Жильё",
     "offline": "Объявление скрыто. Найдите его в кабинете владельца.",
     "back": "На главную",
     "artTop": "Смените обстановку."
@@ -281,7 +281,7 @@ const COMPLETE_DISCOVERY:Record<string,Record<string,string>>={
 for(const [language,copy]of Object.entries(COMPLETE_DISCOVERY))DISCOVERY_TEXT[language]={...DISCOVERY_TEXT[language],...copy};
 
 // Direct rental campaign. Editable at uiTranslations/{lang}/ui/discovery.
-const DIRECT_RENTAL_COPY:Record<string,Record<string,string>>={"fr": {"directEyebrow": "La location, directement entre vous", "directTitle": "Vous connaissez le bien.", "directAccent": "Passez GoDirect.", "directIntro": "Une voiture déjà louée, un appartement où vous aimez revenir, un bateau et son propriétaire que vous connaissez : retrouvez son site GoDirect et réservez directement auprès de lui.", "directTypes": "Voitures · Parkings · Appartements et maisons · Bateaux · Piscines", "directBadge": "0 % de commission GoDirect sur les locations", "directFees": "Le client paie 5 % de frais de réservation à GoDirect en plus du prix de la location.", "directArt": "Votre prochaine location. En direct.", "directHeading": "Vous vous connaissez déjà ? Gardez le contact.", "directText": "Quand vous connaissez déjà le bien et son propriétaire, GoDirect vous permet de réserver auprès de lui, sans repasser par une plateforme qui prélève une commission sur la réservation.", "directStep1": "Retrouvez le bien", "directStep1Text": "Ouvrez le lien GoDirect partagé par le propriétaire ou recherchez son annonce.", "directStep2": "Réservez en direct", "directStep2Text": "Consultez les photos, le prix et les disponibilités, puis envoyez votre demande au propriétaire.", "directStep3": "Payez au propriétaire", "directStep3Text": "Les paiements en ligne sont traités par Stripe sur le compte connecté du propriétaire. GoDirect ne prélève aucune commission sur la location."}, "en": {"directEyebrow": "Rent directly from the owner", "directTitle": "Know the rental?", "directAccent": "GoDirect.", "directIntro": "A car you have rented before, an apartment you love returning to, a boat and an owner you know: find their GoDirect website and book directly with them.", "directTypes": "Cars · Parking spaces · Apartments and houses · Boats · Pools", "directBadge": "0% GoDirect commission on rentals", "directFees": "The customer pays GoDirect a 5% booking fee on top of the rental price.", "directArt": "Your next rental. Direct.", "directHeading": "Already know each other? Stay connected.", "directText": "When you already know the rental and its owner, GoDirect lets you book directly without returning to a platform that charges a booking commission.", "directStep1": "Find the rental", "directStep1Text": "Open the GoDirect link shared by the owner or search for their listing.", "directStep2": "Book directly", "directStep2Text": "View photos, prices and availability, then send your request to the owner.", "directStep3": "Pay the owner", "directStep3Text": "Online payments are processed by Stripe on the owner’s connected account. GoDirect takes no rental commission."}, "es": {"directEyebrow": "Alquila directamente al propietario", "directTitle": "¿Ya conoces el alojamiento o vehículo?", "directAccent": "Pásate a GoDirect.", "directIntro": "Un coche que ya has alquilado, una casa a la que te gusta volver, un barco y un propietario que conoces: encuentra su web GoDirect y reserva directamente.", "directTypes": "Coches · Aparcamientos · Apartamentos y casas · Barcos · Piscinas", "directBadge": "0 % de comisión GoDirect en alquileres", "directFees": "El cliente paga a GoDirect un 5 % adicional sobre el precio del alquiler.", "directArt": "Tu próximo alquiler. Directo.", "directHeading": "¿Ya os conocéis? Seguid en contacto.", "directText": "Si ya conoces el bien y su propietario, reserva directamente con GoDirect sin volver a una plataforma que cobre comisión por reserva.", "directStep1": "Encuentra el bien", "directStep1Text": "Abre el enlace GoDirect del propietario o busca su anuncio.", "directStep2": "Reserva directamente", "directStep2Text": "Consulta fotos, precios y disponibilidad y envía tu solicitud al propietario.", "directStep3": "Paga al propietario", "directStep3Text": "Stripe procesa los pagos en la cuenta conectada del propietario. GoDirect no cobra comisión por el alquiler."}, "it": {"directEyebrow": "Affitta direttamente dal proprietario", "directTitle": "Conosci già il bene?", "directAccent": "Passa a GoDirect.", "directIntro": "Un’auto già noleggiata, una casa dove ami tornare, una barca e un proprietario che conosci: trova il suo sito GoDirect e prenota direttamente.", "directTypes": "Auto · Parcheggi · Appartamenti e case · Barche · Piscine", "directBadge": "0% di commissioni GoDirect sugli affitti", "directFees": "Il cliente paga a GoDirect il 5% in aggiunta al prezzo del noleggio.", "directArt": "Il prossimo noleggio. Diretto.", "directHeading": "Vi conoscete già? Restate in contatto.", "directText": "Se conosci già il bene e il proprietario, prenota con GoDirect senza tornare su una piattaforma che applica commissioni sulla prenotazione.", "directStep1": "Trova il bene", "directStep1Text": "Apri il link GoDirect del proprietario o cerca il suo annuncio.", "directStep2": "Prenota direttamente", "directStep2Text": "Consulta foto, prezzi e disponibilità e invia una richiesta al proprietario.", "directStep3": "Paga il proprietario", "directStep3Text": "Stripe elabora i pagamenti sul conto connesso del proprietario. GoDirect non trattiene commissioni sull’affitto."}, "de": {"directEyebrow": "Direkt beim Eigentümer mieten", "directTitle": "Sie kennen das Mietobjekt?", "directAccent": "Dann GoDirect.", "directIntro": "Ein bereits gemietetes Auto, eine vertraute Ferienwohnung, ein Boot und dessen Eigentümer: Finden Sie deren GoDirect-Website und buchen Sie direkt.", "directTypes": "Autos · Parkplätze · Wohnungen und Häuser · Boote · Pools", "directBadge": "0 % GoDirect-Provision auf Vermietungen", "directFees": "Der Kunde zahlt GoDirect 5 % Buchungsgebühr zusätzlich zum Mietpreis.", "directArt": "Ihre nächste Miete. Direkt.", "directHeading": "Sie kennen sich schon? Bleiben Sie in Kontakt.", "directText": "Wenn Sie das Mietobjekt und den Eigentümer bereits kennen, buchen Sie mit GoDirect direkt statt erneut über eine Plattform mit Buchungsprovision.", "directStep1": "Mietobjekt finden", "directStep1Text": "Öffnen Sie den GoDirect-Link des Eigentümers oder suchen Sie seine Anzeige.", "directStep2": "Direkt buchen", "directStep2Text": "Sehen Sie Fotos, Preise und Verfügbarkeit und senden Sie Ihre Anfrage an den Eigentümer.", "directStep3": "Eigentümer bezahlen", "directStep3Text": "Stripe verarbeitet Zahlungen auf dem verbundenen Konto des Eigentümers. GoDirect erhebt keine Mietprovision."}, "nl": {"directEyebrow": "Huur rechtstreeks van de eigenaar", "directTitle": "Ken je het huurobject al?", "directAccent": "Ga GoDirect.", "directIntro": "Een eerder gehuurde auto, een vertrouwd vakantiehuis, een boot en een eigenaar die je kent: vind hun GoDirect-website en boek rechtstreeks.", "directTypes": "Auto’s · Parkeerplaatsen · Appartementen en huizen · Boten · Zwembaden", "directBadge": "0% GoDirect-commissie op verhuur", "directFees": "De klant betaalt GoDirect 5% boekingskosten boven op de huurprijs.", "directArt": "Je volgende huur. Rechtstreeks.", "directHeading": "Kennen jullie elkaar al? Houd contact.", "directText": "Ken je het huurobject en de eigenaar al? Boek rechtstreeks met GoDirect zonder opnieuw via een platform met boekingscommissie te gaan.", "directStep1": "Vind het huurobject", "directStep1Text": "Open de GoDirect-link van de eigenaar of zoek de advertentie.", "directStep2": "Boek rechtstreeks", "directStep2Text": "Bekijk foto’s, prijzen en beschikbaarheid en stuur je aanvraag naar de eigenaar.", "directStep3": "Betaal de eigenaar", "directStep3Text": "Stripe verwerkt betalingen op de gekoppelde rekening van de eigenaar. GoDirect rekent geen verhuurcommissie."}, "ru": {"directEyebrow": "Аренда напрямую у владельца", "directTitle": "Уже знаете объект?", "directAccent": "Выбирайте GoDirect.", "directIntro": "Знакомый автомобиль, любимая квартира, лодка и её владелец: найдите их сайт GoDirect и бронируйте напрямую.", "directTypes": "Автомобили · Парковки · Квартиры и дома · Лодки · Бассейны", "directBadge": "0% комиссии GoDirect за аренду", "directFees": "Клиент платит GoDirect сбор 5% сверх стоимости аренды.", "directArt": "Следующая аренда. Напрямую.", "directHeading": "Уже знакомы? Оставайтесь на связи.", "directText": "Если вы уже знаете объект и владельца, GoDirect позволяет бронировать напрямую, не возвращаясь на платформу с комиссией за бронирование.", "directStep1": "Найдите объект", "directStep1Text": "Откройте ссылку GoDirect от владельца или найдите объявление.", "directStep2": "Бронируйте напрямую", "directStep2Text": "Посмотрите фотографии, цены и доступность и отправьте заявку владельцу.", "directStep3": "Платите владельцу", "directStep3Text": "Stripe обрабатывает платежи на подключённом счёте владельца. GoDirect не берёт комиссию за аренду."}};
+const DIRECT_RENTAL_COPY:Record<string,Record<string,string>>={"fr": {"directEyebrow": "La location, directement entre vous", "directTitle": "Vous connaissez le bien.", "directAccent": "Passez GoDirect.", "directIntro": "Envie de retrouver le même bateau ou la même maison ? Réservez à nouveau sur le site GoDirect du propriétaire.", "directTypes": "Bateaux · Logements", "directBadge": "0 % de commission GoDirect sur les locations", "directFees": "Le client paie 5 % de frais de réservation à GoDirect en plus du prix de la location.", "directArt": "Votre prochaine location. En direct.", "directHeading": "Vous vous connaissez déjà ? Gardez le contact.", "directText": "Quand vous connaissez déjà le bien et son propriétaire, GoDirect vous permet de réserver auprès de lui, sans repasser par une plateforme qui prélève une commission sur la réservation.", "directStep1": "Retrouvez le bien", "directStep1Text": "Ouvrez le lien GoDirect partagé par le propriétaire ou recherchez son annonce.", "directStep2": "Réservez en direct", "directStep2Text": "Consultez les photos, le prix et les disponibilités, puis envoyez votre demande au propriétaire.", "directStep3": "Payez au propriétaire", "directStep3Text": "Les paiements en ligne sont traités par Stripe sur le compte connecté du propriétaire. GoDirect ne prélève aucune commission sur la location."}, "en": {"directEyebrow": "Rent directly from the owner", "directTitle": "Know the rental?", "directAccent": "GoDirect.", "directIntro": "Returning to a favourite boat or home? Book again on the owner’s GoDirect website.", "directTypes": "Boats · Stays", "directBadge": "0% GoDirect commission on rentals", "directFees": "The customer pays GoDirect a 5% booking fee on top of the rental price.", "directArt": "Your next rental. Direct.", "directHeading": "Already know each other? Stay connected.", "directText": "When you already know the rental and its owner, GoDirect lets you book directly without returning to a platform that charges a booking commission.", "directStep1": "Find the rental", "directStep1Text": "Open the GoDirect link shared by the owner or search for their listing.", "directStep2": "Book directly", "directStep2Text": "View photos, prices and availability, then send your request to the owner.", "directStep3": "Pay the owner", "directStep3Text": "Online payments are processed by Stripe on the owner’s connected account. GoDirect takes no rental commission."}, "es": {"directEyebrow": "Alquila directamente al propietario", "directTitle": "¿Ya conoces el alojamiento o vehículo?", "directAccent": "Pásate a GoDirect.", "directIntro": "¿Quieres repetir? Reserva el mismo barco o alojamiento en la web GoDirect del propietario.", "directTypes": "Barcos · Alojamientos", "directBadge": "0 % de comisión GoDirect en alquileres", "directFees": "El cliente paga a GoDirect un 5 % adicional sobre el precio del alquiler.", "directArt": "Tu próximo alquiler. Directo.", "directHeading": "¿Ya os conocéis? Seguid en contacto.", "directText": "Si ya conoces el bien y su propietario, reserva directamente con GoDirect sin volver a una plataforma que cobre comisión por reserva.", "directStep1": "Encuentra el bien", "directStep1Text": "Abre el enlace GoDirect del propietario o busca su anuncio.", "directStep2": "Reserva directamente", "directStep2Text": "Consulta fotos, precios y disponibilidad y envía tu solicitud al propietario.", "directStep3": "Paga al propietario", "directStep3Text": "Stripe procesa los pagos en la cuenta conectada del propietario. GoDirect no cobra comisión por el alquiler."}, "it": {"directEyebrow": "Affitta direttamente dal proprietario", "directTitle": "Conosci già il bene?", "directAccent": "Passa a GoDirect.", "directIntro": "Vuoi tornare? Prenota la stessa barca o lo stesso alloggio sul sito GoDirect del proprietario.", "directTypes": "Barche · Alloggi", "directBadge": "0% di commissioni GoDirect sugli affitti", "directFees": "Il cliente paga a GoDirect il 5% in aggiunta al prezzo del noleggio.", "directArt": "Il prossimo noleggio. Diretto.", "directHeading": "Vi conoscete già? Restate in contatto.", "directText": "Se conosci già il bene e il proprietario, prenota con GoDirect senza tornare su una piattaforma che applica commissioni sulla prenotazione.", "directStep1": "Trova il bene", "directStep1Text": "Apri il link GoDirect del proprietario o cerca il suo annuncio.", "directStep2": "Prenota direttamente", "directStep2Text": "Consulta foto, prezzi e disponibilità e invia una richiesta al proprietario.", "directStep3": "Paga il proprietario", "directStep3Text": "Stripe elabora i pagamenti sul conto connesso del proprietario. GoDirect non trattiene commissioni sull’affitto."}, "de": {"directEyebrow": "Direkt beim Eigentümer mieten", "directTitle": "Sie kennen das Mietobjekt?", "directAccent": "Dann GoDirect.", "directIntro": "Buchen Sie Ihr Lieblingsboot oder Ihre Unterkunft erneut auf der GoDirect-Website des Eigentümers.", "directTypes": "Boote · Unterkünfte", "directBadge": "0 % GoDirect-Provision auf Vermietungen", "directFees": "Der Kunde zahlt GoDirect 5 % Buchungsgebühr zusätzlich zum Mietpreis.", "directArt": "Ihre nächste Miete. Direkt.", "directHeading": "Sie kennen sich schon? Bleiben Sie in Kontakt.", "directText": "Wenn Sie das Mietobjekt und den Eigentümer bereits kennen, buchen Sie mit GoDirect direkt statt erneut über eine Plattform mit Buchungsprovision.", "directStep1": "Mietobjekt finden", "directStep1Text": "Öffnen Sie den GoDirect-Link des Eigentümers oder suchen Sie seine Anzeige.", "directStep2": "Direkt buchen", "directStep2Text": "Sehen Sie Fotos, Preise und Verfügbarkeit und senden Sie Ihre Anfrage an den Eigentümer.", "directStep3": "Eigentümer bezahlen", "directStep3Text": "Stripe verarbeitet Zahlungen auf dem verbundenen Konto des Eigentümers. GoDirect erhebt keine Mietprovision."}, "nl": {"directEyebrow": "Huur rechtstreeks van de eigenaar", "directTitle": "Ken je het huurobject al?", "directAccent": "Ga GoDirect.", "directIntro": "Opnieuw dezelfde boot of accommodatie boeken? Ga naar de GoDirect-website van de eigenaar.", "directTypes": "Boten · Accommodaties", "directBadge": "0% GoDirect-commissie op verhuur", "directFees": "De klant betaalt GoDirect 5% boekingskosten boven op de huurprijs.", "directArt": "Je volgende huur. Rechtstreeks.", "directHeading": "Kennen jullie elkaar al? Houd contact.", "directText": "Ken je het huurobject en de eigenaar al? Boek rechtstreeks met GoDirect zonder opnieuw via een platform met boekingscommissie te gaan.", "directStep1": "Vind het huurobject", "directStep1Text": "Open de GoDirect-link van de eigenaar of zoek de advertentie.", "directStep2": "Boek rechtstreeks", "directStep2Text": "Bekijk foto’s, prijzen en beschikbaarheid en stuur je aanvraag naar de eigenaar.", "directStep3": "Betaal de eigenaar", "directStep3Text": "Stripe verwerkt betalingen op de gekoppelde rekening van de eigenaar. GoDirect rekent geen verhuurcommissie."}, "ru": {"directEyebrow": "Аренда напрямую у владельца", "directTitle": "Уже знаете объект?", "directAccent": "Выбирайте GoDirect.", "directIntro": "Хотите вернуться? Снова забронируйте лодку или жильё на сайте владельца в GoDirect.", "directTypes": "Лодки · Жильё", "directBadge": "0% комиссии GoDirect за аренду", "directFees": "Клиент платит GoDirect сбор 5% сверх стоимости аренды.", "directArt": "Следующая аренда. Напрямую.", "directHeading": "Уже знакомы? Оставайтесь на связи.", "directText": "Если вы уже знаете объект и владельца, GoDirect позволяет бронировать напрямую, не возвращаясь на платформу с комиссией за бронирование.", "directStep1": "Найдите объект", "directStep1Text": "Откройте ссылку GoDirect от владельца или найдите объявление.", "directStep2": "Бронируйте напрямую", "directStep2Text": "Посмотрите фотографии, цены и доступность и отправьте заявку владельцу.", "directStep3": "Платите владельцу", "directStep3Text": "Stripe обрабатывает платежи на подключённом счёте владельца. GoDirect не берёт комиссию за аренду."}};
 for(const [lang,copy] of Object.entries(DIRECT_RENTAL_COPY))DISCOVERY_TEXT[lang]={...(DISCOVERY_TEXT[lang]||DISCOVERY_TEXT.en),...copy};
 
 // Stripe payment reassurance. Editable at uiTranslations/{lang}/ui/discovery.

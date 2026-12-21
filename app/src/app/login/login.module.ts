@@ -1,3 +1,4 @@
+import {GdAddressComponent} from '../shared/gd-address.component';
 /* eslint-disable max-len */
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -17,7 +18,7 @@ import { SiteTextPipe } from '../home/site-text.pipe';
 import { ResourceRoutePipe } from '../services/resource-route.pipe';
 @NgModule({
   declarations: [LoginComponent, SignupComponent, ForgotPasswordComponent],
-  imports: [
+  imports: [GdAddressComponent,
     CommonModule,
     ResourceRoutePipe,
     IonicModule,

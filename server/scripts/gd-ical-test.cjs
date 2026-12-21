@@ -1,0 +1,93 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const strip=s=>require('node:module').stripTypeScriptTypes(s,{mode:'transform'});
+const read=name=>fs.readFileSync('server/src/app/services/'+name+'.ts','utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+const lib=read('gd-ical').replace('function download(','function unusedDownload(');
+let body='';
+const {readIcs,buildIcs,checkedUrl,GdIcal,blocked}=Function('crypto','download','matchesSite','legacySearchInterval','process',
+ 'const {createCipheriv,createDecipheriv,randomBytes,createHash,createHmac}=crypto;\n'+
+ strip(read('calendar-rates')+'\n'+read('existing-transaction')+'\n'+lib)+'\nreturn {readIcs,buildIcs,checkedUrl,GdIcal,blocked};'
+)(crypto,async()=>body,async()=>true,x=>x,{env:{GD_ICAL_KEY:crypto.randomBytes(32).toString('hex')}});
+const wrap=x=>'BEGIN:VCALENDAR\r\nVERSION:2.0\r\n'+x+'END:VCALENDAR\r\n';
+const event=x=>wrap('BEGIN:VEVENT\nUID:private\nSUMMARY:private\n'+x+'\nEND:VEVENT\n');
+const dates='DTSTART;VALUE=DATE:20300330\nDTEND;VALUE=DATE:20300402';
+const house=readIcs(event(dates),true);
+assert.equal(house.length,1);
+assert.equal(house[0].startAt,'2030-03-29T23:00:00.000Z');
+assert.equal(house[0].endAt,'2030-04-01T22:00:00.000Z');
+const a={gdIcalBusy:house,ownerId:'owner',calendarDays:{'2030-05-01':{blocked:true,rate:123}}};
+assert(!blocked(a,'2030-03-28T15:00Z','2030-03-30T09:00Z'));
+assert(!blocked(a,'2030-04-02T13:00Z','2030-04-05T09:00Z'));
+assert(blocked(a,'2030-03-31T13:00Z','2030-04-03T09:00Z'));
+assert(blocked(a,'2030-05-01T13:00Z','2030-05-02T09:00Z'));
+const boat=readIcs(event('DTSTART;TZID=Europe/Paris:20300601T090000\nDTEND:20300601T180000Z'),false);
+assert.equal(boat[0].startAt,'2030-06-01T07:00:00.000Z');
+assert(!blocked({gdIcalBusy:boat},boat[0].endAt,'2030-06-01T19:00Z'));
+assert(blocked({gdIcalBusy:boat},'2030-06-01T10:00Z','2030-06-01T12:00Z'));
+assert.equal(readIcs(event('DTSTART:20301027'),false).length,1);
+assert.equal(readIcs(event(dates+'\nSTATUS:CANCELLED'),true).length,0);
+for(const s of ['html',event(dates+'\nRRULE:FREQ=DAILY'),event('DTSTART:20300230'),event('DTSTART:20300101T090000Z')])assert.throws(()=>readIcs(s,true));
+for(const u of ['https://localhost/a.ics','http://www.airbnb.fr/a.ics','https://airbnb.fr.example.org/a.ics','https://www.clickandboat.com/calendar.ics'])assert.throws(()=>checkedUrl(u,true));
+checkedUrl('https://www.clickandboat.com/calendar.ics',false);
+const local={id:'private',customerEmail:'private',status:'confirmed',startAt:'2030-06-01T13:00Z',endAt:'2030-06-03T09:00Z'};
+const out=buildIcs([local,{...local,status:'cancelled',startAt:'2030-05-15T13:00Z'}],a,true,'test');
+assert(!/private|20300330|20300515|123\.00/.test(out));assert(out.includes('DTEND;VALUE=DATE:20300603'));
+assert.equal(readIcs(out,true).length,2);
+(async()=>{
+ delete a.gdIcalBusy;
+ let uid='owner',root={assets:{property:{home:a}},bookings:{property:{home:{one:{...local,startAt:house[0].startAt,endAt:house[0].endAt}}}}};
+ const ref=(p='')=>{
+  const parts=p.split('/').filter(Boolean),val=()=>parts.reduce((o,k)=>o?.[k],root);
+  return {once:async()=>({val}),transaction:async f=>{const next=f(structuredClone(root));if(next)root=next;return {committed:!!next,snapshot:{val,exists:()=>val()!=null}}},
+    set:async v=>{const k=parts.pop();val()[k]=v},update:async v=>Object.assign(val(),v)};
+ };
+ const service=new GdIcal({db:{ref},auth:{verifyIdToken:async()=>({uid})}});
+ const res={setHeader(){},type(){return this},send(v){return v},sendStatus(n){return n},status(n){return {json:()=>n}},json:v=>v};
+ const params={type:'property',id:'home'},link='https://www.airbnb.fr/calendar/ical/123.ics?s=private';
+ const call=action=>service.manage({params,headers:{authorization:'Bearer test'},body:{action,url:link}},res);
+ uid='other';assert.equal(await call('connect'),403);uid='owner';
+ body=event(dates);
+ const state=await call('connect');assert.equal(state.count,1);assert.equal(state.conflicts.length,1);
+ assert(!JSON.stringify(root.gdIcalV1).includes('private'));
+ assert.equal(state.periods[0].reserved,false);
+ for(const [label,expected] of [['Reserved',true],['Airbnb (Not available)',false],['Réservé',true],['Unknown',false]]){
+   body=event(dates).replace('SUMMARY:private','SUMMARY:'+label+'\nDESCRIPTION:Confidential guest');
+   const refreshed=await call('refresh');
+   assert.equal(refreshed.periods[0].reserved,expected);
+   assert.equal((await call('status')).periods[0].reserved,expected);
+   assert(!JSON.stringify(root).includes('Confidential guest'));
+   assert.deepEqual(root.assets.property.home.gdIcalBusy,house);
+ }
+ const swap=(action,revision)=>service.manage({params,headers:{authorization:'Bearer test'},body:{action,url:link.replace('123.ics','9876543210987654321.ics'),revision}},res);
+ const before=structuredClone(root);
+ const history=event('DTSTART;VALUE=DATE:20200714\nDTEND;VALUE=DATE:20200721').replace('SUMMARY:private','SUMMARY:Reserved');
+ body=history;
+ const preview=await swap('preview');
+ assert.equal(preview.current,'123');assert.equal(preview.listing,'9876543210987654321');
+ assert.equal(preview.periods[0].reserved,true);assert(!JSON.stringify(preview).includes('private'));
+ assert.deepEqual(root,before);
+ body=wrap('');assert.equal(await swap('connect',preview.revision),412);
+ assert.deepEqual(root,before);
+ body='broken';assert.equal(await swap('connect',preview.revision),422);assert.deepEqual(root,before);
+ body=history;
+ const replaced=await swap('connect',preview.revision);
+ assert.equal(replaced.listing,preview.listing);assert.deepEqual(replaced.periods,preview.periods);
+ assert.equal((await call('status')).listing,preview.listing);
+ assert.equal(root.assets.property.home.gdIcalBusy.length,1);
+ assert.equal(root.assets.property.home.gdIcalBusy[0].startAt,'2020-07-13T22:00:00.000Z');
+ assert.deepEqual(root.bookings,before.bookings);
+ assert.deepEqual(root.assets.property.home.calendarDays,before.assets.property.home.calendarDays);
+ assert.equal(await swap('connect',preview.revision),412);
+ console.log('PASS Focus 4 - preview, source replacement, history, stale and invalid feeds');
+ const token=(await call('rotate')).feed.split('/').pop();
+ const feed=()=>service.feed({params:{...params,secret:token}},res);
+ assert((await feed()).includes('BEGIN:VCALENDAR'));
+ await call('revoke');assert.equal(await feed(),404);
+ body='error';assert.equal(await call('refresh'),422);assert.equal((await call('status')).count,1);
+ body=wrap('');root.gdIcalV1.property.home.attempt=0;
+ await service.run('property','home','owner','auto');
+ assert.equal((await call('status')).count,0);
+ body=event(dates);await call('refresh');await call('remove');
+ assert(!root.assets.property.home.gdIcalBusy);assert(root.assets.property.home.calendarDays['2030-05-01'].blocked);
+ console.log('PASS iCal · Paris DST, checkout, boats, conflicts, private links, ownership, export, refresh failure, cancellation, disconnect (mocked)');
+})().catch(e=>{console.error(e);process.exitCode=1});

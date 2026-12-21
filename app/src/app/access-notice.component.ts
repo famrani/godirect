@@ -40,10 +40,12 @@ export class AccessNoticeComponent implements OnInit,OnDestroy{
   this.nav=this.router.events.subscribe(e=>{if(e instanceof NavigationEnd)this.check();});
   window.addEventListener('focus',this.check);
   window.addEventListener('gd-session-check',this.check);
-  this.timer=setInterval(this.check,30000);
+  this.timer=setInterval(()=>{if(!document.hidden)void this.check();},60000);
+  document.addEventListener('visibilitychange',this.visibleCheck);
   this.check();
  }
  ngOnDestroy(){
+  document.removeEventListener('visibilitychange',this.visibleCheck);
   this.ended=true;this.seq++;clearInterval(this.timer);clearTimeout(this.redirect);this.nav?.unsubscribe();
   window.removeEventListener('focus',this.check);window.removeEventListener('gd-session-check',this.check);
  }
@@ -61,7 +63,12 @@ export class AccessNoticeComponent implements OnInit,OnDestroy{
   try{await this.access.signOut();}catch{try{await this.auth().signOut();}catch{this.leave();return;}}
   if(expired){this.leave();return;}this.show('account');
  }
- private check=async()=>{
+ private reviewFlight?:{key:string,job:Promise<{res:Response,value:any}>};
+ private reviewStamp=0;
+ private reviewedUrl='';
+ private reviewedUser:any;
+ private visibleCheck=()=>{if(!document.hidden)void this.check();};
+ private check=async(event?:Event)=>{
   if(this.busy||this.ended)return;
   const seq=++this.seq;
   let uid='';
@@ -83,12 +90,29 @@ export class AccessNoticeComponent implements OnInit,OnDestroy{
    if(this.access.isOwner||path.startsWith('/owner/'))params.set('owner','1');
    const headers:Record<string,string>={'ngsw-bypass':'true'};
    if(uid)headers['Authorization']='Bearer '+await user.getIdToken();
-   const res=await fetch('/api/review-access?'+params.toString(),{headers,cache:'no-store',credentials:'same-origin'});
-   const value=await res.json();
+   if(seq!==this.seq||this.ended)return;
+   const url='/api/review-access?'+params.toString();
+   // Collapse navigation, focus and visibility bursts. A forced session
+   // check always goes to the server. No token is kept in the cooldown.
+   const scope=JSON.stringify([location.host,url,uid]);
+   if(event?.type!=='gd-session-check'&&this.reviewedUser===user&&scope===this.reviewedUrl&&
+      Date.now()-this.reviewStamp<8000&&!this.kind&&!this.alerts.length)return;
+   this.reviewedUrl='';
+   const key=JSON.stringify([url,uid,headers['Authorization']]);
+   if(this.reviewFlight?.key!==key){
+    const job=fetch(url,{headers,cache:'no-store',credentials:'same-origin'}).then(async res=>({res,value:await res.json()}));
+    this.reviewFlight={key,job};
+    const clear=()=>{if(this.reviewFlight?.job===job)this.reviewFlight=undefined;};
+    void job.then(clear,clear);
+   }
+   const {res,value}=await this.reviewFlight.job;
    if(seq!==this.seq||uid!==(this.auth()?.currentUser?.uid||''))return;
    if(uid&&res.status===403&&value.error==='account_suspended'){await this.logout(uid);return;}
    if(uid&&res.status===401&&value.error==='session_revoked'){await this.logout(uid,true);return;}
    if(!res.ok)return;
+   if(!value.review&&!value.alerts?.length){
+    this.reviewedUrl=scope;this.reviewStamp=Date.now();this.reviewedUser=user;
+   }
    this.alerts=value.alerts||[];this.cd.markForCheck();
    if(value.review&&!/^\/(owner|account|messages|site-management|platform)(\/|$)/.test(path))this.show(value.review);
   }catch(e:any){

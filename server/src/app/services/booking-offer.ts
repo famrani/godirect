@@ -54,7 +54,16 @@ export function gdBooking(plan:any){
  return plan?{plan,paymentMode:'online',acceptedOffer:{state:'unpaid'},balanceAmount:plan.online/100,
   ...(plan.terms.card?{}:{securityDeposit:0})}:{};
 }
+
+function gdCheckOfferGuests(asset:any,type:string,n:unknown){
+  if(!['boat','property'].includes(type))return;
+  const limit=[asset.properties?.guests,asset.properties?.capacity,asset.capacity].map(Number)
+    .find(v=>Number.isInteger(v)&&v>0);
+  if(typeof n!=='number'||!Number.isInteger(n)||n<1||n>Math.min(limit??1000,1000))
+    throw fail('booking_offer_guests_invalid',400);
+}
 export const offerDraft=z.object({
+  guests:z.number().int().min(1).max(1000).optional(),
   terms:gdTerms.optional(),
   breakdown:z.object({base:chargeMinor,skipper:chargeMinor.optional(),fuel:chargeMinor.optional(),
     hostess:chargeMinor.optional(),cleaning:chargeMinor.optional(),extras:chargeMinor.optional()}).strict().optional(),
@@ -89,6 +98,19 @@ export function makeOffer(root:any,t:any,uid:string,draft:z.infer<typeof offerDr
   if(!offerEnabled(t?.assetId,rentalMinor+feeMinor))throw fail('booking_offer_not_enabled',503);
   const a=root.assets?.[t.type]?.[t.assetId];
   if(!ownerMayOffer(t,uid)||a?.ownerId!==uid||a.deletedAt)throw fail('booking_offer_forbidden',403);
+  
+  const linkedId=t.kind==='reservation'?t.bookingId:t.linkedBookingId;
+  if(linkedId||t.kind==='reservation'){
+    const current=root.bookings?.[t.type]?.[t.assetId]?.[linkedId];
+    const state=current&&advanceReservation(current);
+    if(!current||current.ownerId!==uid||current.customerId!==t.customerId||
+       current.status!=='pending'||state.status!=='pending'||current.workflow?.depositPaid||
+       current.workflow?.balancePaid||current.paymentCheckoutStartedAt||
+       [current.paymentStatus,state.paymentStatus].some(s=>['deposit_paid','paid','partially_paid','authorized'].includes(s)))
+      throw fail('booking_offer_existing_booking_locked');
+  }
+  if(draft.breakdown&&draft.breakdown.base<100)throw fail('booking_offer_price_invalid',400);
+  gdCheckOfferGuests(a,t.type,draft.guests);
   if(Date.parse(draft.startAt)<=now||Date.parse(draft.endAt)<=Date.parse(draft.startAt))throw fail('booking_offer_dates_invalid',400);
   const cautionMinor=draft.cautionMinor??Math.round(Number(a.paymentPolicy?.securityDeposit?.value||0)*100);
   if(!Number.isSafeInteger(cautionMinor)||cautionMinor<0||cautionMinor>100000000||String(a.pricing?.currency||'EUR').toUpperCase()!=='EUR')throw fail('booking_offer_price_invalid');
@@ -104,6 +126,7 @@ export function acceptOffer(root:any,t:any,message:any,uid:string,email:string,i
     asset?.ownerId!==t.ownerId||asset.deletedAt)throw fail('booking_offer_forbidden',403);
   if(offer.withdrawnAt)throw fail('booking_offer_withdrawn');
   if(offer.bookingId)return offer.bookingId as string;
+  if(offer.guests!==undefined)gdCheckOfferGuests(asset,t.type,offer.guests);
   if(!offerEnabled(t.assetId,offer.rentalMinor+offer.feeMinor))throw fail('booking_offer_not_enabled',503);
   if(now>=offer.expiresAt||Date.parse(offer.startAt)<=now||blocked(asset,offer.startAt,offer.endAt))throw fail('booking_offer_unavailable');
   const existingId=t.kind==='reservation'?t.bookingId:t.linkedBookingId;
@@ -119,7 +142,7 @@ export function acceptOffer(root:any,t:any,message:any,uid:string,email:string,i
   const rentalAmount=offer.rentalMinor/100,bookingDeposit=offer.feeMinor/100,securityDeposit=offer.cautionMinor/100;
   const b=advanceReservation({...old,id,assetId:t.assetId,assetType:t.type,ownerId:t.ownerId,customerId:uid,
     customerEmail:old?.customerEmail||email,customerName:old?.customerName?.trim()||notificationName(root.backendusers?.[uid])||t.customerName||'',startAt:offer.startAt,endAt:offer.endAt,
-    rental:old?.rental||{guests:t.prebooking?.guests||1},pricing:{rentalAmount,bookingDeposit,securityDeposit:offer.plan&&!offer.plan.terms.card?0:securityDeposit,currency:'EUR',...(offer.breakdown?{offerLinesMinor:offer.breakdown}:{}),...(offer.discountMinor?{offerDiscount:{originalRentalMinor:offer.originalRentalMinor,discountMinor:offer.discountMinor}}:{})},
+    rental:offer.guests===undefined?(old?.rental||{guests:t.prebooking?.guests||1}):{...old?.rental,guests:offer.guests},pricing:{rentalAmount,bookingDeposit,securityDeposit:offer.plan&&!offer.plan.terms.card?0:securityDeposit,currency:'EUR',...(offer.breakdown?{offerLinesMinor:offer.breakdown}:{}),...(offer.discountMinor?{offerDiscount:{originalRentalMinor:offer.originalRentalMinor,discountMinor:offer.discountMinor}}:{})},
     platformBookingFee:true,stripeMode:bookingFeeStripeMode(),paymentMode:'online',rentalAmount,bookingDeposit,securityDeposit,
     balanceAmount:rentalAmount,currency:'EUR',status:'pending',workflow:initialWorkflow('admin'),
     platformRental:null,acceptedOffer:{state:'unpaid'},plan:null,planFromOffer:true,...gdBooking(offer.plan),createdAt:old?.createdAt||new Date(now).toISOString(),updatedAt:new Date(now).toISOString()});

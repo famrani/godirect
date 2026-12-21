@@ -1,3 +1,4 @@
+import {gdPhoneRead} from './gd-profile-flight';
 import {HttpClient,HttpHeaders} from '@angular/common/http';
 import {firstValueFrom} from 'rxjs';
 
@@ -9,7 +10,7 @@ interface PhonePolicy {
   canRestoreCustomer?:boolean;
 }
 export async function gdPhonePolicy(http:HttpClient,headers:HttpHeaders){
-  const read=()=>firstValueFrom(http.get<PhonePolicy>('/api/me/phone-verification',{headers}));
+  const read=():Promise<PhonePolicy>=>gdPhoneRead(http,headers);
   let policy=await read();
   if(policy.canRestoreCustomer===true){
     // Use the existing authenticated transaction. Never accept a role from the URL.

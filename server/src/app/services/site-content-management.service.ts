@@ -66,7 +66,6 @@ export class SiteContentManagementService {
   if(body.pricing&&(Array.isArray(body.pricing)||typeof body.pricing!=='object'||Object.entries(body.pricing).some(([key,v])=>numericPricing.has(key)&&(typeof v!=='number'||!Number.isFinite(v)||v<0))))throw fail(400,'invalid_price');
   if(body.outings&&Object.keys(body.outings).some(k=>!/^[a-zA-Z0-9_-]{1,80}$/.test(k)))throw fail(400,'invalid_outing');
   const now=new Date().toISOString(),auditId=randomUUID();let error='asset_changed_reload_required';
-  await this.store.db.ref().once('value');
   const result=await this.store.db.ref().transaction((root:any)=>{
    if(root===null)return null;const asset=root.assets?.[type]?.[id];
    if(!asset||asset.deletedAt||!assetPermission(root,user.uid,type,id,'content',user)){error='asset_management_required';return;}
@@ -89,6 +88,6 @@ export class SiteContentManagementService {
    root.listingModeration??={};root.listingModeration[type]??={};root.listingModeration[type][id]={status:'pending',revision:listingRevision(asset),requestedAt:now,requestedBy:user.uid};asset.updatedAt=now;root.managementAudit??={};root.managementAudit[auditId]={actorId:user.uid,ownerId:asset.ownerId,assetType:type,assetId:id,action:'content.save',at:now};queueListingUpdate(root,before,asset,type,id,user.uid,auditId);if(user.uid===asset.ownerId)reviewMessage(root,type,id,user.uid,'Contenu de l’annonce à modérer · '+id,this.store.db.ref('messageMessages').push().key!);return root;
   },undefined,false);
   if(!result.committed)throw fail(409,error);
-  res.setHeader('Cache-Control','no-store');return res.json({ok:true,revision:listingRevision(result.snapshot.val()?.assets?.[type]?.[id]),moderation:'pending',...(photo?{photo,media:result.snapshot.val()?.assets?.[type]?.[id]?.media}: {})});
+  res.setHeader('Cache-Control','no-store');return res.json({ok:true,revision:listingRevision(result.snapshot.child('assets/'+type+'/'+id).val()),moderation:'pending',...(photo?{photo,media:result.snapshot.child('assets/'+type+'/'+id).val()?.media}: {})});
  };
 }

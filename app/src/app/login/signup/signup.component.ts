@@ -1,3 +1,5 @@
+import {GdAddressComponent} from '../../shared/gd-address.component';
+import {ViewChild as GdAddressChild} from '@angular/core';
 import {siteReturn} from '../../services/site-return';
 import {HttpHeaders as GdHeaders} from '@angular/common/http';
 import {gdPhonePolicy} from '../../services/gd-phone-policy';
@@ -61,6 +63,9 @@ function signupRule(key:string):ValidatorFn {
   styleUrls: ['./signup.component.css'],
 })
 export class SignupComponent {
+ @GdAddressChild(GdAddressComponent) gdAddress7?:GdAddressComponent;
+
+  gdSignupPlace:any={};
   private gdDirectorySignupData(profile:any){
     const target=this.route.snapshot.queryParamMap.get('returnUrl')||'';
     const customerEntry=target.startsWith('/account/verify-phone?')
@@ -178,6 +183,10 @@ export class SignupComponent {
   get legalLoadingText(){return this.copy('Chargement des conditions…','Loading terms…');}
   get retryLegalText(){return this.copy('Recharger les conditions','Reload terms');}
   publishIntent=false;
+  private gd8OwnerSignup=false;
+  private gd8ChooseRole(value:unknown){
+    this.publishIntent=this.gd8OwnerSignup=registrationRole(value)==='assetOwner';
+  }
   roles:Array<{id:string,labelKey:string}>=[];
   async ngOnInit():Promise<void>{
   
@@ -336,7 +345,7 @@ export class SignupComponent {
     this.gdSignupDialog.nativeElement.close();
     if(this.gdPendingTerms){
       const requested=this.route.snapshot.queryParamMap.get('returnUrl');
-      const returnUrl=requested?.startsWith('/account/verify-phone?')?requested:'/account/verify-phone';
+      const returnUrl=this.gd8OwnerSignup?'/account/verify-phone?returnUrl=%2Fowner%2Flistings':requested?.startsWith('/account/verify-phone?')?requested:'/account/verify-phone';
       void this.router.navigate(['/account/accept-terms'],{queryParams:{role:this.gdPendingTerms,returnUrl}});
       return;
     }
@@ -351,8 +360,8 @@ export class SignupComponent {
   }
 
   private async openPhoneVerification(emailSent=false) {
-    const originalTarget=this.route.snapshot.queryParamMap.get('returnUrl');
-    const requested=portalFor(location.hostname)==='asset' && this.customerRegistration
+    const originalTarget=this.gd8OwnerSignup?'/owner/listings':this.route.snapshot.queryParamMap.get('returnUrl');
+    const requested=!this.gd8OwnerSignup && portalFor(location.hostname)==='asset' && this.customerRegistration
       ? this.gdLocalSignupTarget(originalTarget) : originalTarget;
     if(requested?.startsWith('/account/verify-phone?')&&new URL(requested,location.origin).searchParams.has('customerEntry')){
       await this.router.navigateByUrl(requested,{replaceUrl:true});
@@ -366,7 +375,7 @@ export class SignupComponent {
         const policy=await gdPhonePolicy(this.http,new GdHeaders({Authorization:'Bearer '+token}));
         if(policy.phoneVerificationOptional===true){
           const safe=siteReturn(requested,location.hostname,'/account/profile');
-          const dest=/^\/owner(?:[;/?#]|$)/i.test(safe)?'/locations':safe;
+          const dest=this.gd8OwnerSignup?'/owner/listings':/^\/owner(?:[;/?#]|$)/i.test(safe)?'/locations':safe;
           const returnUrl=dest.split(/[?#]/)[0]==='/account/verify-phone'?'/account/profile':dest;
           if(policy.required){
             await this.router.navigate(['/account/verify-phone'],{queryParams:{returnUrl},replaceUrl:true});
@@ -422,7 +431,18 @@ export class SignupComponent {
   verificationBusy=false;
   get verificationRetryText(){return this.copy('Renvoyer le mail de confirmation','Resend confirmation email');}
   private async sendVerificationEmail(user=this.firebaseUser()){
-    return signupConfirmation(this.http,user,this.legalLanguage.currentLanguage);
+    return signupConfirmation(this.http,user,this.legalLanguage.currentLanguage,this.gd8OwnerSignup);
+  }
+  private async gd8SendSignupEmail(user:any):Promise<string>{
+      let emailMessage='';
+      this.signupStatus=this.copy('Envoi du mail de confirmation…','Sending your confirmation email…');
+      try{
+        emailMessage=this.gdConfirmationText(await this.gdImmediateVerification(user));
+      }catch{
+        this.verificationRetry=true;
+        emailMessage=this.copy('L’envoi du mail de vérification a échoué. Utilisez le bouton de renvoi.','Verification email failed. Use the resend button.');
+      }
+      return emailMessage;
   }
   private gdImmediateUid='';
   private async gdImmediateVerification(user:any){
@@ -446,6 +466,9 @@ export class SignupComponent {
   async signupWithEmail() {
     if(this.sending)return;
     this.submitted=true;
+    if(this.gdAddress7?.invalid){this.error=this.copy('Vérifiez votre adresse ou laissez les champs vides.','Check your address or leave it blank.');return;}
+    const gdInput7={...this.gdSignupPlace};
+    const gdFields7=gdInput7.address?.trim()?{address:gdInput7.address.trim(),city:gdInput7.city.trim(),postcode:gdInput7.postcode.trim()}:{};
     if(!this.gdConfirmTerms())return;
     this.verificationRetry=false;
     this.signupError='';
@@ -478,13 +501,9 @@ export class SignupComponent {
       if(!uid)throw Error('account_creation_failed');
       createdUid=uid;
       this.gdImmediateUid=uid;
-      this.signupStatus=this.copy('Envoi du mail de confirmation…','Sending your confirmation email…');
-      try{
-        emailMessage=this.gdConfirmationText(await this.gdImmediateVerification(user));
-      }catch{
-        this.verificationRetry=true;
-        emailMessage=this.copy('L’envoi du mail de vérification a échoué. Utilisez le bouton de renvoi.','Verification email failed. Use the resend button.');
-      }
+      this.gd8ChooseRole(v.role);
+      // A new owner's return link depends on the persisted profile.
+      if(!this.gd8OwnerSignup)emailMessage=await this.gd8SendSignupEmail(user);
       try{
         if(typeof user.updateProfile==='function')await user.updateProfile({displayName});
         else await updateProfile(user,{displayName});
@@ -497,7 +516,7 @@ export class SignupComponent {
         userId: uid,
         firstname: v.firstname,
         lastname: v.lastname,
-        country: (v.country || '').trim(),
+        country: (v.country || '').trim(), ...gdFields7,
         stripeAccountId: '',
         stripeAccountStatus: '',
         email: v.email,
@@ -520,7 +539,11 @@ export class SignupComponent {
       await this.legal.accept(signedCatalog,v.legalName,v.adultConfirmed);
 
       // 3) save to RTDB
-      await this.registrationProfile.save(this.gdDirectorySignupData(profile),true);
+      const gd8Saved=await this.registrationProfile.save(this.gdDirectorySignupData(profile),true);
+      if(this.gd8OwnerSignup){
+        this.gd8ChooseRole(gd8Saved?.role??profile.role);
+        emailMessage=await this.gd8SendSignupEmail(user);
+      }
       const avatarWarning=await this.saveSelectedAvatar(uid);
       if(avatarWarning)this.emailActionWarning=[this.emailActionWarning,avatarWarning].filter(Boolean).join(' ');
 
@@ -541,6 +564,7 @@ export class SignupComponent {
         control?.markAsTouched();this.focusError();
       }
       if(createdUid){
+        if(this.gd8OwnerSignup&&!emailMessage)emailMessage=await this.gd8SendSignupEmail(this.firebaseUser());
         const status=Number(e?.status)||0;
         console.warn('[GoDirect signup profile]',status);
         if(status===428)this.gdPendingTerms=e?.error?.requiredRole||'customer';
@@ -564,6 +588,9 @@ export class SignupComponent {
   async signupWithGoogle() {
     if(this.sending)return;
     this.submitted=true;
+    if(this.gdAddress7?.invalid){this.error=this.copy('Vérifiez votre adresse ou laissez les champs vides.','Check your address or leave it blank.');return;}
+    const gdInput7={...this.gdSignupPlace};
+    const gdFields7=gdInput7.address?.trim()?{address:gdInput7.address.trim(),city:gdInput7.city.trim(),postcode:gdInput7.postcode.trim()}:{};
     if(!this.gdConfirmTerms())return;
     this.gdImmediateUid='';
     const keys=['role','country','displayName','phone','socialnetwork','legalName','adultConfirmed','acceptTerms','firstname','lastname'];
@@ -588,7 +615,7 @@ export class SignupComponent {
         userId: uid,
         firstname,
         lastname,
-        country: (v.country || '').trim(),
+        country: (v.country || '').trim(), ...gdFields7,
         stripeAccountId: '',
         stripeAccountStatus: '',
         email: user.email || v.email || '',
@@ -608,10 +635,10 @@ export class SignupComponent {
         provider: 'google',
       };
 
-      {const catalog=await this.legal.catalog(registrationRole(role));
-      if(catalog.bundleHash!==signedCatalog?.bundleHash){await this.router.navigate(['/account/accept-terms'],{queryParams:{role:catalog.role,returnUrl:'/account/verify-phone'}});return;}
+      {this.gd8ChooseRole(role);const catalog=await this.legal.catalog(registrationRole(role));
+      if(catalog.bundleHash!==signedCatalog?.bundleHash){await this.router.navigate(['/account/accept-terms'],{queryParams:{role:catalog.role,returnUrl:this.gd8OwnerSignup?'/account/verify-phone?returnUrl=%2Fowner%2Flistings':'/account/verify-phone'}});return;}
       await this.legal.accept(catalog,v.legalName,v.adultConfirmed);}
-      const savedProfile=await this.registrationProfile.save(this.gdDirectorySignupData(profile));this.mainSvc.setLoggedUser(savedProfile);
+      const savedProfile=await this.registrationProfile.save(this.gdDirectorySignupData(profile));this.gd8ChooseRole(savedProfile?.role??role);this.mainSvc.setLoggedUser(savedProfile);
       let googleMessage='';
       this.gdMailSent=false;
       this.verificationRetry=false;

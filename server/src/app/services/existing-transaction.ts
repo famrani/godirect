@@ -7,6 +7,6 @@
  */
 export async function updateExisting(ref:any,update:(current:any)=>any):Promise<any> {
   const result=await ref.transaction((current:any)=>current===null?null:update(current),undefined,false);
-  const missing=result.snapshot.val()===null;
+  const missing=!result.snapshot.exists();
   return {...result,committed:result.committed&&!missing,missing};
 }

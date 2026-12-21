@@ -9,6 +9,8 @@ export class GdLoading implements HttpInterceptor {
   private timer?:ReturnType<typeof setTimeout>;
 
   intercept(req:HttpRequest<unknown>,next:HttpHandler){
+    // The revenue card has its own progress, cancellation and retry.
+    if(/^\/api\/owners\/[^/]+\/booking-revenue(?:[?]|$)/.test(req.url))return next.handle(req);
     // Avoid showing progress for background chat, notifications and media.
     if(req.method!=='GET'||!/^\/api\/(?:me\/(?:bookings|feedbacks|profile)|admin\/bookings|manage|owners?|concierge\/assets|platform\/admin|assets|public)(?:[/?]|$)/.test(req.url))
       return next.handle(req);

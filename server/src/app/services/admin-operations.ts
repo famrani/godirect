@@ -199,6 +199,7 @@ export function gdOverview(root:any,rows:any[]){
     stripe:offer.stripeFeeMinor??b.offerPayout?.stripeFeeMinor??null,net:offer.ownerTransferMinor??b.offerPayout?.ownerTransferMinor??null,
     plan:b.plan??null,siteOnlinePaid:!!b.workflow?.balancePaid,siteExternalPaid:!!b.externalReceipt,
     state:offer.state||flow.state||'',cap:b.securityDeposit??null,card:!!b.workflow?.warrantyProvided,
+    damagePayout:b.warrantyCharges?.[b.gdDamageRequest?.chargeId]?.payout||null,
     damage:b.gdDamageRequest||null,
     charges:Object.values<any>(b.warrantyCharges||{}).map(c=>({amount:c.amountMinor,status:c.status})),
     pilot:flow.mode==='test'&&((flow.state==='authorized'&&!flow.resolution)||(flow.state==='captured'&&flow.incident&&!flow.transferReview)),
@@ -209,7 +210,7 @@ export function gdOverview(root:any,rows:any[]){
  }
  return {directory,sites,trips:trips.sort((x,y)=>String(y.start).localeCompare(String(x.start)))};
 }
-export function gdApply(root:any,user:any,p:any){
+export function gdApply(root:any,user:any,p:any,noticeKey?:string){
  if(!platformManagement(root,user.uid,user))throw reject(403,'platform_admin_required');
  const {action,uid,type,id,key}=p||{},note=String(p?.note||'').trim();
  const at=Date.now(),by=user.uid;
@@ -238,6 +239,7 @@ export function gdApply(root:any,user:any,p:any){
   root.gdReviews??={};const group=root.gdReviews[type]??={};const bucket=group[id]??={};
   if((bucket[key]?.at||0)!==p.version)throw reject(409,'review_changed');
   const claim=root.bookings[type][id][key].gdDamageRequest;
+  if(claim?.chargeId&&claim.chargeStatus!=='canceled')throw reject(409,'charge_in_progress_or_paid');
   if(claim)claim.state=p.state==='done'?'reviewed':'pending';
   bucket[key]={at,by,note,state:p.state};Object.assign(log,{type,id,key,state:p.state});
  }else{
@@ -259,7 +261,7 @@ export function gdApply(root:any,user:any,p:any){
   const profile=root.backendusers?.[recipient]||{};
   root.messageThreads??={};
   const chat=root.messageThreads[thread]??={kind:'gd_support',audience:'management',type:'support',assetId:recipient,ownerId:recipient,recipientId:recipient,recipientName:name(profile)||recipient,recipientGroup:'owners',title:name(profile)||recipient,assetName:'GoDirect',createdAt:at};
-  const mid=randomUUID();
+  const mid=noticeKey||randomUUID();
   root.messageMessages??={};root.messageMessages[thread]??={};
   root.messageMessages[thread][mid]={senderId:by,senderName:'GoDirect',text,createdAt:at};
   Object.assign(chat,{updatedAt:at,lastSenderId:by,lastMessageId:mid,preview:text.slice(0,120),previewDeleted:false});
@@ -271,7 +273,8 @@ export function gdApply(root:any,user:any,p:any){
 }
 export async function gdAction(store:FirebaseService,user:any,p:any){
  const ref=store.db.ref();await ref.once('value');let out:any;
- const result=await ref.transaction((root:any)=>{if(!root)return null;out=gdApply(root,user,p);return root;},undefined,false);
+ const noticeKey=store.db.ref('messageMessages').push().key!;
+ const result=await ref.transaction((root:any)=>{if(!root)return null;out=gdApply(root,user,p,noticeKey);return root;},undefined,false);
  if(!result.committed||!out)throw reject(409,'admin_action_failed');
  return out;
 }

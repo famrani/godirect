@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../services/runtime-firebase';
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 
@@ -18,7 +19,7 @@ export interface SkipperResource {
 
 @Injectable({ providedIn: 'root' })
 export class SkipperService {
-  private readonly firebaseUrl = 'https://ailla-poc-default-rtdb.firebaseio.com';
+  private get firebaseUrl(){return runtimeFirebaseDatabaseUrl();}
   constructor(private http: HttpClient) {}
 
   async listSkippers(boatId?: string): Promise<SkipperResource[]> {

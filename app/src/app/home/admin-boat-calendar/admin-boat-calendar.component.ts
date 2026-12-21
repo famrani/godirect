@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../../services/runtime-firebase';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { forkJoin, of, Subscription } from 'rxjs';
@@ -70,7 +71,7 @@ const DEFAULT_CALENDAR_TEXTS: Record<SiteLanguage, CalendarTexts> = {
   styleUrls: ['./admin-boat-calendar.component.scss'],
 })
 export class AdminBoatCalendarComponent implements OnInit, OnDestroy {
-  private readonly databaseUrl = 'https://ailla-poc-default-rtdb.firebaseio.com';
+  private get databaseUrl(){return runtimeFirebaseDatabaseUrl();}
   currentLanguage: SiteLanguage = 'fr';
   private firebaseTexts: Partial<Record<SiteLanguage, CalendarTexts>> = {};
   currentMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);

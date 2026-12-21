@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../../services/runtime-firebase';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Subscription } from 'rxjs';
@@ -575,7 +576,7 @@ export class MyFeedbacksComponent implements OnInit, OnDestroy {
     }
 
     // 3) REST fallback for root and scoped Firebase paths
-    const restBaseUrls = ['https://ailla-poc-default-rtdb.firebaseio.com'];
+    const restBaseUrls = [runtimeFirebaseDatabaseUrl()];
     for (const baseUrl of restBaseUrls) {
       for (const path of [`${collection}/${id}`, storeId ? `${storeId}/${collection}/${id}` : '']) {
         if (!path) continue;

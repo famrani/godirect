@@ -6,14 +6,30 @@
   <p *ngIf="busy" role="status">{{uploadProgress || ('ui.labels.t01cba1dfba2e' | siteText:'Chargement…')}}</p>
 
 
-  <section class="listing-import wizard" *ngIf="creationChoice && !creating && !adminScope && gdIdGate" aria-labelledby="import-title">
-    <h2 id="import-title">{{prefixText('Mettre mon bien en location','List my rental')}}</h2>
-    <p>{{prefixText('Commencez par un titre et quelques photos. Vous pourrez ensuite préciser vos tarifs et préparer la publication.','Start with a title and a few photos. Then set your rates and prepare to publish.')}}</p>
-    <button type="button" (click)="startManual()" [disabled]="importBusy || busy">{{prefixText('Créer mon annonce','Create my listing')}}</button>
-    <h3>{{prefixText('Déjà une annonce ailleurs ?','Already listed elsewhere?')}}</h3><p>{{ix('introExpanded')}}</p>
+  
+  <p *ngIf="gd8Warning && !creating" role="alert" class="error">{{gd8Warning}}</p>
+  <section class="gd8-resume" *ngIf="!adminScope && !creating && !deleting && gdIdGate && gd8Draft as d">
+    <div><small>{{prefixText('Brouillon sur cet appareil','Draft on this device')}}</small>
+    <h2>{{d.form.name || (d.form.assetType==='boat'?prefixText('Mon bateau','My boat'):prefixText('Mon logement','My home'))}}</h2>
+    <p>{{wx(steps[d.step] || 'details')}} · {{d.files.length}} {{prefixText('photo(s)','photo(s)')}}</p></div>
+    <button type="button" (click)="gd8Resume()" [disabled]="busy || gd8Working || importBusy">{{prefixText('Reprendre mon annonce','Resume my listing')}}</button>
+    <button type="button" class="quiet" (click)="gd8Remove()" [disabled]="busy || gd8Working || importBusy">{{prefixText('Supprimer le brouillon','Delete draft')}}</button>
+  </section>
+  <section class="listing-import wizard" *ngIf="(creationChoice || (!busy && !error && !visibleRows.length && !gd8Draft)) && !creating && !deleting && !adminScope && gdIdGate" aria-labelledby="import-title">
+    
+    <h2 id="import-title">{{prefixText('Que souhaitez-vous louer ?','What would you like to rent out?')}}</h2>
+    <p>{{prefixText('Commencez par un titre et un lieu. Vous ajouterez ensuite vos photos et vos tarifs.','Start with a title and location. Add photos and rates next.')}}</p>
+    <div class="gd8-choice">
+      <button *ngFor="let t of gd8Types" type="button" [disabled]="busy || importBusy || gd8Working" (click)="gd8Start(t.id)">
+       <strong>{{t.id==='boat'?prefixText('Bateau','Boat'):prefixText('Logement','Home')}}</strong>
+       <span>{{t.id==='boat'?prefixText('Port de départ et capacité','Departure port and capacity'):prefixText('Adresse et voyageurs','Address and guests')}}</span>
+      </button>
+    </div>
+    <details class="gd8-import"><summary>{{prefixText('Importer une annonce existante','Import an existing listing')}}</summary>
+    <p>{{ix('introExpanded')}}</p>
     <form (ngSubmit)="previewImport()"><fieldset [disabled]="importBusy">
       <label>{{ix('url')}}<input type="url" name="importUrl" [(ngModel)]="importUrl" required maxlength="2048" placeholder="https://…"></label>
-      <label>{{ix('assetType')}}<select name="importAssetType" [(ngModel)]="importAssetType"><option value="">{{ix('automaticType')}}</option><option *ngFor="let type of ['boat','car','property','parking','pool']" [value]="type">{{('ui.assetTypes.'+type) | siteText:type}}</option></select><small>{{ix('typeHint')}}</small></label>
+      <label>{{ix('assetType')}}<select name="importAssetType" [(ngModel)]="importAssetType"><option value="">{{ix('automaticType')}}</option><option *ngFor="let type of enabledTypes" [value]="type">{{('ui.assetTypes.'+type) | siteText:type}}</option></select><small>{{ix('typeHint')}}</small></label>
       <label>{{ix('rights')}}<input type="checkbox" name="importRights" [(ngModel)]="importRights" required></label>
       <details><summary>{{ix('paste')}}</summary><p>{{ix('pasteHint')}}</p><textarea name="importText" [(ngModel)]="importText" maxlength="30000" rows="8"></textarea></details>
       <div class="wizard-actions"><button type="submit" [disabled]="!importRights || !importUrl.trim()">{{ix('analyze')}}</button></div>
@@ -37,6 +53,7 @@
       <button type="button" class="quiet" (click)="loadImportPreviews()" [disabled]="importPreviewsLoading || !importRights" *ngIf="importPreviews.length">{{ix('retryPhotos')}}</button>
       <button type="button" (click)="applyImport()" [disabled]="!importRights">{{ix('useDraft')}}</button></fieldset><p>{{ix('reviewNotice')}}</p>
     </section>
+  </details>
   </section>
 
   <section id="listing-editor" class="wizard" tabindex="-1" *ngIf="creating" aria-labelledby="wizard-title">
@@ -79,7 +96,12 @@
           <div class="description-field"><label for="listing-description">{{'ui.labels.t55f8ebc805e6' | siteText:'Description'}}</label><app-listing-description-editor [value]="form.description" (valueChange)="form.description=$event;wizardDirty=true" [lang]="language.currentLanguage" [placeholder]="wx('descriptionHint')" [disabled]="busy"></app-listing-description-editor></div>
           <details class="optional"><summary>{{wx('subtitle')}}</summary><label>{{wx('subtitle')}}<input name="headline" [(ngModel)]="form.headline" maxlength="240"></label></details>
           <h3>{{wx('characteristics')}}</h3>
-          <div class="fields"><ng-container *ngFor="let field of fields[form.assetType]"><label *ngIf="field.key!=='rangeKm'" [class.checkbox]="field.type==='checkbox'">{{field.label | siteText}}<input [name]="field.key" [type]="field.type" [(ngModel)]="form.properties[field.key]" [attr.min]="field.type==='number'?0:null"></label></ng-container></div>
+          <div class="fields"><ng-container *ngFor="let field of fields[form.assetType]"><label *ngIf="field.key!=='rangeKm'" [class.checkbox]="field.type==='checkbox'">{{field.label | siteText}}<input [attr.list]="form.assetType==='boat' ? (field.key==='boatType' ? 'gd8-boat-types' : field.key==='departurePort' ? 'gd8-ports' : null) : null" [name]="field.key" [type]="field.type" [(ngModel)]="form.properties[field.key]" [attr.min]="field.type==='number'?0:null"></label></ng-container></div>
+<ng-container *ngIf="form.assetType==='boat'">
+ <datalist id="gd8-boat-types"><option *ngFor="let kind of (language.currentLanguage==='en' ? gd8BoatEn : gd8BoatFr)" [value]="kind"></option></datalist>
+ <datalist id="gd8-ports"><option *ngFor="let port of gd8Ports" [value]="port"></option></datalist>
+ <p class="muted">{{language.currentLanguage==='en' ? 'Start typing a boat type, city or port. You can also enter your own text.' : 'Tapez un type de bateau, une ville ou un port. Vous pouvez aussi saisir votre propre texte.'}}</p>
+</ng-container>
           <div class="fields" *ngIf="form.assetType==='car'">
             <label>{{prefixText('Catégorie de voiture', 'Car category')}}
               <select name="carCategory" [(ngModel)]="form.properties.carCategory">
@@ -99,9 +121,9 @@
           <details *ngIf="form.assetType==='car'" class="optional"><summary>{{wx('moreCharacteristics')}}</summary><label>{{'ui.labels.t43a4bb274dfb' | siteText:'Autonomie (km)'}}<input name="rangeKm" type="number" min="0" [(ngModel)]="form.properties.rangeKm"></label></details>
           <h3>{{wx('location')}}</h3><p class="muted">{{wx('locationHint')}}</p>
           <div class="fields">
-            <label>{{'ui.labels.td834cabd1c16' | siteText:'Ville / commune'}} {{locationRequired?'*':''}}<input name="city" [(ngModel)]="form.location.city" [required]="locationRequired" maxlength="120"></label>
+            <gd-address [place]="form.location" [kind]="form.assetType"></gd-address>
             <label>{{'ui.labels.tafb1b10b1a8f' | siteText:'Quartier / secteur (facultatif)'}}<input name="area" [(ngModel)]="form.location.area" maxlength="160"></label>
-            <label>{{'ui.labels.t2a78f0e9eeb4' | siteText:'Pays'}} {{locationRequired?'*':''}}<input name="country" [(ngModel)]="form.location.country" [required]="locationRequired" maxlength="120"></label>
+            
           </div>
         </div>
         <div *ngIf="step===1">
@@ -114,6 +136,10 @@
           </figure></div>
         </div>
         <div *ngIf="step===2">
+          <label *ngIf="!editing && !adminScope" style="display:flex;align-items:center;gap:.65rem">
+           <input type="checkbox" name="gd8tAuto" [(ngModel)]="gd8tAuto" style="width:auto;min-width:1.2rem">
+           {{prefixText('Mettre en ligne automatiquement après validation','Publish automatically after approval')}}
+          </label>
           <h3>{{wx('pricing')}}</h3>
           <div class="fields">
             <label>{{wx('rentalPrice')}} *<input name="basePrice" type="number" min="0.01" max="1000000" step="0.01" [(ngModel)]="form.pricing.basePrice" required></label>
@@ -165,18 +191,27 @@
           <ng-container *ngIf="editing"><ng-container *ngTemplateOutlet="impactWarning"></ng-container></ng-container>
         </div>
       </fieldset>
-      <footer class="wizard-footer"><button type="button" class="quiet" *ngIf="step>0" (click)="previousStep()" [disabled]="busy">{{wx('previous')}}</button><button type="button" class="quiet" *ngIf="step===1" (click)="goToStep(2)" [disabled]="busy">{{sx('skipPhotos')}}</button><span>{{step+1}} / {{steps.length}}</span><button type="submit" *ngIf="step<2" [disabled]="busy || !stepValid(step)">{{wx('next')}}</button><button type="submit" *ngIf="step===2" [disabled]="busy || (!editing && !gdIdGate) || !photosLoaded || !stepValid(2) || (!!editing && (!impact || (impact.active>0 && !acknowledged)))">{{wx('saveAndDocuments')}}</button></footer>
+      
+      <ng-container *ngIf="!adminScope && !editing">
+        <p *ngIf="gd8Hint as hint" class="gd8-hint" role="status">{{hint}}</p>
+        <div class="gd8-pause">
+          <small>{{prefixText('Le brouillon et les photos restent dans ce navigateur. Utilisez un appareil personnel.','Your draft and photos stay in this browser. Use a personal device.')}}</small>
+          <button type="button" class="quiet" [disabled]="busy || gd8Working" (click)="gd8Pause()">{{prefixText('Enregistrer et quitter','Save and exit')}}</button>
+        </div>
+        <p *ngIf="gd8Warning" role="alert" class="error">{{gd8Warning}}</p>
+      </ng-container>
+      <footer class="wizard-footer"><button type="button" class="quiet" *ngIf="step>0" (click)="previousStep()" [disabled]="busy">{{wx('previous')}}</button><button type="button" class="quiet" *ngIf="step===1 && (editing || adminScope || !photos.length)" (click)="goToStep(2)" [disabled]="busy">{{sx('skipPhotos')}}</button><span>{{step+1}} / {{steps.length}}</span><button type="submit" *ngIf="step===0 || (step===1 && (editing || adminScope || photos.length))" [disabled]="busy || gd8Working || !stepValid(step)">{{wx('next')}}</button><button type="submit" *ngIf="step===2" [disabled]="busy || (!editing && (gd8Working || !gdIdGate)) || !photosLoaded || !stepValid(2) || (!!editing && (!impact || (impact.active>0 && !acknowledged)))">{{wx('saveAndDocuments')}}</button></footer>
     </form>
     <div *ngIf="step===3 && editing"><h3>{{wx('documents')}}</h3><p>{{wx('draftBeforeDocuments')}}</p><app-asset-documents [scope]="documentScope" [embedded]="true" (summaryChanged)="documentsUpdated($event)" (busyChanged)="documentBusy=$event"></app-asset-documents><p *ngIf="!documentsReady && !adminScope">{{sx('documentsOptional')}}</p><footer class="wizard-footer"><button type="button" class="quiet" (click)="previousStep()" [disabled]="busy||documentBusy">{{wx('previous')}}</button><span>4 / {{steps.length}}</span><button type="button" class="quiet" *ngIf="!adminScope" (click)="skipDocuments()" [disabled]="busy||documentBusy||stripeConnecting">{{sx('skipDocuments')}}</button><button type="button" (click)="finishWizard()" [disabled]="busy||documentBusy||(!adminScope&&!documentsReady)">{{adminScope?wx('finish'):sx('next')}}</button></footer></div>
     <section *ngIf="step===4 && editing && !adminScope" class="wizard-stripe" aria-labelledby="wizard-stripe-title">
       <h3 id="wizard-stripe-title">{{sx(stripeKnown&&stripeStatus.connected?(stripeStatus.chargesEnabled?'alreadyConfigured':'alreadyConnected'):'title')}}</h3>
       <p *ngIf="stripeKnown && stripeStatus.connected">{{sx(stripeStatus.chargesEnabled?'reuseReady':'reuseIncomplete')}}</p>
-      <p *ngIf="stripeKnown && !stripeStatus.connected">{{sx('intro')}}</p>
+      <p *ngIf="stripeKnown && !stripeStatus.connected && !gd8TestStripe">{{sx('intro')}}</p>
       <p>{{sx('listingSaved')}}</p>
       <p *ngIf="stripeLoading" role="status">{{sx('checking')}}</p>
       <p *ngIf="stripeError" role="alert" class="error">{{stripeError}}</p>
       <ng-container *ngIf="stripeKnown">
-        <button type="button" *ngIf="!stripeStatus.connected" (click)="connectWizardStripe()" [disabled]="stripeConnecting||stripeLoading||busy">{{sx('connect')}}</button>
+        <button type="button" *ngIf="!stripeStatus.connected" (click)="connectWizardStripe()" [disabled]="stripeConnecting||stripeLoading||busy">{{gd8TestStripe?gd8TestLabel():sx('connect')}}</button>
       </ng-container>
       <button *ngIf="!stripeKnown || !stripeStatus.connected || !stripeStatus.chargesEnabled" type="button" class="quiet" (click)="loadWizardStripe()" [disabled]="stripeLoading||stripeConnecting">{{sx('refresh')}}</button>
       <p *ngIf="stripeKnown && !stripeStatus.connected">{{sx('optional')}}</p>
@@ -188,10 +223,10 @@
   <ng-template #impactWarning><div class="reservation-warning" *ngIf="impact"><strong *ngIf="impact.active>0">{{lx('warning')}}</strong><p>{{lx('pending')}} {{impact.pending}} · {{lx('confirmed')}} {{impact.confirmed}}</p><p>{{lx('preserve')}}</p><p *ngIf="impact.subscriptionContinues && deleting">{{lx('subscription')}}</p><label class="checkbox" *ngIf="deleting || impact.active>0"><input type="checkbox" [(ngModel)]="acknowledged" [ngModelOptions]="{standalone:true}" [disabled]="busy">{{lx('acknowledge')}}</label></div><button class="quiet" type="button" *ngIf="!impact" (click)="reloadImpact()" [disabled]="busy">{{lx('review')}}</button></ng-template>
 
   <ng-container *ngIf="!adminScope && !creating && !deleting">
-  <nav class="list-toolbar desktop-list-toolbar">
-    <button *ngIf="!creationChoice && !editing && visibleRows.length" type="button" (click)="toggleCreate()" [disabled]="busy || (!creating && !gdIdGate)">{{accountText('registerListing')}}</button>
+  <nav class="list-toolbar desktop-list-toolbar" *ngIf="visibleRows.length || gd8Draft || error">
+    <button *ngIf="!creationChoice && !editing && (visibleRows.length || gd8Draft)" type="button" (click)="toggleCreate()" [disabled]="busy || (!creating && !gdIdGate)">{{accountText('registerListing')}}</button>
     <button class="quiet" type="button" (click)="refresh()" [disabled]="busy">{{'ui.labels.t9d3b2a7d8b0d' | siteText:'Actualiser'}}</button></nav>
-  <section class="gd-rental-welcome" *ngIf="!busy && !error && !visibleRows.length && !creationChoice">
+  <section class="gd-rental-welcome" *ngIf="!busy && !error && !visibleRows.length && !gdIdGate">
     <h2>{{prefixText('Votre première location','Your first rental')}}</h2>
     <p>{{gdIdGate ? prefixText('Préparez vos photos, vos tarifs et vos justificatifs. GoDirect vous propose une adresse de réservation modifiable.','Gather your photos, rates and documents. GoDirect suggests a booking address you can customise.') : prefixText('Terminez les vérifications du compte pour créer votre première annonce.','Complete account checks to create your first listing.')}}</p>
     <p>{{prefixText('Après validation, vos clients pourront vous écrire, consulter vos disponibilités et réserver depuis le lien de votre annonce.','After approval, customers can message you, check dates and book through your listing link.')}}</p>
@@ -201,7 +236,7 @@
     <a class="listing-card-top listing-reservations-link" routerLink="/owner/activity/reservations"
       [queryParams]="{type:a.assetType,id:a.id}"
       [attr.aria-label]="prefixText('Réservations de','Reservations for')+' '+a.name">
-      <img class="gd-cover" *ngIf="cover(a) as photo" [src]="photo" alt="" loading="lazy" (error)="$any($event.target).hidden=true">
+      <img class="gd-cover" *ngIf="cover(a) as photo" [src]="photo.startsWith('/api/media/object?') ? photo + '&amp;thumb=card' : photo" alt="" loading="lazy" decoding="async" (error)="$any($event.target).hidden=true">
       <header class="listing-summary">
         <h2>{{a.name}}</h2>
         <div class="listing-labels">
@@ -213,6 +248,10 @@
       </header>
     </a>
     <section class="reservation-activation" *ngIf="!adminScope && !a.deletedAt">
+      <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1rem">
+        <span *ngIf="!a.public" role="status" style="flex:1 1 16rem">{{gd8tReason(a)}}</span>
+        <button type="button" [disabled]="busy" (click)="action(a,'publication')">{{gd8tHide(a)?prefixText('Masquer','Hide'):prefixText('Mettre en ligne','Publish')}}</button>
+      </div>
       <h3>{{prefixText('Activation des réservations','Booking activation')}}</h3>
       <p *ngIf="!a.public || !reservationDocuments(a) || a.moderation?.status!=='approved' || reservationStripe!=='ready'">
         {{prefixText('Pour que les clients puissent réserver, le bien doit être en ligne, ses justificatifs validés, sa publication approuvée par GoDirect et votre compte Stripe opérationnel.','To accept bookings, the listing must be online, its documents and publication approved by GoDirect, and your Stripe account ready.')}}
@@ -228,9 +267,9 @@
         </li>
         <li [class.ready]="a.moderation?.status==='approved'">
           <strong>{{prefixText('Modération GoDirect','GoDirect review')}}</strong>
-          <span>{{a.moderation?.status==='approved'?prefixText('Publication approuvée','Publication approved'):a.moderation?.status==='pending'?prefixText('En attente de validation GoDirect','Awaiting GoDirect approval'):a.moderation?.status==='rejected'?prefixText('Publication refusée · à corriger','Publication rejected · changes needed'):prefixText('Publication à demander','Publication request needed')}}</span>
+          <span>{{a.moderation?.status==='approved'?prefixText('Contenu approuvé','Content approved'):a.moderation?.status==='pending'?prefixText('En attente de validation GoDirect','Awaiting GoDirect approval'):a.moderation?.status==='rejected'?prefixText('Publication refusée · à corriger','Publication rejected · changes needed'):prefixText('Publication à demander','Publication request needed')}}</span>
           <span *ngIf="a.moderation?.reason">{{a.moderation.reason}}</span>
-          <button type="button" *ngIf="a.moderation?.status!=='pending' && (!a.published || a.moderation?.status==='rejected' || a.moderation?.status==='draft')" (click)="action(a,'resubmit')" [disabled]="busy">{{prefixText('Demander la publication','Request publication')}}</button>
+          
           <a *ngIf="a.moderation?.status==='pending' || a.moderation?.status==='rejected'" routerLink="/messages" [queryParams]="{kind:'subscription',audience:'management',type:a.assetType,assetId:a.id,open:'moderation'}">{{prefixText('Suivre la modération','View review conversation')}}</a>
         </li>
         <li [class.ready]="reservationStripe==='ready'">
@@ -255,7 +294,7 @@
       <div class="listing-buttons" role="group" [attr.aria-label]="a.name">
         <a [routerLink]="['/owner/listings',a.assetType,a.id,'documents']">{{wx('documents')}}</a>
         <ng-container *ngIf="!a.deletedAt">
-          <button type="button" (click)="action(a,'publication')" [disabled]="busy || a.published!==true">{{'ui.labels.tadb05f2ba3e9' | siteText:'Masquer'}}</button>
+          
           <button type="button" (click)="prepare(a,'edit')" [disabled]="busy">{{lx('edit')}}</button>
           <button type="button" class="remove" (click)="prepare(a,'delete')" [disabled]="busy">{{lx('remove')}}</button>
         </ng-container>
@@ -279,3 +318,5 @@
   </article>
 </ng-container>
 </main>
+
+<!-- // GoDirect Focus 6c active categories -->

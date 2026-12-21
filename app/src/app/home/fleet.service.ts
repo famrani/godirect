@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../services/runtime-firebase';
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { StoreDbService, UtilsService } from 'godigital-lib';
@@ -64,7 +65,7 @@ export interface AlegriaBoatResource {
 @Injectable({ providedIn: 'root' })
 export class FleetService {
   private readonly collectionPath = 'bnFleet';
-  private readonly firebaseUrl = 'https://ailla-poc-default-rtdb.firebaseio.com';
+  private get firebaseUrl(){return runtimeFirebaseDatabaseUrl();}
 
   constructor(
     private http: HttpClient,

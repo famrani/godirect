@@ -1,3 +1,5 @@
+import {gdDuring,gdStage} from './gd-p2.js';
+import {siteAssets,ownerAssets} from './gd-indexed.js';
 import {prefixTaken,validPrefix} from './asset-prefix.js';
 import {hostnameRoutingInverted} from './deployment-config.js';
 import {domainAssetId} from './asset-domain.js';
@@ -10,7 +12,7 @@ export async function domainScope(store:any,host:string):Promise<any|null>{
   const a=(await store.db.ref(`assets/${alias.assetType}/${alias.assetId}`).once('value')).val();
   if(a&&!a.deletedAt&&(!alias.ownerId||a.ownerId===alias.ownerId))return {assetType:alias.assetType,assetId:alias.assetId};
   if(!alias.ownerId||a&&a.ownerId!==alias.ownerId)return null;
-  const assets=(await store.db.ref('assets').once('value')).val()||{};
+  const assets=await ownerAssets(store,alias.ownerId);
   for(const type of types){
    const replacement=Object.entries<any>(assets[type]||{}).find(([,asset])=>asset?.ownerId===alias.ownerId&&!asset.deletedAt);
    if(replacement)return {assetType:type,assetId:replacement[0]};
@@ -26,7 +28,7 @@ export async function customerScopeFilter(store:any,host:string,uid:string,previ
  if(portalFor(host)==='asset'){
    const slug=domainAssetId(host);if(!slug||!uid)return ()=>false;
    const alias=(await store.db.ref('assetPrefixes/'+slug).once('value')).val();
-   const all=(await store.db.ref('assets').once('value')).val()||{};
+   const all=await siteAssets(store,alias);
    const entries=types.flatMap(t=>Object.entries<any>(all[t]||{}).map(([id,a])=>({t,id,a})));
    const owners=new Set(entries.filter(x=>x.id===slug||x.a?.prefix===slug).map(x=>x.a?.ownerId).filter(Boolean));
    const anchor=all[alias?.assetType]?.[alias?.assetId];
@@ -37,7 +39,7 @@ export async function customerScopeFilter(store:any,host:string,uid:string,previ
  }
  if(!preview)return ()=>true;
  if(!uid||!['owner','local'].includes(portalFor(host)))return ()=>false;
- const all=(await store.db.ref('assets').once('value')).val()||{};
+ const all=await ownerAssets(store,uid);
  const keys=new Set(types.flatMap(t=>Object.entries<any>(all[t]||{}).filter(([,a])=>a?.ownerId===uid&&!a.deletedAt).map(([id])=>t+'/'+id)));
  return row=>keys.has(row.assetType+'/'+row.assetId);
 }
@@ -67,8 +69,18 @@ export function installPortalPages(app:any,store:any){
   if(req.path==='/api/messaging/contact'){const type=req.method==='GET'?req.query.type:req.body?.type,id=req.method==='GET'?req.query.assetId:req.body?.assetId;if(!await matchesSite(store,host,type,id))return res.status(404).json({error:'asset_not_found'});}
   if(req.method==='POST'&&req.path==='/api/messaging/threads'&&(!await matchesSite(store,host,req.body?.type,req.body?.assetId)))return res.status(404).json({error:'asset_not_found'});
   if(req.method==='GET'&&['/api/messaging/contexts','/api/messaging/threads','/api/messaging/unread'].includes(req.path)){
-   const slug=domainAssetId(host)!,alias=(await store.db.ref('assetPrefixes/'+slug).once('value')).val(), assets=(await store.db.ref('assets').once('value')).val()||{}, legacy=alias?.ownerId?null:await domainScope(store,host);
+   const slug=domainAssetId(host)!;
+   const alias=await gdStage<any>(res,'alias',async()=>(await store.db.ref('assetPrefixes/'+slug).once('value')).val());
+   const assets:any=await gdStage<any>(res,'site',()=>gdDuring(store,
+    JSON.stringify(['site-assets',slug,alias?.ownerId,alias?.assetType,alias?.assetId]),async()=>{
+     if(alias?.ownerId&&(!alias.assetType||!alias.assetId))return ownerAssets(store,alias.ownerId);
+     return siteAssets(store,alias);
+    }));
+   const legacy=alias?.ownerId?null:await domainScope(store,host);
    const send=res.json.bind(res),belongs=(t:any)=>{if(t?.type==='support')return true;const a=assets[t?.type]?.[t?.assetId];return !!a&&!a.deletedAt&&(alias?.ownerId?a.ownerId===alias.ownerId:!!legacy&&!!a.ownerId&&a.ownerId===assets[legacy.assetType]?.[legacy.assetId]?.ownerId);};
+   // Filter before querying bookings, unread state and before the 200-row limit.
+   // Keep the response filter as a final independent check.
+   res.locals.gdSite={assets,belongs};
    res.json=(data:any)=>{if(Array.isArray(data))return send(data.filter(belongs));if(Array.isArray(data?.latest)){const latest=data.latest.filter(belongs);return send({...data,latest,unreadThreads:latest.length,unreadMessages:latest.reduce((n:number,t:any)=>n+Number(t.count||0),0)});}return send(data);};
   }
   return next();

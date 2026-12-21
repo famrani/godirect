@@ -10,6 +10,14 @@ export function ownerStripeTestMode():boolean {
   if(!secret.startsWith('sk_test_')||!publishable.startsWith('pk_test_'))throw Object.assign(new Error('stripe_test_owners_require_test_keys'),{status:503});
   return true;
 }
+/** Only relax the caution calendar on explicit sandbox bookings. */
+export function gdCautionTestEnabled(b:any):boolean {
+  if(process.env.GODIRECT_CAUTION_FAST_TRACK!=='true'||b?.stripeMode!=='test'||
+     !['confirmed','completed'].includes(b.status)||!(Date.parse(b.startAt)<Date.parse(b.endAt)))return false;
+  try { return ownerStripeTestMode(); }
+  catch { return false; } // Invalid Stripe configuration must never enable early access.
+}
+
 export function stripeTestNamespace():string {
   const name=String(process.env.STRIPE_TEST_NAMESPACE||'default').trim();
   if(!/^[a-zA-Z0-9_-]{1,48}$/.test(name))throw Object.assign(new Error('invalid_stripe_test_namespace'),{status:503});

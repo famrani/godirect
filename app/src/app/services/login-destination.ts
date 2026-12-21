@@ -9,3 +9,13 @@ export function adminLoginDestination(target:string):string {
    && !/^\/platform\/admin\/?(?:#.*)?$/.test(target)
    ? target : ADMIN_LOGIN_HOME;
 }
+
+// Used only for routing. The destination guard still checks the exact server scope.
+export function gdOwnerDestination(url:string):boolean{
+ const path=url.split(/[?#]/)[0];
+ return /^\/(?:owner|site-management)(?:\/|$)/.test(path) ||
+  /^\/(?:(?:boat|car|property|parking|pool)\/[^/]+\/)?admin(?:\/|$)/.test(path);
+}
+export function gdLoginLoop(url:string):boolean{
+ return /^\/(?:account\/)?login(?:[;/?#]|$)/i.test(url);
+}

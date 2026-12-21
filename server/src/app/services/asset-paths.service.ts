@@ -1,5 +1,13 @@
 import { FirebaseService } from './firebase.service.js';
 export const ASSET_TYPES = ['boat','car','parking','property','pool'] as const;
+export function gdParseActiveTypes(raw:string|undefined):readonly string[]{
+ const keys=(raw??'boat,property').split(',').map(k=>k.trim().toLowerCase());
+ if(keys.some(k=>!(ASSET_TYPES as readonly string[]).includes(k)))
+  throw new Error('Invalid GD_ACTIVE_ASSET_TYPES. Expected comma-separated boat,property,car,parking,pool');
+ return Object.freeze([...new Set(keys)]);
+}
+export const gdActiveTypes=gdParseActiveTypes(process.env.GD_ACTIVE_ASSET_TYPES);
+
 export type AssetType = typeof ASSET_TYPES[number];
 export function isAssetType(type:string): type is AssetType { return (ASSET_TYPES as readonly string[]).includes(type); }
 export function assetPath(type:string,id:string):string {
@@ -17,3 +25,5 @@ export function bookingIndexPaths(booking:any,path:string):Record<string,string>
  if(!isAssetType(t)|| !/^[a-zA-Z0-9_-]+$/.test(a)|| !/^[a-zA-Z0-9_-]+$/.test(id))throw new Error('invalid_booking_scope');
  return {[`bookingsByAsset/${t}/${a}/${id}`]:path,[`bookingsByCustomer/${c}/${t}/${id}`]:path,[`bookingsByOwner/${o}/${t}/${a}/${id}`]:path};
 }
+
+// GoDirect Focus 6c active categories

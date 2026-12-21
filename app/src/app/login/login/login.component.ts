@@ -1,7 +1,7 @@
 import {requestPasswordReset} from '../request-password-reset';
 import {gdPhonePolicy} from '../../services/gd-phone-policy';
 import {signInWithCustomToken} from 'firebase/auth';
-import {adminLoginDestination, isLegacySpacesUrl} from '../../services/login-destination';
+import {adminLoginDestination, isLegacySpacesUrl, gdOwnerDestination, gdLoginLoop} from '../../services/login-destination';
 import {AssetAccessService} from '../../services/asset-access.service';
 import {siteReturn} from '../../services/site-return';
 import {ManagementEntryService} from '../../services/management-entry.service';
@@ -9,7 +9,7 @@ import {ReservationAuthService} from '../../services/reservation-auth.service';
 import {HttpClient} from '@angular/common/http';import {firstValueFrom} from 'rxjs';
 import {portalFor,dedicatedPortalHome} from '../../services/portal-policy';
 import {GoogleSessionService} from '../../services/google-session.service';
-import { Component } from '@angular/core';
+import { Component, inject, ChangeDetectorRef } from '@angular/core';
 import { FormBuilder, Validators, FormGroup } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 
@@ -56,9 +56,10 @@ export class LoginComponent {
     private loginSvc: LoginService,
     private entry:ManagementEntryService,private session:ReservationAuthService,private http:HttpClient,private googleSession:GoogleSessionService,private access:AssetAccessService
   ) {
+    try{localStorage.removeItem('rememberPassword');}catch{}
     this.loginForm = this.fb.group({
       email: [localStorage.getItem('rememberEmail') || '', [Validators.required, Validators.email]],
-      password: [localStorage.getItem('rememberPassword') || '', [Validators.required]],
+      password: ['', [Validators.required]],
       rememberme: [localStorage.getItem('rememberLogin') === 'true' || !!localStorage.getItem('rememberEmail')],
     });
 
@@ -76,12 +77,73 @@ export class LoginComponent {
       const arrival=this.route.snapshot.queryParamMap.get('customerArrival');
       if(arrival){await this.redeemCustomerEntry(arrival);return;}
     }
-    if(this.route.snapshot.queryParamMap.get('chooseAccount')==='1')return;
+    if(this.route.snapshot.queryParamMap.get('chooseAccount')==='1'){
+      if(this.route.snapshot.queryParamMap.get('expired')==='1')this.gdExpired=true;
+      return;
+    }
     const returnUrl=this.route.snapshot.queryParamMap.get('returnUrl');
     if(!returnUrl&&this.route.snapshot.queryParamMap.has('created'))return;
-    try{await this.session.user();}catch{return;}
-    if(this.sending||!location.pathname.replace(/\/$/,'').endsWith('/account/login'))return;
-    try{await this.postLoginRedirect();}catch(e:any){this.openError(this.normalizeAuthError(e));}
+    if(!gdLoginLoop(this.router.url)&&!gdLoginLoop(location.pathname)&&!returnUrl)return;
+    // Firebase can restore the account after the component's initial session check.
+    window.addEventListener('gd-session-check',this.gdLateSession);
+    try{await this.session.user();}catch{
+      if(this.gdGone||this.gdTried)return;
+      const store:any=this.storeDb;
+      const auth=store?.firebaseauth||store?.firebaseAuth||store?.auth;
+      if(auth?.onAuthStateChanged)this.gdUnsubscribe=auth.onAuthStateChanged(this.gdLateSession);
+    }
+    this.gdLateSession();
+  }
+
+  private gdChange=inject(ChangeDetectorRef);
+  private gdUnsubscribe?:()=>void;
+  private gdGone=false;
+  private gdTried=false;
+  gdExpired=false;
+  gdResumeError='';
+  private gdLateSession=()=>{
+    if(this.gdGone||this.gdTried||this.sending||!this.signedIn)return;
+    void this.gdResumeSession(false);
+  };
+  ngOnDestroy(){
+    this.gdGone=true;
+    this.gdUnsubscribe?.();
+    window.removeEventListener('gd-session-check',this.gdLateSession);
+  }
+  private async gdResumeSession(manual:boolean){
+    if(this.sending||this.gdGone)return;
+    this.gdTried=true;
+    this.sending=true;
+    this.gdResumeError='';
+    this.closeError();
+    this.gdChange.markForCheck();
+    const uid=this.access.authenticatedUid;
+    try{
+      const user=await this.session.user();
+      if(this.gdGone||user.uid!==uid)return;
+      if(this.route.snapshot.queryParamMap.get('gd8OwnerReturn')==='1'&&
+         this.route.snapshot.queryParamMap.get('returnUrl')==='/owner/listings'){
+        const current:any=user;
+        if(typeof current.reload==='function')await this.withTimeout(current.reload(),15000);
+        if(this.gdGone||uid!==this.access.authenticatedUid)return;
+        await this.withTimeout(current.getIdToken(true),15000);
+        if(this.gdGone||uid!==this.access.authenticatedUid)return;
+      }
+      if(manual)await this.withTimeout(this.gdRecordCustomerLogin(),15000);
+      if(this.gdGone||uid!==this.access.authenticatedUid)return;
+      await this.postLoginRedirect();
+    }catch(e:any){
+      if(this.gdGone)return;
+      if(e?.status===401||['auth/user-token-expired','auth/invalid-user-token','auth/user-disabled'].includes(e?.code)){
+        this.gdExpired=true;
+      }else{
+        this.gdResumeError=e?.status===403?'Accès refusé pour ce compte. Vérifiez le compte utilisé.':
+          'Impossible de reprendre la session. Réessayez ou ouvrez vos réservations.';
+      }
+    }finally{
+      this.sending=false;
+      if(!this.gdGone)this.gdChange.markForCheck();
+    }
   }
 
   private async redeemCustomerEntry(state:string){
@@ -101,26 +163,22 @@ export class LoginComponent {
     }finally{this.sending=false;}
   }
 
+  get accessOwner():boolean{return this.access.isOwner;}
+  get gdPublicContact(): boolean {
+    if(typeof location==='undefined'||portalFor(location.hostname)!=='asset')return false;
+    const dest=this.route.snapshot.queryParamMap.get('returnUrl')||'';
+    return dest==='/contact'||(dest.startsWith('/messages?')&&!!new URLSearchParams(dest.slice(10)).get('contactAsset'));
+  }
   get signedIn(): boolean {
     return this.access.isAuthenticated;
   }
 
-  async continueWithCurrentAccount(): Promise<void> {
-    if (this.sending) return;
-    this.sending = true;
-    this.closeError();
-    try {
-      await this.session.user();
-      await this.gdRecordCustomerLogin();
-      await this.postLoginRedirect();
-    } catch (error: any) {
-      this.openError(this.normalizeAuthError(error), 'Impossible de reprendre votre parcours');
-    } finally {
-      this.sending = false;
-    }
+  async continueWithCurrentAccount():Promise<void>{
+    await this.gdResumeSession(true);
   }
 
   private async openLoginDestination(target: string): Promise<void> {
+    if(this.gdGone)return;
     const navigated = await this.router.navigateByUrl(target, {replaceUrl: true});
     if (!navigated && /\/account\/login\/?$/.test(location.pathname)) {
       throw new Error('Connexion réussie. Impossible d’ouvrir votre espace. Réessayez avec le bouton Continuer.');
@@ -157,7 +215,7 @@ export class LoginComponent {
       return 'EMAIL_NOT_VERIFIED';
     }
     if (String(code).includes('auth/invalid-credential') || String(code).includes('auth/wrong-password') || String(code).includes('auth/user-not-found')) {
-      return 'The email or password is incorrect.';
+      return 'Adresse e-mail ou mot de passe incorrect. Vérifiez vos identifiants ou utilisez « Mot de passe oublié ». / Incorrect email or password.';
     }
     if (String(code).includes('auth/too-many-requests')) {
       return 'Too many attempts. Please wait a moment and try again.';
@@ -167,7 +225,9 @@ export class LoginComponent {
 
   private async gdRecordCustomerLogin(){
     if(portalFor(window.location.hostname)!=='asset')return;
-    await firstValueFrom(this.http.post('/api/me/session',{gdCustomerLogin:true},{headers:await this.session.headers()}));
+    const dest=this.route.snapshot.queryParamMap.get('returnUrl')||this.route.snapshot.queryParamMap.get('redirect')||'';
+    const owner=gdOwnerDestination(dest);
+    await firstValueFrom(this.http.post('/api/me/session',owner?{}:{gdCustomerLogin:true},{headers:await this.session.headers()}));
   }
 
   private async postLoginRedirect() {
@@ -179,6 +239,7 @@ export class LoginComponent {
       localStorage.removeItem('redirectAfterLogin');
       sessionStorage.removeItem('redirectAfterLogin');
     } catch {}
+    if(gdLoginLoop(target))target=fallback;
     if (/^\/account\/verify-phone\?/.test(target) && new URL(target, location.origin).searchParams.has('customerEntry')) {
       // The verification page resolves the existing handoff and checks whether a phone is required.
       await this.openLoginDestination(target);
@@ -188,7 +249,8 @@ export class LoginComponent {
       await this.openLoginDestination(target);
       return;
     }
-    const status=await gdPhonePolicy(this.http,await this.session.headers());
+    const status=await this.withTimeout(this.session.headers().then(h=>gdPhonePolicy(this.http,h)),15000);
+    if(this.gdGone)return;
     if(status.required&&!/^\/account\/verify-phone(?:[/?#]|$)/.test(target)){
       const verificationUrl = this.router.serializeUrl(this.router.createUrlTree(['/account/verify-phone'], {
         queryParams: {returnUrl: target}
@@ -208,19 +270,19 @@ export class LoginComponent {
 
   async loginWithEmail() {
     let status, user;
-    if (this.loginForm.invalid) return;
+    if (this.sending||this.loginForm.invalid) return;
+    this.gdTried=true;
+    this.gdResumeError='';
     this.sending = true;
     try {
       const v = this.loginForm.value;
 
       const rememberMe = !!v.rememberme;
 
-      // Remember me: keep credentials available for the next visit when selected.
-      // This is intentionally explicit because the user wants the password restored too.
       if (rememberMe) {
         localStorage.setItem('rememberLogin', 'true');
         localStorage.setItem('rememberEmail', v.email || '');
-        localStorage.setItem('rememberPassword', v.password || '');
+
       } else {
         localStorage.removeItem('rememberLogin');
         localStorage.removeItem('rememberEmail');
@@ -229,7 +291,7 @@ export class LoginComponent {
       }
 
       [status, user] = await this.withTimeout(
-        this.loginSvc.localUtilsSvc.processLogin(v.email, v.password, undefined) as Promise<any>,
+        this.loginSvc.localUtilsSvc.processLogin(String(v.email||'').trim(), v.password, undefined) as Promise<any>,
         20000,
         'Login is taking too long. Please check your connection and try again.'
       ) as any;
@@ -274,6 +336,7 @@ export class LoginComponent {
     // popup promise can leave Firebase's popup lifecycle in an inconsistent state.
     if (this.sending) return;
     this.sending = true;
+    this.gdTried=true;
     this.closeError();
     try {
       const user = await this.googleSession.signIn();

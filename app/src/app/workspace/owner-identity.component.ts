@@ -17,9 +17,10 @@ type Status = 'not_started' | 'requires_input' | 'processing' | 'verified' | 'ca
   standalone: true,
   imports: [CommonModule, RouterModule],
   template: `
+    <p *ngIf="gd8SimulatedName" role="status">{{copy('Mode test · Identité simulée. Conservez votre prénom et votre nom dans le profil.','Test mode · Simulated identity. Keep your own first and last names in your profile.')}}</p>
     <section *ngIf="(status || error || available===false) && (context==='profile' || !checks?.nameVerified || gdWaived || error)" aria-labelledby="owner-identity-title">
       <h2 id="owner-identity-title">{{copy('Identité du propriétaire', 'Owner identity')}}</h2>
-      <div *ngIf="checks && !checks.nameVerified && !gdWaived" role="alert" style="border-left:4px solid #b42318;background:#fff1f0;color:#951c13;padding:12px">
+      <div *ngIf="checks && !checks.nameVerified && !gdWaived && !gd8SimulatedName" role="alert" style="border-left:4px solid #b42318;background:#fff1f0;color:#951c13;padding:12px">
         <strong>{{copy('Identité à vérifier avant d’enregistrer un bien','Verify your identity before saving a listing')}}</strong>
         <ng-container *ngIf="status==='verified' && gdFirst && gdLast; else gdWaitingForId">
           <p>{{copy('Votre profil ne correspond pas à la pièce vérifiée par Stripe.','Your profile does not match the ID verified by Stripe.')}}</p>
@@ -41,7 +42,8 @@ type Status = 'not_started' | 'requires_input' | 'processing' | 'verified' | 'ca
       <p *ngIf="gdFirst && gdLast && context==='profile' && (checks?.nameVerified || gdWaived)">{{copy('Prénom sur la pièce d’identité','First name on ID')}} · <strong>{{gdFirst}}</strong><br>{{copy('Nom sur la pièce d’identité','Last name on ID')}} · <strong>{{gdLast}}</strong></p>
       <p *ngIf="gdWaived" role="status">{{copy('Dérogation GoDirect active. Vous pouvez enregistrer vos biens.','GoDirect exemption active. You may save listings.')}}</p>
       <ul *ngIf="checks">
-        <li *ngIf="checks.nameVerified || (!gdWaived && status!=='verified')">{{checks.nameVerified ? copy('Nom vérifié', 'Name verified') : copy('Identité à vérifier', 'Identity verification required')}}</li>
+        <li *ngIf="gd8SimulatedName && !checks.nameVerified">{{copy('Complétez le prénom et le nom dans votre profil.','Complete your first and last names in your profile.')}}</li>
+      <li *ngIf="!gd8SimulatedName && (checks.nameVerified || (!gdWaived && status!=='verified'))">{{checks.nameVerified ? copy('Nom vérifié', 'Name verified') : copy('Identité à vérifier', 'Identity verification required')}}</li>
         <li>{{checks.emailVerified ? copy('E-mail vérifié', 'Email verified') : copy('E-mail à vérifier', 'Email verification required')}}</li>
         <li>{{checks.phoneVerified ? copy('Téléphone vérifié', 'Phone verified') : copy('Téléphone à vérifier', 'Phone verification required')}}</li>
       </ul>
@@ -89,6 +91,7 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
   @GdOutput() gdIdGate=new GdEvent<boolean>();
   private readonly gdRef=gdInject(GdRef);
   gdWaived=false;
+  gd8SimulatedName=false;
   gdFirst='';
   gdLast='';
 
@@ -169,17 +172,18 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
 
   async refresh() {
     this.gdIdGate.emit(false);
-    this.gdFirst=this.gdLast='';this.gdWaived=false;this.checks=undefined;
+    this.gd8SimulatedName=false;this.gdFirst=this.gdLast='';this.gdWaived=false;this.checks=undefined;
 
     this.busy = true;
     this.error = '';
     try {
       const headers = await this.auth.headers();
-      const result = await firstValueFrom(this.http.get<{status: Status; waived?:boolean; documentFirst?:string; documentLast?:string; available: boolean; checks: NonNullable<OwnerIdentityComponent['checks']>}>(this.url, {headers}));
+      const result = await firstValueFrom(this.http.get<{status: Status; waived?:boolean; gd8SimulatedName?:boolean; documentFirst?:string; documentLast?:string; available: boolean; checks: NonNullable<OwnerIdentityComponent['checks']>}>(this.url, {headers}));
       this.status = result.status;
       this.available = result.available;
       this.checks = result.checks;
       this.gdWaived=result.waived===true;
+      this.gd8SimulatedName=result.gd8SimulatedName===true;
       this.gdFirst=result.documentFirst||'';
       this.gdLast=result.documentLast||'';
       this.gdIdGate.emit(result.checks?.nameVerified===true||this.gdWaived);

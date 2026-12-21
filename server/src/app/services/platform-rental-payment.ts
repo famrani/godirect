@@ -1,4 +1,5 @@
 import {isLiveBookingOfferTest,offerFastTrackEnabled,offerSettlementAmounts} from './booking-offer.js';
+import {PLATFORM_BOOKING_ACCOUNT} from './booking-fee-policy.js';
 import {randomUUID} from 'node:crypto';
 import type {Request, Response} from 'express';
 import type Stripe from 'stripe';
@@ -230,7 +231,11 @@ export class PlatformRentalPayment {
         if (b?.acceptedOffer) {
           try {
             const path=platformRentalBookingPath(type,assetId,bookingId);
-            if(matchesBookingPath(b,path))await this.reconcileOffer(this.store.db.ref(path),b);
+            if(matchesBookingPath(b,path)){
+              const ref=this.store.db.ref(path);
+              await this.reconcileOffer(ref,b);
+              if(b.gdBalancePlatform===true)await this.releasePrepaidBalance(ref,b);
+            }
           } catch { console.warn('[Stripe] Offer transfer needs reconciliation',type,bookingId); }
           continue;
         }
@@ -244,6 +249,57 @@ export class PlatformRentalPayment {
         }
       }
     }
+  }
+
+  // Only release a prepaid balance once the original booking transfer has cleared its own checks.
+  private async releasePrepaidBalance(ref: ReturnType<FirebaseService['db']['ref']>, b:any) {
+    const id=b.workflow?.balancePaidProof?.intentId, destination=b.acceptedOffer?.payoutAccount;
+    const path=platformRentalBookingPath(b.assetType,b.assetId,b.id);
+    const eligible=(v:any)=>v&&matchesBookingPath(v,path)&&v.ownerId===b.ownerId&&v.customerId===b.customerId&&
+      ownerStripeTestMode()&&v.stripeMode==='test'&&v.gdBalancePlatform===true&&v.platformBookingFee===true&&
+      ['confirmed','completed'].includes(v.status)&&!closed(v)&&!v.gdPayoutHold&&!v.financialReviewRequired&&
+      v.acceptedOffer?.state==='transferred'&&Number.isFinite(v.acceptedOffer.handoverAt)&&!v.acceptedOffer.incident&&
+      !!destination&&v.acceptedOffer.payoutAccount===destination&&v.workflow?.adminApproved===true&&v.workflow.depositPaid&&
+      v.workflow.balancePaid===true&&v.workflow.balancePaidProof?.accountId===PLATFORM_BOOKING_ACCOUNT&&
+      !!id&&v.workflow.balancePaidProof.intentId===id&&v.workflow.balancePaidProof.kind==='balance'&&
+      v.plan?.online>0&&v.plan.online===b.plan.online&&v.plan.online===Math.round(v.balanceAmount*100)&&
+      v.currency===b.currency&&(!v.gdBalanceTransfer||v.gdBalanceTransfer.state==='transferring'&&v.gdBalanceTransfer.intentId===id);
+    if(!eligible(b))return;
+    const owner=(await this.store.db.ref('owners/'+b.ownerId).once('value')).val();
+    const asset=await findAsset(this.store,b.assetId,b.assetType);
+    if(asset?.ownerId!==b.ownerId||owner?.uid!==b.ownerId||ownerStripeAccountId(owner)!==destination)return;
+    const account=await this.stripe.accounts.retrieve(destination);
+    assertOwnerTestAccount(account,b.ownerId);
+    if(account.capabilities?.transfers!=='active')return;
+    const pi=await this.stripe.paymentIntents.retrieve(id,{expand:['latest_charge.balance_transaction']});
+    const m=pi.metadata,charge=pi.latest_charge;
+    if(pi.id!==id||pi.livemode||pi.status!=='succeeded'||pi.amount_received!==b.plan.online||
+       pi.currency!==String(b.currency).toLowerCase()||m?.kind!=='balance'||m.gdBalancePlatform!=='1'||
+       m.platform!=='godirect'||m.paymentScope!=='platform_booking'||m.bookingPath!==path||
+       m.bookingId!==b.id||m.ownerId!==b.ownerId||m.assetId!==b.assetId||
+       !charge||typeof charge==='string'||!charge.captured||charge.disputed||charge.amount_refunded)return;
+    const net=offerSettlementAmounts(pi,{upfront:b.plan.online});
+    if(!net||net.ownerTransferMinor<=0)return;
+    const group='gd-balance-'+id, amount=net.ownerTransferMinor;
+    const claimed=await updateExisting(ref,v=>{
+      if(!eligible(v))return;
+      return {...v,gdBalanceTransfer:{state:'transferring',intentId:id,...net},
+        checkoutOperations:{...v.checkoutOperations,gdBalanceTransfer:true}};
+    });
+    if(!claimed.committed)return;
+    const found=await this.stripe.transfers.list({transfer_group:group,limit:2});
+    const existing=found.data[0];
+    if(found.data.length>1||existing&&(existing.destination!==destination||existing.amount!==amount||
+       existing.currency!==pi.currency||existing.source_transaction!==charge.id||existing.reversed||existing.amount_reversed))
+      throw fail(409,'rental_transfer_scope_mismatch');
+    const sent=existing||await this.stripe.transfers.create({amount,currency:pi.currency,destination,
+      source_transaction:charge.id,transfer_group:group},{idempotencyKey:group});
+    await updateExisting(ref,v=>{
+      if(v.gdBalanceTransfer?.state!=='transferring'||v.gdBalanceTransfer.intentId!==id)return;
+      const checkoutOperations={...v.checkoutOperations};
+      delete checkoutOperations.gdBalanceTransfer;
+      return {...v,checkoutOperations,gdBalanceTransfer:{...v.gdBalanceTransfer,state:'transferred',transferId:sent.id}};
+    });
   }
 
   private async reconcileOffer(ref: ReturnType<FirebaseService['db']['ref']>, b:any) {

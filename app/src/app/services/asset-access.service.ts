@@ -1,3 +1,4 @@
+import {gdContext} from './gd-profile-flight';
 import {signal as gdSignal} from '@angular/core';
 import {assetDomainSlug,dedicatedAsset} from './asset-domain';
 import {portalFor,portalOrigin} from './portal-policy';
@@ -31,6 +32,14 @@ export class AssetAccessService{
    if(!uid||uid!==this.authenticatedUid||!roles.length)return;
    const role=roles.includes('admin')?'admin':roles.includes('assetOwner')?'owner':roles.includes('concierge')?'concierge':'client';
    this.gdHint.set({uid,role});
+ }
+ async gd8RefreshAfterPhone(uid:string):Promise<void>{
+   if(!uid||uid!==this.authenticatedUid)throw Error('session_changed');
+   // Discard any context request started before the SMS was confirmed.
+   this.gdContextFlight=undefined;
+   this.request++;
+   await this.refresh();
+   if(uid!==this.authenticatedUid||this.state?.uid!==uid||this.gdContextFailed)throw Error('context_unavailable');
  }
  async refresh(...args:Parameters<AssetAccessService['gdOriginalRefresh']>):Promise<void>{
    const uid=this.authenticatedUid||'';
@@ -79,7 +88,7 @@ export class AssetAccessService{
  const current=this.user();try{if(current?.uid&&localStorage.getItem('gd.push.uid')===current.uid){const sdk=await import('firebase/messaging');const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;const m=sdk.getMessaging(auth.app?._delegate||auth.app);await sdk.deleteToken(m);localStorage.removeItem('gd.push.uid');}}catch{}this.request++;this.avatarRequest++;this.avatarUid='';this.photo='';this.state=null;this.profile=null;this.preferredView='owner';this.previewingSite=false;const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.signOut)await auth.signOut();}
  private user():any{const a:any=this.store;return a.firebaseauth?.currentUser||a.firebaseAuth?.currentUser||a.auth?.currentUser;}
  private get scope(){return `${this.ctx.resourceType}/${this.ctx.resourceId}`;}
- async gdOriginalRefresh(type?:string,id?:string):Promise<void>{const request=++this.request;const u=this.user();if(!u?.getIdToken){this.state=null;return;}const target=type&&id?{assetType:type,assetId:id}:explicitAsset(typeof window==='undefined'?'/':window.location.pathname)||dedicatedAsset();try{const value=await firstValueFrom(this.http.get<any>('/api/me/context',{headers:{Authorization:`Bearer ${await u.getIdToken()}`},params:target?{type:target.assetType,id:target.assetId}:{}}).pipe(timeout(10000)));if(request===this.request&&this.user()?.uid===u.uid){this.state=value;if(this.avatarUid!==u.uid)void this.refreshAvatar();}}catch{if(request===this.request)this.state=null;}}
+ async gdOriginalRefresh(type?:string,id?:string):Promise<void>{const request=++this.request;const u=this.user();if(!u?.getIdToken){this.state=null;return;}const target=type&&id?{assetType:type,assetId:id}:explicitAsset(typeof window==='undefined'?'/':window.location.pathname)||dedicatedAsset();try{const value=await gdContext(this.http,await u.getIdToken(),target);if(request===this.request&&this.user()?.uid===u.uid){this.state=value;if(this.avatarUid!==u.uid)void this.refreshAvatar();}}catch{if(request===this.request)this.state=null;}}
  adminAccessFailure: string = "";
  async checkPlatformAdmin():Promise<boolean>{
   this.adminAccessFailure="";
@@ -90,7 +99,7 @@ export class AssetAccessService{
   while(!this.user()?.getIdToken&&Date.now()<deadline){await new Promise<void>(resolve=>setTimeout(resolve,100));}
   const user=this.user();if(!user?.getIdToken){this.adminAccessFailure="session_unavailable";return false;}
   const token=await user.getIdToken();
-  const value=await firstValueFrom(this.http.get<any>('/api/me/context',{headers:{Authorization:`Bearer ${token}`}}).pipe(timeout(10000)));
+  const value=await gdContext(this.http,token);
   if(this.user()?.uid!==user.uid||value?.uid!==user.uid){this.adminAccessFailure='session_mismatch';return false;}
   if(value.platformAdmin!==true){this.adminAccessFailure='admin_required';return false;}
   return true;
@@ -167,7 +176,7 @@ export class AssetAccessService{
   if(this.avatarUid!==uid){this.avatarUid=uid;this.photo='';}
   const request=++this.avatarRequest;
   try{
-   const result=await firstValueFrom(this.http.get<{photo:string}>('/api/me/avatar',{headers:{Authorization:`Bearer ${await user.getIdToken()}`}}).pipe(timeout(5000)));
+   const result=await firstValueFrom(this.http.get<{photo:string}>('/api/me/avatar?size=thumb',{headers:{Authorization:`Bearer ${await user.getIdToken()}`}}).pipe(timeout(5000)));
    if(request===this.avatarRequest&&this.authenticatedUid===uid)this.photo=typeof result?.photo==='string'?result.photo:'';
   }catch{if(request===this.avatarRequest)this.avatarUid='';}
  }

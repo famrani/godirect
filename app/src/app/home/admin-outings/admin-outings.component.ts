@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../../services/runtime-firebase';
 import {AssetAccessService} from '../../services/asset-access.service';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
@@ -74,9 +75,7 @@ export class AdminOutingsComponent implements OnInit, OnDestroy {
   loading = false;
   saving = false;
   closingId = '';
-  private readonly restDatabaseUrls = [
-    'https://ailla-poc-default-rtdb.firebaseio.com',
-  ];
+  private get restDatabaseUrls(){return [runtimeFirebaseDatabaseUrl()];}
   saved = false;
   error = '';
   closeError = '';

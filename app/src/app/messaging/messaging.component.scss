@@ -571,3 +571,40 @@ article > p,
 .period summary {font-size:13px;padding:8px 0}
 .period label {font-size:13px;display:block;margin-bottom:6px}
 .event.settlement {background:var(--mint);border-radius:12px;padding:12px;font-weight:600;font-size:14px}
+
+/* gd6e-composer */
+.conversation > form {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.conversation > form > small[role="note"] {
+  grid-column: 1 / -1;
+  font-size: .82rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.conversation > form > #message-draft {
+  grid-column: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  width: 100%;
+  font-size: 16px;
+  line-height: 1.4;
+  min-height: 72px;
+  max-height: max(72px, 26dvh);
+  border-radius: 16px;
+  overflow-y: auto;
+}
+.conversation > form > .compose-actions {
+  grid-column: 2;
+  flex-direction: column;
+  align-self: end;
+  gap: 4px;
+}
+.conversation > form > .compose-actions small {font-size: 11px;}
+
+.gd-question {width:min(100%,46rem);margin:clamp(12px,4vw,36px) auto;padding:clamp(16px,4vw,32px);border:1px solid #d5e4de;border-radius:16px;background:white;color:#163e35}
+.gd-question,.gd-question form {display:grid;gap:14px}
+.gd-question textarea {box-sizing:border-box;width:100%;height:auto;min-height:9rem;resize:vertical;padding:14px;border:1px solid #88a69d;border-radius:12px;background:white;color:#172e29;font:inherit;font-size:16px}
+.gd-question button {padding:14px;background:#014b38;color:white;border:0;border-radius:10px;font-weight:700}
+.gd-question button:disabled {opacity:.55}
+.gd-question a {color:#014b38;text-decoration:underline}

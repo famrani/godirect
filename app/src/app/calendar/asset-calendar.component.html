@@ -1,28 +1,148 @@
 <main class="calendar-page"><a routerLink="/">← GoDirect</a> · <a [routerLink]="['/',type,id,'home']">{{t('back')}}</a>
  <header><div><h1>{{t('calendar')}}<span *ngIf="data"> — {{data.assetName}}</span></h1><p>{{t(data?.canViewDetails?'privateIntro':'publicIntro')}}</p><small>{{t('timezone')}}</small></div><button type="button" (click)="load()" [disabled]="busy">{{t('refresh')}}</button></header>
- <nav class="month-nav"><button type="button" (click)="change(-1)" [attr.aria-label]="t('previous')">←</button><h2>{{heading}}</h2><button type="button" (click)="change(1)" [attr.aria-label]="t('next')">→</button><button type="button" (click)="now()">{{t('today')}}</button></nav>
+ <ng-template #monthControls>
+  <nav class="month-nav gd-month-tools" [attr.aria-label]="t('calendar')">
+   <button type="button" (click)="change(-1)" [disabled]="busy||saving" [attr.aria-label]="t('previous')" [title]="t('previous')">←</button>
+   <h2 aria-live="polite">{{heading}}</h2>
+   <button type="button" (click)="change(1)" [disabled]="busy||saving" [attr.aria-label]="t('next')" [title]="t('next')">→</button>
+   <button type="button" (click)="now()" [disabled]="busy||saving">{{t('today')}}</button>
+   <form (ngSubmit)="goToDay(jump.value)">
+    <label>{{jumpLabel}} <input #jump type="date" required min="1000-01-01" max="9998-12-31" [value]="jumpValue" (input)="jumpValue=jump.value"></label>
+    <button type="submit" [disabled]="busy||saving||!jumpValue">{{jumpAction}}</button>
+   </form>
+  </nav>
+ </ng-template>
+ <ng-container *ngTemplateOutlet="monthControls"></ng-container>
  <p *ngIf="busy" role="status">{{t('loading')}}</p><p *ngIf="error" role="alert">{{t('error')}}</p>
- <ng-container *ngIf="data&&!busy&&!error"><section *ngIf="data.isOwner" class="agenda editor"><h2>Gérer mon calendrier</h2>
+ <ng-container *ngIf="data&&!busy&&!error"><section *ngIf="data.isOwner && (type==='boat'||type==='property')" class="agenda gd-ical">
+ <div *ngIf="type==='boat'" class="gd-cb">
+  <button type="button" [disabled]="cbLoading" [attr.aria-expanded]="cbOpen" (click)="cbOpen=!cbOpen; cbOpen && cbRequest('csvStatus')">{{cbOpen?'▾':'▸'}} Importer mes réservations Click&amp;Boat · CSV</button>
+  <div *ngIf="cbOpen">
+   <p>Export français des revenus · Import manuel pour <strong>{{data.assetName}}</strong>. Chaque date est bloquée en entier, même pour une demi-journée sans horaires.</p>
+   <label>Choisir le fichier CSV
+    <input type="file" accept=".csv,text/csv" #cbInput [disabled]="cbLoading" (change)="cbInput.files?.length && cbRequest('csvPreview',$any(cbInput.files)[0]);cbInput.value=''">
+   </label>
+   <p role="status" *ngIf="cbLoading||cbMsg">{{cbLoading?'Traitement en cours…':cbMsg}}</p>
+   <ng-container *ngIf="cbPreview?.choices">
+    <p>Choisissez le bateau correspondant à cette annonce.</p>
+    <button type="button" *ngFor="let c of cbPreview.choices" [disabled]="cbLoading" (click)="cbRequest('csvPreview',undefined,c.id)">{{c.title}}</button>
+   </ng-container>
+   <div *ngIf="cbPreview?.revision">
+    <h3>Vérifiez le bateau avant l’import</h3>
+    <p>{{cbPreview.title}} → <strong>{{data.assetName}}</strong></p>
+    <p>{{cbPreview.added}} ajout(s) · {{cbPreview.changed}} mise(s) à jour. Les références absentes sont conservées. Retirez manuellement les annulations.</p>
+    <p role="alert" *ngIf="cbPreview.hits.length">Conflit avec GoDirect pour {{cbPreview.hits.join(', ')}}. Les deux réservations seront conservées. Vérifiez les dates avant de confirmer.</p>
+    <button type="button" [disabled]="cbLoading" (click)="cbRequest('csvApply')">Confirmer l’import sur {{data.assetName}}</button>
+    <button type="button" [disabled]="cbLoading" (click)="cbRequest('csvStatus')">Annuler</button>
+   </div>
+   <ng-container *ngIf="(cbPreview?.revision?cbPreview:cbSaved) as report">
+    <div *ngIf="report.rows.length">
+     <h3>{{cbPreview?.revision?'Aperçu après import':'Historique'}} · #{{report.listing}} · {{report.rows.length}} locations</h3>
+     <p>Brut {{cbMoney(report.gross)}} · Écart brut/net {{cbMoney(report.fees)}} · Net {{cbMoney(report.net)}} · Dont virements datés {{cbMoney(report.paid)}}</p>
+     <div style="overflow:auto;max-height:22rem">
+      <table style="width:100%;text-align:left;white-space:nowrap">
+       <thead><tr><th>Dates</th><th>N°</th><th>Jours</th><th>Brut</th><th>Écart</th><th>Net</th><th>Virement</th><th>Action</th></tr></thead>
+       <tbody><tr *ngFor="let r of report.rows">
+        <td><button type="button" (click)="goToDay(r.first)">{{cbDay(r.first)}}{{r.first===r.last?'':' – '+cbDay(r.last)}} ↗</button></td>
+        <td>{{r.ref}}</td><td>{{r.duration}}</td><td>{{cbMoney(r.gross)}}</td><td>{{cbMoney(r.gross-r.net)}}</td><td>{{cbMoney(r.net)}}</td><td>{{cbDay(r.paid)}}</td>
+        <td><ng-container *ngIf="!cbPreview">
+         <button type="button" [disabled]="cbLoading" *ngIf="cbRemove!==r.ref" (click)="cbRemove=r.ref">Retirer</button>
+         <ng-container *ngIf="cbRemove===r.ref">
+          <button type="button" [disabled]="cbLoading" (click)="cbRequest('csvRemove')">Supprimer le blocage et la ligne ?</button>
+          <button type="button" [disabled]="cbLoading" (click)="cbRemove=''">Annuler</button>
+         </ng-container>
+        </ng-container></td>
+       </tr></tbody>
+      </table>
+     </div>
+    </div>
+   </ng-container>
+  </div>
+ </div>
+ <button type="button" [attr.aria-expanded]="icalOpen" (click)="icalOpen=!icalOpen;icalOpen && syncIcal('status')">{{icalOpen?'▾':'▸'}} Synchronisation iCal · {{type==='boat'?'Click&Boat':'Airbnb'}}</button>
+ <div *ngIf="icalOpen">
+  <p>Les deux sens se configurent séparément. La mise à jour est différée. Vérifiez les deux calendriers avant de confirmer une réservation.</p>
+  <p *ngIf="type==='boat'">Vérifiez que votre annonce Click&amp;Boat propose un lien d’export ou une option d’import iCal.</p>
+  <p *ngIf="icalBusy" role="status"><progress></progress> Synchronisation…</p>
+  <p role="status">{{icalMsg}}</p><button type="button" *ngIf="!icalBusy && !ical" (click)="syncIcal('status')">Réessayer</button>
+  <fieldset [disabled]="icalBusy||!ical">
+   <legend>Importer les indisponibilités dans GoDirect</legend>
+   <p *ngIf="ical?.connected">{{ical.count}} périodes · Dernière réussite le {{ical.success | date:'dd/MM/yyyy HH:mm'}} · Vérification environ toutes les 15 minutes</p>
+   <section class="gd-stays" *ngIf="type==='property' && ical?.connected && ical?.periods">
+   <p>Annonce Airbnb connectée · <strong>{{ical.listing || 'Identifiant inconnu'}}</strong></p>
+   <strong>Réservations Airbnb identifiées · {{airbnbStays.length}}</strong>
+   <p>Les autres périodes importées restent indisponibles. Une date bloquée ne suffit pas à identifier un séjour.</p>
+   <p>En cours et à venir · {{activeAirbnb.length}}</p><div class="gd-period-list" *ngIf="activeAirbnb.length">
+    <button type="button" *ngFor="let p of activeAirbnb" (click)="goToDay(airbnbDay(p.startAt))">{{airbnbDates(p)}} ↗</button>
+   </div>
+   <details>
+    <summary>Séjours terminés présents dans le flux · {{pastAirbnb.length}}</summary>
+    <p>Seules les dates encore fournies par Airbnb sont disponibles ici.</p>
+    <div class="gd-period-list"><button type="button" *ngFor="let p of pastAirbnb" (click)="goToDay(airbnbDay(p.startAt))">{{airbnbDates(p)}} ↗</button></div>
+   </details>
+   <details *ngIf="ical.periods.length">
+    <summary>Toutes les périodes importées ({{ical.periods.length}})</summary>
+    <div class="gd-period-list"><button type="button" *ngFor="let p of ical.periods" (click)="goToDay(airbnbDay(p.startAt))">{{airbnbDates(p)}} · {{p.reserved?'Réservé':'Indisponible'}} ↗</button></div>
+   </details>
+  </section>
+  <p *ngIf="ical?.failed" role="alert">Échec de la dernière lecture. Les indisponibilités précédentes restent en place.</p>
+   <div *ngIf="ical?.conflicts?.length" role="alert"><strong>Chevauchement à vérifier avec vos réservations GoDirect</strong>
+    <p *ngFor="let c of ical.conflicts">{{period(c)}}</p></div>
+   <label>Lien iCal privé de l’annonce<input type="url" autocomplete="off" spellcheck="false" placeholder="https://…" [(ngModel)]="icalInput" [readonly]="!!icalPreview"></label>
+   <ng-container *ngIf="type==='property';else boatImport">
+    <button type="button" *ngIf="!icalPreview" [disabled]="!icalInput.trim()" (click)="syncIcal('preview')">Vérifier le lien Airbnb</button>
+    <div class="gd-stays" *ngIf="icalPreview as check">
+     <p>Annonce actuelle · {{check.current || (ical.connected?'Identifiant inconnu':'Aucune')}}</p>
+     <strong>Annonce proposée · {{check.listing || 'Identifiant inconnu'}} · {{check.periods.length}} périodes</strong>
+     <p *ngIf="check.same || (check.listing && check.current===check.listing)" role="alert">Même annonce Airbnb. Pour changer de logement, copiez le lien de l’autre annonce.</p>
+     <p *ngIf="!check.periods.length" role="alert">Flux vide. Confirmer retirera tous les anciens blocages importés.</p>
+     <div class="gd-period-list"><span *ngFor="let p of check.periods">{{airbnbDates(p)}} · {{p.reserved?'Réservé':'Indisponible'}}　</span></div>
+     <p>Seules les périodes importées seront remplacées. Les réservations locales sont conservées.</p>
+     <button type="button" (click)="syncIcal('connect')">{{ical.connected?'Confirmer le remplacement':'Confirmer l’import'}}</button>
+     <button type="button" (click)="icalPreview=null">Annuler</button>
+    </div>
+   </ng-container>
+   <ng-template #boatImport>
+   <button type="button" [disabled]="!icalInput.trim()" (click)="ical?.connected?(icalConfirm='connect'):syncIcal('connect')">{{ical?.connected?'Remplacer le lien':'Importer'}}</button>
+   </ng-template>
+   <button type="button" *ngIf="ical?.connected" (click)="syncIcal('refresh')">Synchroniser maintenant</button>
+   <button type="button" *ngIf="ical?.connected" (click)="icalConfirm='remove'">Déconnecter</button>
+  </fieldset>
+  <fieldset [disabled]="icalBusy||!ical">
+   <legend>Exporter les disponibilités GoDirect</legend>
+   <p>Ajoutez ce lien privé dans l’autre plateforme. Seuls les créneaux occupés localement sont exportés, sans coordonnées ni tarifs.</p>
+   <input *ngIf="icalLink" aria-label="Lien privé GoDirect" readonly [value]="icalLink" (focus)="$any($event.target).select()">
+   <button type="button" *ngIf="icalLink" (click)="copyIcal()">Copier le lien</button>
+   <button type="button" (click)="icalLink?(icalConfirm='rotate'):syncIcal('rotate')">{{icalLink?'Renouveler le lien':'Créer un lien privé'}}</button>
+   <button type="button" *ngIf="icalLink" (click)="icalConfirm='revoke'">Révoquer</button>
+  </fieldset>
+  <div *ngIf="icalConfirm" role="alert"><p>{{icalConfirm==='remove'||icalConfirm==='connect'?'Les anciens blocages importés seront retirés ou remplacés. Les réservations locales seront conservées.':'Le lien précédent cessera de fonctionner.'}}</p>
+   <button type="button" (click)="syncIcal(icalConfirm)">Confirmer</button><button type="button" (click)="icalConfirm=''">Annuler</button></div>
+ </div>
+</section>
+<section *ngIf="data.isOwner" class="agenda editor"><h2>Gérer mon calendrier</h2>
 <div class="base-rate"><label class="amount">Tarif de base ({{data.currency}} / {{data.unit==='night'?'nuit':data.unit==='hour'?'heure':'jour'}})<input type="number" min="0.01" max="1000000" step="0.01" [(ngModel)]="baseRate"></label><button type="button" (click)="save(true)" [disabled]="saving||!validRate(baseRate)||baseRate===data.basePrice">Enregistrer le tarif de base</button></div>
 <p>Glissez sur le calendrier ou choisissez deux dates. Le premier et le dernier jour sont inclus.</p>
 <div class="period"><label>Du<input type="date" [(ngModel)]="from"></label><label>Au<input type="date" [(ngModel)]="to"></label></div>
 <fieldset><legend>Action sur cette période</legend><div class="choices"><label class="choice"><input type="radio" name="calendarAction" [(ngModel)]="action" value="personal"><span>Réserver pour moi</span></label><label class="choice"><input type="radio" name="calendarAction" [(ngModel)]="action" value="block"><span>Bloquer les dates</span></label><label class="choice"><input type="radio" name="calendarAction" [(ngModel)]="action" value="open"><span>Rouvrir les dates</span></label><label class="choice"><input type="radio" name="calendarAction" [(ngModel)]="action" value="rate"><span>Fixer un tarif</span></label><label class="choice"><input type="radio" name="calendarAction" [(ngModel)]="action" value="reset"><span>Rétablir le tarif de base</span></label></div></fieldset>
 <label class="amount" *ngIf="action==='rate'">Tarif par {{data.unit==='night'?'nuit':data.unit==='hour'?'heure':'jour'}} ({{data.currency}})<input type="number" min="0.01" step="0.01" [(ngModel)]="rate"></label>
 <button class="apply" type="button" (click)="save()" [disabled]="saving||!from||!to||from>to||(action==='rate'&&!validRate(rate))">{{saving?'Enregistrement…':'Appliquer à la période'}}</button>
- </section><p role="status">{{notice}}</p><div class="weekdays"><span *ngFor="let day of weekdays">{{day}}</span></div><div class="month-grid" [class.editable-range]="data.isOwner">
- <div class="day" *ngFor="let cell of cells; trackBy: trackDay" (pointerdown)="startRange($event,cell.key)" (pointerenter)="extendRange($event,cell.key)" (click)="clickCell($event,cell.key)" [class.in-range]="data.isOwner && from && to && cell.key>=from && cell.key<=to" [class.range-edge]="data.isOwner && (cell.key===from || cell.key===to)" [class.outside]="!cell.inMonth" [class.occupied]="occupied(cell.key)" [class.today]="today(cell.key)" [class.selected]="selectedDay===cell.key">
+ </section><p role="status">{{notice}}</p><div #gridTools class="gd-grid-tools" tabindex="-1"><ng-container *ngTemplateOutlet="monthControls"></ng-container></div>
+ <div class="weekdays"><span *ngFor="let day of weekdays">{{day}}</span></div><div class="month-grid" [class.editable-range]="data.isOwner">
+ <div class="day" [attr.data-gd-date]="cell.key" *ngFor="let cell of cells; trackBy: trackDay" (pointerdown)="startRange($event,cell.key)" (pointerenter)="extendRange($event,cell.key)" (click)="clickCell($event,cell.key)" [class.in-range]="data.isOwner && from && to && cell.key>=from && cell.key<=to" [class.range-edge]="data.isOwner && (cell.key===from || cell.key===to)" [class.outside]="!cell.inMonth" [class.occupied]="occupied(cell.key)" [class.gd-past]="pastDay(cell.key)" [class.today]="today(cell.key)" [class.selected]="selectedDay===cell.key">
  <button class="day-number" type="button" [attr.aria-label]="cell.key+' — '+t(occupied(cell.key)?'busy':'available')"><s *ngIf="occupied(cell.key); else availableNumber">{{cell.day}}</s><ng-template #availableNumber>{{cell.day}}</ng-template></button>
  <small class="day-rate">{{dayPrice(cell.key)}}</small>
  <small class="blocked-label" *ngIf="data.days?.[cell.key]?.blocked">Indisponible</small>
  <ng-container *ngIf="data.canViewDetails;else publicDay">
   <ng-container *ngFor="let event of dayEvents(cell.key).slice(0,3)">
-   <a class="event" *ngIf="data.canManageBookings;else previewEvent" [routerLink]="bookingLink(event)" [queryParams]="bookingQuery(event)" (click)="$event.stopPropagation()">{{event.customerName||t('details')}}<small>{{status(event.status)}}</small></a>
-   <ng-template #previewEvent><button class="event" type="button" (click)="$event.stopPropagation();selectedDay=cell.key;selectEvent(event)">{{event.customerName||t('details')}}<small>{{status(event.status)}}</small></button></ng-template>
+   <a class="event" *ngIf="data.canManageBookings && event.source!=='ical';else previewEvent" [routerLink]="bookingLink(event)" [queryParams]="bookingQuery(event)" (click)="$event.stopPropagation()">{{event.customerName||t('details')}}<small>{{status(event.status)}}</small></a>
+   <ng-template #previewEvent><button class="event" [style.background-color]="event.status==='Click&Boat CSV'?'#f0e7ff':null" [class.gd-airbnb]="event.status==='airbnb_reserved'" type="button" (click)="$event.stopPropagation();selectedDay=cell.key;selectEvent(event)">{{event.customerName||t('details')}}<small>{{status(event.status)}}</small></button></ng-template>
   </ng-container>
   <button class="more-events" type="button" *ngIf="dayEvents(cell.key).length>3" (click)="$event.stopPropagation();selectedDay=cell.key;selectedEvent=null">+{{dayEvents(cell.key).length-3}}</button>
  </ng-container>
  <ng-template #publicDay><span class="busy-label" *ngIf="occupied(cell.key)">{{t('busy')}}</span></ng-template>
  </div></div>
+ <ng-container *ngTemplateOutlet="monthControls"></ng-container>
  <section class="agenda" *ngIf="selectedDay"><h2>{{selectedDay}}</h2><p *ngIf="!occupied(selectedDay)&&!dayEvents(selectedDay).length">{{t('available')}}</p><ng-container *ngFor="let event of dayEvents(selectedDay)"><button *ngIf="data.canViewDetails;else publicPeriod" type="button" (click)="selectEvent(event)">{{event.customerName||event.id}} · {{period(event)}} · {{status(event.status)}}</button><ng-template #publicPeriod><p>{{t('busy')}} · {{period(event)}}</p></ng-template></ng-container></section>
- <section class="detail" *ngIf="data.canViewDetails&&selectedEvent" aria-live="polite"><h2>{{t('details')}}</h2><dl><dt>ID</dt><dd>{{selectedEvent.id}}</dd><dt>{{t('customer')}}</dt><dd>{{selectedEvent.customerName}}<br>{{selectedEvent.customerEmail}}</dd><dt>{{t('period')}}</dt><dd>{{period(selectedEvent)}}</dd><dt>{{t('status')}}</dt><dd>{{status(selectedEvent.status)}}</dd></dl><a *ngIf="data.canManageBookings" [routerLink]="bookingLink(selectedEvent)" [queryParams]="bookingQuery(selectedEvent)">{{t('manage')}}</a></section>
+ <section class="detail" *ngIf="data.canViewDetails&&selectedEvent" aria-live="polite"><h2>{{t('details')}}</h2><dl><ng-container *ngIf="selectedEvent.source!=='ical';else externalSource"><dt>ID</dt><dd>{{selectedEvent.id}}</dd><dt>{{t('customer')}}</dt></ng-container><ng-template #externalSource><dt>Source</dt></ng-template><dd>{{selectedEvent.customerName}}<br>{{selectedEvent.customerEmail}}</dd><dt>{{t('period')}}</dt><dd>{{period(selectedEvent)}}</dd><dt>{{t('status')}}</dt><dd>{{status(selectedEvent.status)}}</dd></dl><a *ngIf="data.canManageBookings && selectedEvent.source!=='ical'" [routerLink]="bookingLink(selectedEvent)" [queryParams]="bookingQuery(selectedEvent)">{{t('manage')}}</a></section>
  </ng-container></main>

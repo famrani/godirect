@@ -71,6 +71,21 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     const booking=this.selected;
     if(booking){
     const params=this.route.snapshot.queryParamMap;
+    if(params.get('balanceCheckout')==='returned'&&!this.balanceDone(booking)){
+      this.paymentMessage='Vérification du solde auprès de Stripe. Ne payez pas une seconde fois.';
+      this.pendingPayment={bookingId:booking.id,kind:'balance'};
+      let attempts=0;
+      clearInterval(this.timer);
+      this.timer=setInterval(()=>{
+        if(this.gdStopped||!this.pendingPayment||this.selected?.id!==booking.id||++attempts>10){
+          clearInterval(this.timer);return;
+        }
+        void this.gdRestorePayments(this.selected,true);
+      },2500);
+    }
+    if(params.get('balanceCheckout')==='canceled'&&!this.balanceDone(booking)){
+      this.paymentMessage='Retour de Stripe. Vérifiez le solde avant de reprendre le paiement.';
+    }
     const feeAttempt=params.get('feeAttempt');
     if(!this.admin&&params.get('feeCheckout')==='canceled'&&feeAttempt&&!this.depositDone(booking)){
       try{
@@ -96,8 +111,19 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   gdDepositNotice='';
   gdChecking=false;
   gdBlockedId='';
+  paymentApproved(b:any):boolean{
+    if(b?.workflow?.adminApproved===true)return true;
+    return b?.workflow?.version!==25 && b?.workflow?.adminApproved==null &&
+      (b?.status==='confirmed'||b?.status==='completed');
+  }
+  awaitingOwner(b:any):boolean{
+    return b?.status==='pending'&&!this.paymentApproved(b)&&!this.paymentBlocked(b)&&!b.externalBooking&&!b.airbnb;
+  }
+  approvalText(){
+    return this.reviewLabel('En attente de l’accord du propriétaire','Awaiting owner approval');
+  }
   gdCanSync(b:any){
-    return !!b&&(!this.admin||b.managementPermissions?.financial!==false)&&
+    return !!b&&this.paymentApproved(b)&&(!this.admin||b.managementPermissions?.financial!==false)&&
       ['pending','confirmed'].includes(b.status)&&!this.paymentBlocked(b)&&!this.depositDone(b)&&
       Number(b.bookingDeposit)>0&&!b.externalBooking&&!b.airbnb&&!b.clickAndBoat&&
       (b.platformBookingFee||(!b.platformRental&&b.paymentMode!=='cash'));
@@ -147,7 +173,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   private gdOtherBusy=false;
   private gdVerified=new Set<string>();
   private async gdRestorePayments(b:any,manual=false){
-    if(!b||this.gdOtherBusy||this.gdStopped||this.editing||this.paymentBlocked(b)||b.externalBooking||b.airbnb||b.clickAndBoat||
+    if(!b||!this.paymentApproved(b)||this.gdOtherBusy||this.gdStopped||this.editing||this.paymentBlocked(b)||b.externalBooking||b.airbnb||b.clickAndBoat||
       !['pending','confirmed','completed'].includes(b.status)||this.admin&&b.managementPermissions?.financial===false)return;
     const seq=this.gdSequence;
     const active=()=>!this.gdStopped&&this.gdSequence===seq&&this.selected?.id===b.id&&!this.editing;
@@ -165,7 +191,10 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
             (this.balanceDone(b)||b.platformRental||b.paymentMode==='cash'&&(!b.cashSettlement?.receivedAt||b.cashSettlement.rentReturnedAt)||!manual&&!b.cashSettlement?.receivedAt&&this.pendingPayment?.kind!=='balance'&&!b.workflow?.depositPaid)))continue;
         try{
           const result=await firstValueFrom(this.http.post<{state:string;notificationRetry?:boolean}>('/api/payments/reconcile-deposit',
-            {type:b.assetType,assetId:b.assetId,bookingId:b.id,kind},{headers}));
+            {type:b.assetType,assetId:b.assetId,bookingId:b.id,kind,
+             ...(kind==='balance'&&this.route.snapshot.queryParamMap.get('balanceCheckout')==='canceled'&&
+               this.route.snapshot.queryParamMap.get('bookingId')===b.id&&this.route.snapshot.queryParamMap.get('balanceAttempt')
+               ?{cancelBalance:this.route.snapshot.queryParamMap.get('balanceAttempt')}:{})},{headers}));
           if(!active())return;
           if(result.state!=='confirmed')continue;
           if(result.notificationRetry)this.gdDepositNotice=this.reviewLabel('Notification à réessayer avec Actualiser.','Refresh to retry the notification.');
@@ -209,9 +238,11 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
       this.updatePaymentMessage();
       if(this.selected&&!this.editing){const latest=this.bookings.find(b=>b.id===this.selected.id);if(latest){const {renterReviews,renterRating,renterReviewsUnavailable,ownerHandoverAccess,offerPayout}=this.selected;this.selected={...latest,renterReviews,renterRating,renterReviewsUnavailable,ownerHandoverAccess,offerPayout:latest.acceptedOffer?.state==='transferred'&&this.selected.acceptedOffer?.state!=='transferred'?undefined:offerPayout};}}
       const selected=this.selected;
-      if(selected?.acceptedOffer?.paidIntentId&&!this.editing&&!selected.offerPayout&&!Number.isSafeInteger(selected.acceptedOffer.stripeFeeMinor)){
+      const finance=!!(this.admin&&selected?.plan&&selected?.acceptedOffer);
+      if(!this.editing&&(finance||(selected?.acceptedOffer?.paidIntentId&&!selected.offerPayout&&!Number.isSafeInteger(selected.acceptedOffer.stripeFeeMinor)))){
         try{
           const detail=await firstValueFrom(this.http.get<any>(this.url(selected),{headers:await this.auth.headers()}));
+          if(finance&&this.selected===selected&&detail.ownerHandoverAccess)this.selected={...selected,...detail};
           if(this.selected===selected&&detail.offerPayout)this.selected={...selected,offerPayout:detail.offerPayout};
         }catch{/* The booking remains available when the fee cannot be loaded. */}
       }
@@ -225,15 +256,33 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
       b.platformBookingFee&&!b.financialReviewRequired&&!this.paymentBlocked(b)&&
       ['confirmed','completed'].includes(b.status)&&!b.acceptedOffer?.incident;
   }
+  gdBalanceHint(b:any):string{
+    if(this.paymentBlocked(b)||b.financialReviewRequired||b.acceptedOffer?.incident||b.gdPayoutHold)
+      return 'Paiement suspendu pendant le traitement de la réservation.';
+    if(!this.paymentApproved(b))return 'En attente de l’accord du propriétaire.';
+    if(!b.workflow?.depositPaid)return 'Le paiement à la réservation doit d’abord être validé.';
+    if(!this.warrantyDone(b))return 'Le locataire doit enregistrer sa carte de caution dans Mes réservations.';
+    if(!['confirmed','completed'].includes(b.status))return 'En attente de confirmation de la réservation.';
+    if(!b.acceptedOffer?.handoverAt && !(b.stripeMode==='test'&&b.acceptedOffer?.state==='paid'&&b.status==='confirmed'))
+      return 'Paiement disponible après la validation de la remise par le propriétaire.';
+    if(this.pendingPayment?.bookingId===b.id&&this.pendingPayment?.kind==='balance')
+      return 'Confirmation Stripe en cours. Ne payez pas une seconde fois.';
+    if(!b.plan?.online||b.plan.online!==Math.round(Number(b.balanceAmount)*100)||b.workflow.balancePaidProof||
+       b.paymentStatus==='paid'||!b.platformBookingFee||b.paymentMode!=='online'||b.platformRental||b.externalBooking||b.clickAndBoat||b.airbnb)
+      return 'Solde indisponible. Actualisez la réservation.';
+    if(this.admin&&(!b.ownerHandoverAccess||b.managementPermissions?.financial===false||!b.customerId||
+       ['guest','external',b.ownerId].includes(b.customerId)))return 'Encaissement réservé au propriétaire de cette réservation.';
+    return '';
+  }
   gdCanCollect(b:any){
     return this.gdCanAsk(b)&&!b.platformRental&&b.paymentMode==='online'&&Number(b.balanceAmount)>0&&
-      !this.balanceDone(b)&&b.paymentStatus!=='paid'&&(!b.acceptedOffer||!!(b.plan&&b.acceptedOffer.handoverAt&&b.workflow?.depositPaid));
+      !this.balanceDone(b)&&b.paymentStatus!=='paid'&&(!b.acceptedOffer||!!(b.plan&&!this.gdBalanceHint(b)));
   }
   gdDamageHint(b:any){
     if(!this.gdCanAsk(b))return 'La demande nécessite une réservation confirmée, sans blocage en cours.';
     if(!this.warrantyDone(b)||!this.warrantyConsentDone(b)||b.workflow?.warrantyProvidedProof?.kind!=='security_deposit')
       return 'La carte de caution et le consentement du locataire doivent être enregistrés.';
-    if(!(Date.parse(b.startAt)<=Date.now()))return 'Disponible à partir du début de la location. Actualisez la réservation à ce moment-là.';
+    if(b.gdCautionTest!==true&&!(Date.parse(b.startAt)<=Date.now()))return 'Disponible à partir du début de la location. Actualisez la réservation à ce moment-là.';
     return '';
   }
   async gdAsk(b:any,kind:'balance'|'damage',value='',reason='',acknowledged=false){
@@ -260,8 +309,8 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   warrantyCharges(b:any):any[]{return Object.values(b?.warrantyCharges||{});}
   warrantyConsentDone(b:any){return b?.warrantyConsent?.version===(b?.platformBookingFee?'gd-platform-warranty-v1':'gd-warranty-v1')&&b.warrantyConsent.intentId===b.workflow?.warrantyProvidedProof?.intentId&&b.warrantyConsent.limitMinor===Math.round(Number(b.securityDeposit)*100)&&b.warrantyConsent.currency===String(b.currency).toLowerCase();}
   async saveWarrantyConsent(b:any,intentId:string){if(!this.warrantyAccepted)throw Error(this.warrantyText('authorize'));await firstValueFrom(this.http.post(this.url(b)+'/warranty-consent',{accepted:true,version:b.platformBookingFee?'gd-platform-warranty-v1':'gd-warranty-v1',intentId,limitMinor:Math.round(Number(b.securityDeposit)*100),currency:String(b.currency).toLowerCase()},{headers:await this.auth.headers()}));}
-  async authorizeWarranty(){if(this.busy||!this.selected||this.paymentBlocked(this.selected))return;this.busy='consent';this.error='';try{await this.saveWarrantyConsent(this.selected,this.selected.workflow.warrantyProvidedProof.intentId);this.paymentMessage=this.warrantyText('authorized');this.warrantyAccepted=false;await this.refresh();}catch(e:any){this.error=this.explain(e);}finally{this.busy='';}}
-  async validateWarrantyCharge(b:any,c:any){if(this.busy||this.paymentBlocked(b))return;this.busy='warranty';this.error='';try{const checkout=await firstValueFrom(this.http.get<any>(this.url(b)+'/warranty-charges/'+encodeURIComponent(c.id)+'/payment',{headers:await this.auth.headers()}));const stripe=await this.stripePayments.stripeForConnectedAccount(checkout.connectedAccountId);const result=await stripe.confirmCardPayment(checkout.clientSecret);if(result.error)throw Error(result.error.message);this.pendingPayment={bookingId:b.id,kind:'security_payment',chargeId:c.id};this.paymentMessage=this.paymentText('pending');await this.refresh();let attempts=0;clearInterval(this.timer);if(this.pendingPayment)this.timer=setInterval(()=>{void this.refresh();if(++attempts>=12)clearInterval(this.timer);},5000);}catch(e:any){this.error=this.explain(e);}finally{this.busy='';}}
+  async authorizeWarranty(){if(this.busy||!this.selected||!this.paymentApproved(this.selected)||this.paymentBlocked(this.selected))return;this.busy='consent';this.error='';try{await this.saveWarrantyConsent(this.selected,this.selected.workflow.warrantyProvidedProof.intentId);this.paymentMessage=this.warrantyText('authorized');this.warrantyAccepted=false;await this.refresh();}catch(e:any){this.error=this.explain(e);}finally{this.busy='';}}
+  async validateWarrantyCharge(b:any,c:any){if(this.busy||!this.paymentApproved(b)||this.paymentBlocked(b))return;this.busy='warranty';this.error='';try{const checkout=await firstValueFrom(this.http.get<any>(this.url(b)+'/warranty-charges/'+encodeURIComponent(c.id)+'/payment',{headers:await this.auth.headers()}));const stripe=await this.stripePayments.stripeForConnectedAccount(checkout.connectedAccountId);const result=await stripe.confirmCardPayment(checkout.clientSecret);if(result.error)throw Error(result.error.message);this.pendingPayment={bookingId:b.id,kind:'security_payment',chargeId:c.id};this.paymentMessage=this.paymentText('pending');await this.refresh();let attempts=0;clearInterval(this.timer);if(this.pendingPayment)this.timer=setInterval(()=>{void this.refresh();if(++attempts>=12)clearInterval(this.timer);},5000);}catch(e:any){this.error=this.explain(e);}finally{this.busy='';}}
   private gdWaiting(kind:PaymentKind){
     return kind==='security_deposit'?this.reviewLabel('Enregistrement de la carte de caution en cours de vérification. Aucun débit demandé.','Checking the guarantee card. No charge requested.'):
       kind==='balance'?this.reviewLabel('Vérification du solde en cours. Ne payez pas à nouveau.','Checking the balance. Do not pay again.'):this.paymentText('pending');
@@ -274,6 +323,21 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   }
   reviewKey='';reviewScore:number|null=null;reviewComment='';reviewNotice='';reviewSaving=false;
   readonly reviewScores=[1,2,3,4,5];
+  private readonly ownerEuros=new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
+  ownerAmount(cents:number|null|undefined){
+    return cents==null?'—':this.ownerEuros.format(cents/100);
+  }
+  ownerPaymentState(state:string){
+    const labels:Record<string,[string,string]>={
+      sent:['Versé sur votre compte Stripe','Transferred to your Stripe account'],
+      direct:['Paiement direct sur votre compte Stripe','Paid directly to your Stripe account'],
+      pending:['Encaissé par GoDirect · versement en attente','Collected by GoDirect · transfer pending'],
+      hold:['Versement suspendu','Transfer on hold'],
+      unpaid:['En attente du paiement','Awaiting payment'],
+      fee:['Paiement reçu · frais Stripe en attente','Paid · Stripe fee pending']
+    };
+    return labels[state]?this.reviewLabel(...labels[state]):this.reviewLabel('À vérifier','Needs review');
+  }
   reviewLabel(fr:string,en:string){return this.language.currentLanguage==='fr'?fr:en;}
   canWriteReview(b:any){return b?.reviewEligible===true&&!b.reviewSubmitted&&b.managementPermissions?.financial!==false;}
   startReview(b:any){if(!this.canWriteReview(b)||this.reviewSaving)return;this.reviewKey=b.id;this.reviewScore=null;this.reviewComment='';this.reviewNotice='';}
@@ -302,7 +366,11 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   cancellationLocked(b:any){return ['refund_pending','refund_failed','review_required'].includes(b?.cancellation?.status);}
   paymentBlocked(b:any){return !!b?.cashCancellationAt||b?.cancellationRequestStatus==='pending'||b?.cancellationRequestStatus==='approved'||this.cancellationLocked(b);}
   canWithdrawCancellation(b:any){return !this.admin&&this.active(b)&&b.cancellationRequestStatus==='pending'&&!b.cashReturns?.rent&&!b.cashReturns?.warranty?.forCancellation&&!b.cashSettlement?.rentReturnedAt&&!this.cancellationLocked(b);}
-  reservationStatus(b:any){if(b.status==='cancelled')return 'Annulée';const state=b.cancellation?.status;return state==='refund_pending'?'Remboursement en cours':state==='refund_failed'?'Remboursement à reprendre':state==='review_required'?'Vérification financière requise':b.cancellationRequestStatus==='pending'?'Annulation demandée':b.status==='pending'&&b.acceptedOffer?.state==='paid'&&b.workflow?.waitingFor==='warranty'?this.reviewLabel('Payée · carte pour la caution à enregistrer','Paid · add card for the security deposit'):this.statusLabel(b.status);}
+  reservationStatus(b:any){
+    if(!this.admin&&this.awaitingOwner(b))return this.approvalText();
+    if(!this.admin&&b.status==='pending'&&this.paymentApproved(b)&&!this.paymentBlocked(b)&&b.workflow?.origin==='customer')
+      return this.reviewLabel('Acceptée par le propriétaire · À finaliser','Owner approved · Action required');
+    if(b.status==='cancelled')return 'Annulée';const state=b.cancellation?.status;return state==='refund_pending'?'Remboursement en cours':state==='refund_failed'?'Remboursement à reprendre':state==='review_required'?'Vérification financière requise':b.cancellationRequestStatus==='pending'?'Annulation demandée':b.status==='pending'&&b.acceptedOffer?.state==='paid'&&b.workflow?.waitingFor==='warranty'?this.reviewLabel('Payée · carte pour la caution à enregistrer','Paid · add card for the security deposit'):this.statusLabel(b.status);}
   refundLabel(state:string){return ({deposit_retained:'Acompte conservé',refunded:'Remboursé intégralement',no_charge:'Aucun débit à rembourser',refund_pending:'Remboursement en attente',refund_failed:'Remboursement échoué',processing:'Paiement en traitement'} as any)[state]||state;}
   refundKind(kind:string){return ({booking_deposit:'Acompte',balance:'Solde',security_payment:'Caution payée',security_deposit:'Garantie par carte'} as any)[kind]||kind;}
   active(b:any){return !!b&&!['cancelled','rejected','completed'].includes(b.status);}
@@ -315,7 +383,12 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
       !this.paymentBlocked(b) && Number(b.bookingDeposit)===0 && ['confirmed','completed'].includes(b.status);
   }
   gdDeskReady(b:any){
-    return this.gdDeskBooking(b)&&!!b.cashSettlement?.receivedAt&&!b.cashSettlement.rentReturnedAt&&
+    const cash=this.gdDeskBooking(b)&&!!b.cashSettlement?.receivedAt&&!b.cashSettlement.rentReturnedAt;
+    const online=this.gdCanCollect(b)&&!b.clickAndBoat&&!b.airbnb&&!b.externalBooking&&!b.cashSettlement&&
+      this.depositDone(b)&&this.warrantyDone(b)&&!b.workflow?.balancePaidProof&&
+      (b.plan?!this.gdBalanceHint(b)&&b.plan.online===Math.round(b.balanceAmount*100):
+        !b.acceptedOffer&&Math.round(b.balanceAmount*100)===Math.round(b.rentalAmount*100));
+    return (cash||online)&&this.paymentApproved(b)&&
       !!b.customerId&&!['guest','external',b.ownerId].includes(b.customerId)&&Number(b.balanceAmount)>0&&
       !this.balanceDone(b)&&!(this.pendingPayment?.bookingId===b.id&&this.pendingPayment?.kind==='balance');
   }
@@ -324,21 +397,78 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     return this.cashReceived==null||!Number.isFinite(value)||value<0||Math.abs(value-Math.round(value))>0.000001?
       -1:Math.round(b.rentalAmount*100)-Math.round(value);
   }
-  async gdDeskOpen(b:any){
-    if(this.busy||this.checkout||!this.gdDeskReady(b))return;
+  @ViewChild('gdQrDialog') gdQrDialog!:ElementRef<HTMLDialogElement>;
+  gdQr:any=null;
+  private gdQrTimer?:ReturnType<typeof setTimeout>;
+  gdQrClose(){
+    clearTimeout(this.gdQrTimer);
+    this.gdQr=null;
+    this.gdQrDialog?.nativeElement.close();
+  }
+  async gdQrCheck(cancel=false){
+    const q=this.gdQr;
+    if(this.gdStopped||!q||q.checking||q.done)return;
+    clearTimeout(this.gdQrTimer);
+    q.checking=true;
+    const valid=()=>!this.gdStopped&&this.gdQr===q&&this.selected?.id===q.bookingId&&this.admin;
+    try{
+      const result=await firstValueFrom(this.http.post<{state:string}>('/api/payments/reconcile-deposit',{
+        bookingId:q.bookingId,type:q.type,assetId:q.assetId,kind:'balance',qrAttempt:q.attempt,
+        ...(cancel?{cancelBalance:q.attempt}:{})
+      },{headers:await this.auth.headers()}));
+      if(!valid())return;
+      if(result.state==='confirmed'){
+        q.done=true;q.image='';q.message='Solde payé · confirmation reçue de Stripe.';
+        this.paymentMessage=q.message;
+        this.gdDepositRef.markForCheck();
+        await this.refresh();
+      }else if(result.state==='expired'){
+        q.done=true;q.image='';q.message='Ce QR code n’est plus actif.';
+      }else q.message='En attente du paiement sur le téléphone…';
+    }catch{
+      if(valid()&&!q.done)q.message='Vérification indisponible. Ne relancez pas le paiement.';
+    }finally{
+      q.checking=false;
+      if(valid()){
+        if(!q.done&&Date.now()<q.until)this.gdQrTimer=setTimeout(()=>void this.gdQrCheck(),5000);
+        else if(!q.done){q.image='';q.message='Session arrivée à échéance. Vérifiez le règlement.';}
+        this.gdDepositRef.markForCheck();
+      }
+    }
+  }
+  async gdDeskOpen(b:any,qr=false){
+    if(this.busy||this.checkout||this.selected?.id!==b.id||!this.gdDeskReady(b))return;
     this.busy=b.id;this.error='';this.paymentMessage='';
     const seq=this.gdSequence;
     try{
-      const checkout=await firstValueFrom(this.http.post<any>('/api/payments/checkout',{
-        bookingId:b.id,kind:'balance',gdDesk:{type:b.assetType,assetId:b.assetId,minor:Math.round(b.balanceAmount*100),currency:b.currency}
+      const encoder=qr?await import('qrcode'):null;
+      const result=await firstValueFrom(this.http.post<{url:string;attempt?:string;expiresAt?:number}>('/api/payments/checkout',{
+        bookingId:b.id,kind:'balance',returnOrigin:window.location.origin,
+        gdDesk:{qr,type:b.assetType,assetId:b.assetId,minor:Math.round(b.balanceAmount*100),currency:b.currency}
       },{headers:await this.auth.headers()}));
-      if(!checkout.connectedAccountId||checkout.mode!=='payment'||!checkout.clientSecret)throw Error('payment_scope_mismatch');
-      const stripe=await this.stripePayments.stripeForConnectedAccount(checkout.connectedAccountId);
-      if(this.gdStopped||seq!==this.gdSequence||this.selected?.id!==b.id||!this.gdDeskReady(this.selected))return;
-      const elements=stripe.elements();
-      this.checkout={gdDesk:true,checkout,stripe,elements,paymentElement:elements.create('card',{disableLink:true}),
-        bookingId:b.id,kind:'balance',amount:Number(b.balanceAmount),currency:b.currency};
-    }catch(e:any){this.error=this.explain(e);}
+      if(this.gdStopped||seq!==this.gdSequence||this.selected?.id!==b.id)return;
+      const url=new URL(result.url);
+      if(url.origin!=='https://checkout.stripe.com')throw Error('invalid_checkout_url');
+      if(encoder){
+        if(!result.attempt||!result.expiresAt||url.username||url.password)throw Error('invalid_checkout_url');
+        const image=await encoder.toDataURL(result.url,{errorCorrectionLevel:'M',margin:4,width:768});
+        if(this.gdStopped||seq!==this.gdSequence||this.selected?.id!==b.id||!this.gdDeskReady(this.selected))return;
+        this.gdQr={bookingId:b.id,type:b.assetType,assetId:b.assetId,amount:b.balanceAmount,currency:b.currency,
+          attempt:result.attempt,until:result.expiresAt*1000,image,message:'En attente du paiement sur le téléphone…'};
+        this.gdQrDialog.nativeElement.showModal();
+        this.gdQrTimer=setTimeout(()=>void this.gdQrCheck(),5000);
+        return;
+      }
+      window.location.assign(url.href);
+    }catch(e:any){
+      if(this.gdStopped||seq!==this.gdSequence)return;
+      if(['already_completed','payment_confirmation_pending','booking_changed_reload_required'].includes(e?.error?.error)){
+        await this.gdRestorePayments(b,true);
+        await this.refresh();
+        if(this.selected&&this.balanceDone(this.selected))return;
+      }
+      this.error=this.explain(e);
+    }
     finally{this.busy='';this.gdDepositRef.markForCheck();}
   }
   @ViewChild('gdHandover') gdHandover!:ElementRef<HTMLDialogElement>;
@@ -392,7 +522,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     if(!this.admin||v.ownerHandoverAccess!==true||v.cashReturns?.[p]||!this.gdCashDue(v,p)||
        v.financialReviewRequired||!v.customerId||['external','guest',v.ownerId].includes(v.customerId))return false;
     return p==='rent'?this.gdCancelling(v)&&v.status==='confirmed'&&!v.clickAndBoat:
-      this.gdCancelling(v)||v.status==='cancelled'||this.hasEnded(v);
+      this.gdCancelling(v)||v.status==='cancelled'||this.hasEnded(v)||(p==='warranty'&&v.gdCautionTest===true);
   }
   gdCashTitle(p:string){return p==='rent'?this.reviewLabel('Remboursement du loyer','Rent refund'):this.reviewLabel('Restitution de la caution','Security deposit return');}
   gdCashLabel(p:string,owner:boolean){
@@ -450,7 +580,9 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   balanceDone(b:any){return Number(b.balanceAmount)===0||b.workflow?.balancePaid===true;}
   financialLocked(b:any){return !!(b.clickAndBoat||b.cashSettlement||b.financialChangesLocked||b.paymentCheckoutStartedAt||b.financialReviewRequired||b.workflow?.depositPaid||b.workflow?.warrantyProvided||b.workflow?.balancePaid);}
   warrantyLabel(b:any){if(b.plan?.manualCaution)return 'Gérée par le propriétaire';if(Number(b.securityDeposit)===0)return 'Non requise';if(b.paymentMode==='cash'&&!b.platformBookingFee&&!b.clickAndBoat)return b.cashSettlement?.warrantyReturnedAt?'Restituée en espèces':b.cashSettlement?.warrantyMinor?'Reçue en espèces':'À remettre en espèces';if(b.warrantyStatus==='paid'||b.workflow?.warrantyProvidedProof?.kind==='security_payment')return 'Caution payée';return this.warrantyDone(b)?'Carte enregistrée — aucun montant bloqué':'Carte à enregistrer — aucun débit ni blocage';}
-  canPay(b:any,kind:PaymentKind){if(kind==='balance'&&this.pendingPayment?.bookingId===b?.id&&this.pendingPayment?.kind===kind)return false;if(kind==='booking_deposit'&&(this.gdChecking||this.gdBlockedId===b?.id))return false;if(kind==='security_deposit'&&b?.securityDepositProposal?.status==='pending')return false;if(this.pendingPayment?.bookingId===b?.id&&this.pendingPayment?.kind===kind)return false;if(b?.acceptedOffer&&kind==='balance'&&(!b.plan||!b.acceptedOffer.handoverAt||b.acceptedOffer.incident))return false;if(b?.platformBookingFee&&kind==='balance'&&(b.paymentMode==='cash'||!['confirmed','completed'].includes(b.status)))return false;if(b?.platformRental&&kind!=='security_deposit'&&!(b.platformRental.handoverV1&&kind==='booking_deposit'))return false;return ['booking_deposit','balance','security_deposit'].includes(kind)&&!this.admin&&(this.active(b)||(b?.status==='completed'&&kind==='balance'))&&!b.financialReviewRequired&&!this.paymentBlocked(b)&&(b.platformBookingFee||b.paymentMode!=='cash'||b.clickAndBoat&&kind==='security_deposit'||kind==='balance'&&!!b.cashSettlement&&!b.cashSettlement.rentReturnedAt)&&this.money(b,kind)>0&&(kind==='booking_deposit'?!this.depositDone(b):kind==='balance'?!this.balanceDone(b):!this.warrantyDone(b));}
+  canPay(b:any,kind:PaymentKind){
+    if(!this.paymentApproved(b))return false;
+    if(kind==='balance'&&this.pendingPayment?.bookingId===b?.id&&this.pendingPayment?.kind===kind)return false;if(kind==='booking_deposit'&&(this.gdChecking||this.gdBlockedId===b?.id))return false;if(kind==='security_deposit'&&b?.securityDepositProposal?.status==='pending')return false;if(this.pendingPayment?.bookingId===b?.id&&this.pendingPayment?.kind===kind)return false;if(b?.acceptedOffer&&kind==='balance'&&(!b.plan||!!this.gdBalanceHint(b)))return false;if(b?.platformBookingFee&&kind==='balance'&&(b.paymentMode==='cash'||!['confirmed','completed'].includes(b.status)))return false;if(b?.platformRental&&kind!=='security_deposit'&&!(b.platformRental.handoverV1&&kind==='booking_deposit'))return false;return ['booking_deposit','balance','security_deposit'].includes(kind)&&!this.admin&&(this.active(b)||(b?.status==='completed'&&kind==='balance'))&&!b.financialReviewRequired&&!this.paymentBlocked(b)&&(b.platformBookingFee||b.paymentMode!=='cash'||b.clickAndBoat&&kind==='security_deposit'||kind==='balance'&&!!b.cashSettlement&&!b.cashSettlement.rentReturnedAt)&&this.money(b,kind)>0&&(kind==='booking_deposit'?!this.depositDone(b):kind==='balance'?!this.balanceDone(b):!this.warrantyDone(b));}
   clickBoatLineLabel(category:string){
     const labels:Record<string,[string,string]>={boat:['Bateau','Boat'],fuel:['Gazole','Fuel'],skipper:['Skipper','Skipper'],
       hostess:['Hôtesse','Hostess'],port:['Port','Port'],extras:['Extras','Extras'],tip:['Pourboire','Tip']};
@@ -581,6 +713,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     finally{this.busy='';}
   }
   async open(b:any){
+    if(this.gdQr)this.gdQrClose();
     this.gdRequestError="";
     clearTimeout(this.gdPoll);this.gdSequence++;this.gdChecking=false;
     if(this.pendingPayment?.bookingId!==b.id){this.paymentMessage='';this.pendingPayment=null;clearInterval(this.timer);}this.gdDepositNotice='';
@@ -598,7 +731,15 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     catch(e:any){this.error=this.explain(e);}
   }
   refundCancellationDeposit=false;
+  canApproveBooking(b:any):boolean{
+    return this.admin && b?.status==='pending' && !b.workflow?.adminApproved && !this.paymentBlocked(b);
+  }
+  canHandleCancellation(b:any):boolean{
+    return this.admin && this.active(b) && (b.status==='confirmed' || this.gdCancelling(b) ||
+      b.cancellationRequestStatus==='approved' || this.cancellationLocked(b));
+  }
   async cancelAdmin(b:any,asOwner=false){
+    if(this.busy||!this.canHandleCancellation(b)||(asOwner&&b.status!=='confirmed'))return;
     if(this.gdCashMissing(b)){
       if(!this.gdCancelling(b))this.gdAskReturn(b,b.cashSettlement.cashMinor&&!b.cashSettlement.rentReturnedAt?'rent':'warranty','begin');
       else this.error=this.reviewLabel('Attendez la confirmation des restitutions avant de finaliser l’annulation.','Wait for the renter to confirm receipt before cancelling.');
@@ -622,7 +763,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     catch(e:any){this.error=this.explain(e);await this.refresh();}finally{this.busy='';}
   }
   async approve(b:any){
-    if(this.busy||!this.admin||!this.active(b)||this.paymentBlocked(b))return;
+    if(this.busy||!this.canApproveBooking(b))return;
     this.busy=b.id;this.error='';
     try{await firstValueFrom(this.http.patch(this.url(b),{status:'confirmed'},{headers:(await this.auth.headers()).set('If-Match',b.updatedAt||b.createdAt)}));await this.refresh();}
     catch(e:any){
@@ -639,7 +780,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
     try{
       this.closePayment();
       this.selected=await firstValueFrom(this.http.get<any>(this.url(b),{headers:await this.auth.headers()}));
-      if(this.selected.platformBookingFee&&kind==='booking_deposit'){
+      if(kind==='balance'||this.selected.platformBookingFee&&kind==='booking_deposit'){
         const result=await firstValueFrom(this.http.post<{url:string}>('/api/payments/checkout',
           {bookingId:b.id,kind,returnOrigin:window.location.origin},{headers:await this.auth.headers()}));
         const url=new URL(result.url);
@@ -661,7 +802,16 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
       if(c.kind==='security_deposit'&&c.checkout.mode!=='setup')throw new Error('warranty_setup_required');const args={elements:c.elements,confirmParams:{return_url:window.location.href},redirect:'if_required'};
       if(c.kind==='security_deposit')await this.saveWarrantyConsent(latest,c.checkout.paymentId);
       const result=c.gdDesk?await c.stripe.confirmCardPayment(c.checkout.clientSecret,{payment_method:{card:c.paymentElement}}):c.checkout.mode==='setup'?await c.stripe.confirmSetup(args):await c.stripe.confirmPayment(args);
-      if(result.error)throw new Error(result.error.message);
+      if(result.error){
+        if(c.kind==='balance'&&result.error.code==='payment_intent_unexpected_state'){
+          this.closePayment();
+          await this.gdRestorePayments(latest,true);
+          await this.refresh();
+          if(this.selected&&this.balanceDone(this.selected))return;
+          throw Error('payment_confirmation_pending');
+        }
+        throw new Error(result.error.message);
+      }
       this.pendingPayment={bookingId:c.bookingId,kind:c.kind};this.closePayment();this.paymentMessage=this.gdWaiting(c.kind);
       if(c.kind==='booking_deposit')await this.gdSyncDeposit(false,8);
       else if(c.kind==='balance'||c.kind==='security_deposit')await this.gdRestorePayments(this.selected,true);
@@ -881,6 +1031,7 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
   }
   private explain(e:any){
     const code=e?.error?.error||e?.message||'';
+    if(code==='owner_approval_required')return this.approvalText();
     if(code==='security_deposit_change_unavailable')return this.reviewLabel('La caution ne peut plus être modifiée à cette étape. Actualisez la réservation.', 'The security deposit can no longer be changed at this stage. Refresh the booking.');
     if(code==='security_deposit_proposal_pending')return this.reviewLabel('Répondez à la proposition de caution avant d’enregistrer votre carte.', 'Respond to the proposed deposit before adding your card.');
     if(code==='booking_handover_code_invalid')return this.reviewLabel('Code de remise incorrect.','Incorrect handover code.');
@@ -894,5 +1045,5 @@ export class MyBookingsComponent implements OnInit,OnDestroy {
       date_change_request_required:this.reviewLabel('Proposez les nouvelles dates depuis le détail de la réservation.','Propose the new dates from the booking details.'),cancellation_quote_changed:this.reviewLabel('Le délai a changé. Rouvrez la demande pour vérifier le nouveau remboursement.','The deadline changed. Reopen the request to check the new refund.'),full_refund_unavailable:this.reviewLabel('La demande de remboursement intégral est indisponible après la date limite ou la remise du bien.','A full refund request is unavailable after the deadline or handover.'),refund_request_after_start:'Pour une réservation dont le solde est payé, la demande de remboursement doit être faite avant le début de la location.',no_refundable_card_payment:'Aucun paiement par carte remboursable n’a été trouvé pour cette réservation.',cash_return_required:'Enregistrez la restitution des espèces avant de finaliser l’annulation.',cash_handover_unavailable:'Impossible d’enregistrer la remise ou la restitution. Vérifiez le statut et les montants.',security_payment_disabled:'La caution se fournit désormais par enregistrement de carte, sans débit ni blocage.',warranty_setup_required:'L’enregistrement de carte n’a pas pu être démarré. Aucun paiement de caution ne sera confirmé. Contactez le propriétaire.',cancellation_in_progress:'L’annulation est en cours : les nouveaux paiements et modifications sont bloqués.',cancellation_busy_or_booking_closed:'Une opération est en cours ou la réservation est déjà clôturée. Actualisez puis réessayez.',cancellation_financial_review_required:'Un paiement ancien ou incomplet doit être vérifié avant tout remboursement ou annulation.',cancellation_payment_scope_mismatch:'Le compte ou le paiement Stripe ne correspond pas à cette réservation. Vérification requise.',cancellation_dispute_review_required:'Un litige Stripe doit être résolu avant l’annulation.',use_refund_cancellation_action:'Utilisez l’action Annuler et rembourser pour clôturer cette réservation.',owner_stripe_test_not_connected:'Le propriétaire doit créer son compte Stripe de test dans sa page Paiements.',stripe_test_account_owner_mismatch:'Le compte Stripe de test ne correspond pas au propriétaire de cette ressource.',stripe_test_account_not_ready:'Le propriétaire doit terminer la configuration de son compte Stripe de test.',stripe_test_connected_account_not_configured:'Le compte Stripe de test doit être configuré.',stripe_test_owners_require_test_keys:'Le mode propriétaires de test nécessite les deux clés Stripe de test.',booking_stripe_mode_mismatch:'Cette réservation appartient à un autre mode Stripe. Créez une nouvelle réservation pour vos essais.',booking_stripe_account_mismatch:'Cette réservation est liée à un autre compte Stripe. Créez une nouvelle réservation de test.',owner_stripe_not_connected:'Le propriétaire doit connecter son compte Stripe avant de recevoir un paiement.',owner_stripe_charges_not_enabled:'Le compte Stripe du propriétaire n’est pas encore activé pour recevoir les paiements.',stripe_publishable_key_not_configured:'La clé publique Stripe doit être configurée sur le serveur.',legacy_payment_review_required:'Un ancien paiement doit être vérifié par l’administrateur avant un nouveau paiement.',financial_changes_locked:'Un paiement a déjà été démarré ou enregistré : les dates, options tarifaires et montants sont verrouillés. Les coordonnées et commentaires restent modifiables.',booking_changed_reload_required:'La réservation a changé. Actualisez-la puis réessayez.',asset_unavailable:'Ces dates sont déjà réservées.',already_completed:'Cette étape est déjà validée. Actualisez la réservation.',invalid_asset_payment_policy:'Les montants configurés ne sont pas valides.',authentication_required:'Connectez-vous pour continuer.',invalid_booking_changes:'Vérifiez les champs de la réservation.',too_many_guests:'Le nombre de personnes dépasse la capacité.',booking_closed:'Cette réservation est clôturée.',invalid_amount:'Aucun montant valide à payer pour cette étape.'};
     return this.uiText.text(messages[code]||code||'L’opération n’a pas pu aboutir.');
   }
-  ngOnDestroy(){if(this.gdAnswer)this.gdDismiss(false);this.gdStopped=true;clearTimeout(this.gdPoll);clearInterval(this.timer);this.closePayment();}
+  ngOnDestroy(){clearTimeout(this.gdQrTimer);if(this.gdAnswer)this.gdDismiss(false);this.gdStopped=true;clearTimeout(this.gdPoll);clearInterval(this.timer);this.closePayment();}
 }

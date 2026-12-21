@@ -69,7 +69,12 @@ export function createSignupEmailHandler(store:FirebaseService){
    const requestHost=(req.get('host')||'').toLowerCase().replace(/:443$/,'');
    const site=gdSignupLabel(requestHost)?requestHost:req.app.locals.gdSignupSiteForEntry?.(req.body?.customerEntry,requestHost)||requestHost;
    const label=gdSignupLabel(site);
-   const destination=label && label.length<=63 && godirectHostnameMode(site)===mode
+   // Routing only. Never assign a role or consume a client-provided URL.
+   const gd8OwnerSignup=req.body?.gd8OwnerSignup===true&&
+     (profile.role==='assetOwner'||profile.roles?.assetOwner===true);
+   const destination=gd8OwnerSignup
+     ? '/account/login?returnUrl=%2Fowner%2Flistings&gd8OwnerReturn=1'
+     : label && label.length<=63 && godirectHostnameMode(site)===mode
      ? '/api/customer-entry/email-return/'+label : '/account/login';
    const link=await store.auth.generateEmailVerificationLink(account.email,{url:origin+destination});
    const moduleName='nodemailer';

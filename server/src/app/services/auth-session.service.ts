@@ -1,5 +1,5 @@
 import {gdJoinCustomerSite} from './owner-customers.service.js';
-import {profilePhone,customerPhoneTarget,hasOptionalRegistrationPhone,requiresRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
+import {gdVerified,profilePhone,customerPhoneTarget,hasOptionalRegistrationPhone,requiresRegistrationPhone,verifiedRegistrationPhone} from './registration-phone.js';
 import type {Request,Response} from 'express';import type {FirebaseService} from './firebase.service.js';
 const fail=(status:number,code:string)=>Object.assign(Error(code),{status});
 const blocked=(p:any)=>['disabled','blocked','suspended','deleted'].includes(String(p?.state||'').toLowerCase());
@@ -9,7 +9,8 @@ export class AuthSessionService {
  phoneStatus=async(req:Request,res:Response)=>{
   const token=/^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];
   if(!token)throw fail(401,'authentication_required');
-  const identity=await this.store.auth.verifyIdToken(token,true).catch(()=>null);
+  const identity=(req.method==='GET'?gdVerified(req,this.store,token)?.identity:null)
+   ?? await this.store.auth.verifyIdToken(token,true).catch(()=>null);
   if(!identity)throw fail(401,'invalid_authentication');
   const ref=this.store.db.ref('backendusers/'+identity.uid);
   const [record,user]=await Promise.all([ref.once('value'),this.store.auth.getUser(identity.uid)]);
@@ -29,17 +30,7 @@ export class AuthSessionService {
    }
    profile=result.snapshot.val();
   }
-  const optional=hasOptionalRegistrationPhone(profile);
-  const target=optional?customerPhoneTarget(profile):profilePhone(profile,phone);
-  const verified=!!phone&&target===phone;
-  return res.setHeader('Cache-Control','no-store').json({
-   canRestoreCustomer:!profile && !identity.admin && !user.customClaims?.admin &&
-     [identity.role,user.customClaims?.role].every(r=>!r||r==='customer'),
-   phoneVerificationOptional:hasOptionalRegistrationPhone(profile),
-   required:!verified&&(!!target||requiresRegistrationPhone(profile)),
-   verified,
-   phone:target
-  });
+  return res.setHeader('Cache-Control','no-store').json(gdPhoneSummary(identity,user,profile));
  };
 
  sync=async(req:Request,res:Response)=>{
@@ -53,4 +44,20 @@ export class AuthSessionService {
     await gdJoinCustomerSite(this.store,req,identity,result.snapshot.val());
   return res.json(result.snapshot.val());
  };
+}
+
+export function gdPhoneSummary(identity:any,user:any,profile:any){
+  if(user.disabled||blocked(profile))throw fail(403,'account_disabled');
+  const phone=verifiedRegistrationPhone(user.phoneNumber);
+  const optional=hasOptionalRegistrationPhone(profile);
+  const target=optional?customerPhoneTarget(profile):profilePhone(profile,phone);
+  const verified=!!phone&&target===phone;
+  return {
+   canRestoreCustomer:!profile && !identity.admin && !user.customClaims?.admin &&
+     [identity.role,user.customClaims?.role].every(r=>!r||r==='customer'),
+   phoneVerificationOptional:hasOptionalRegistrationPhone(profile),
+   required:!verified&&(!!target||requiresRegistrationPhone(profile)),
+   verified,
+   phone:target
+  };
 }

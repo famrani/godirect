@@ -1,3 +1,4 @@
+import { runtimeFirebaseDatabaseUrl } from '../../services/runtime-firebase';
 import {AssetAccessService} from '../../services/asset-access.service';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
@@ -79,9 +80,7 @@ export class AdminOutingDetailComponent implements OnInit, OnDestroy {
   anchorageForm: any = { location: '', comments: '' };
   editingAnchorageId = '';
   loading = false;
-  private readonly restDatabaseUrls = [
-    'https://ailla-poc-default-rtdb.firebaseio.com',
-  ];
+  private get restDatabaseUrls(){return [runtimeFirebaseDatabaseUrl()];}
   saving = false;
   saved = false;
   error = '';

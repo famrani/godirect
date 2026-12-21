@@ -1,3 +1,4 @@
+import {gdActiveTypes} from '../services/runtime-firebase';
 import {homeRolesCopy} from '../home-roles/home-roles.text';
 import {accountHeaderText} from '../services/account-header';
 import {BOOKING_FEE_COPY_KEYS,OWNER_OFFER_TEXT} from '../services/owner-offer-text';
@@ -16,13 +17,14 @@ import { boatPath } from '../services/boat-routing';
 
 @Component({ standalone:false, selector: 'app-resource-dashboard', templateUrl: './resource-dashboard.component.html', styleUrls: ['./resource-dashboard.component.scss'] })
 export class ResourceDashboardComponent implements OnInit, OnDestroy {
+  readonly publicTypes: readonly string[] = gdActiveTypes;
   readonly heroSlides = [
     {type:'boat', image:'/api/media/object?path=assets%2Fboats%2Falegria%2Fboat%2Fbali-41-2.jpg'},
     {type:'car', image:'assets/img/car/riviera-ev/tesla-model-3-1.jpg'},
     {type:'parking', image:'assets/img/parking/port-antibes-parking/parking-1.jpg'},
     {type:'property', image:'assets/img/property/villa-azur/villa-5.jpg'},
     {type:'pool', image:'assets/img/pool/azure-pool/pool-1.jpg'}
-  ];
+  ].filter(slide=>this.publicTypes.includes(slide.type));
   heroIndex=0; heroPlaying=false; heroHovered=false;
   private heroTimer?:ReturnType<typeof setInterval>;
   get heroSlide(){return this.heroSlides[this.heroIndex];}
@@ -89,7 +91,7 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
     const request=this.searchRequest;
     try{
       const preview={directory:'1',discover:'10'};
-      const rows=await this.registry.search(preview);
+      const rows=(await this.registry.search(preview)).filter(row=>this.publicTypes.includes(row.resourceType));
       if(request!==this.searchRequest)return;
       // During a rolling deployment an older API may return the full directory.
       if(rows.length>10){
@@ -146,7 +148,7 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
     void this.siteContent.getContent().then(c=>this.uiContent=c);void this.assetAccess.refresh();
     this.querySub=this.route.queryParamMap.subscribe(params=>{
       this.browseAsCustomer=params.get('view')==='rentals';
-      this.keyword=params.get('q')||'';this.radius=params.get('radius')||'';this.selectedType=params.get('type')||'';this.location=params.get('location')||'';
+      this.keyword=params.get('q')||'';this.radius=params.get('radius')||'';this.selectedType=params.get('type')||'';if(!this.publicTypes.includes(this.selectedType))this.selectedType='';this.location=params.get('location')||'';
       const a=params.get('startAt')||'',b=params.get('endAt')||'';this.startDate=localDateTime(a);this.endDate=localDateTime(b);
       try{if((a&&!this.startDate)||(b&&!this.endDate))throw Error('invalidDates');const filters=this.gdSearchFilters();if(params.get('all')!=='1'&&!this.gdFiltered(filters)){void this.gdDiscoverTen();return;}
       if(JSON.stringify(filters)!==this.lastSearch)void this.runSearch(filters);}catch(e:any){this.gdReset();this.searchError=e.message;}
@@ -171,14 +173,18 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
 
   homeRoleCopy(){return homeRolesCopy(this.lang);}
   o(key:string):string{const lang=this.lang;if(BOOKING_FEE_COPY_KEYS.has(key))return OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key];return this.siteContent.tFromContent(this.uiContent,'ui.ownerOffer.'+key,lang,OWNER_OFFER_TEXT[lang]?.[key]||OWNER_OFFER_TEXT.en[key]||key);}
-  d(key:string):string {const live=this.uiContent?.[this.lang]?.ui?.discovery?.[key];return typeof live==='string'?live:DISCOVERY_TEXT[this.lang]?.[key]||DISCOVERY_TEXT.en[key]||key;}
+  d(key:string):string {
+    // Older Firebase translations still describe five rental categories.
+    if(['intro','ownerIntro','directIntro','directTypes','browseIntro','allFive'].includes(key))
+      return DISCOVERY_TEXT[this.lang]?.[key]||DISCOVERY_TEXT.en[key]||key;
+    const live=this.uiContent?.[this.lang]?.ui?.discovery?.[key];return typeof live==='string'?live:DISCOVERY_TEXT[this.lang]?.[key]||DISCOVERY_TEXT.en[key]||key;}
   open(type:string){this.selectedType=type;void this.search();}
   gdFiltered(f:DiscoveryFilters){return !!(f.q||f.type||f.location||f.startAt||f.endAt||f.radius);}
   async search(){this.searchError='';let filters:DiscoveryFilters;try{filters=this.gdSearchFilters();}catch(e:any){this.searchError=e.message;return;}void this.runSearch(filters);await this.router.navigate(['/locations'],{queryParams:{...filters,directory:undefined,all:this.gdFiltered(filters)?undefined:"1",...(this.isOwner&&this.browseAsCustomer?{view:'rentals'}:{})},fragment:'results'});}
   async runSearch(filters:DiscoveryFilters){if(this.searching&&this.lastSearch===JSON.stringify(filters))return;
     this.gdDiscovering=false;
     this.gdRequested=true;
-    const request=++this.searchRequest;this.lastSearch=JSON.stringify(filters);this.appliedFilters={...filters};this.searching=true;this.searchError='';this.searched=Object.entries(filters).some(([k,v])=>k!=='directory'&&!!v);try{const rows=await this.registry.search(filters);if(request===this.searchRequest){
+    const request=++this.searchRequest;this.lastSearch=JSON.stringify(filters);this.appliedFilters={...filters};this.searching=true;this.searchError='';this.searched=Object.entries(filters).some(([k,v])=>k!=='directory'&&!!v);try{const rows=(await this.registry.search(filters)).filter(row=>this.publicTypes.includes(row.resourceType));if(request===this.searchRequest){
     this.results=rows;this.gdGroupSites();
     if(!this.searched||!this.locationOptions.length)this.locationOptions=[...new Set(rows.map(a=>a.city).filter((v):v is string=>!!v))].sort();
   }}catch(e:any){if(request===this.searchRequest){this.results=[];this.gdGroupSites();const code=e?.error?.error;this.searchError=['unknownCity','geoUnavailable'].includes(code)?code:'searchFailed';}}finally{if(request===this.searchRequest){this.searching=false;this.gdChange.markForCheck();}}}
@@ -201,7 +207,10 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
   title(item:ResourceRegistryItem){return item.translations?.[this.lang]?.name||item.name;}
   description(item:ResourceRegistryItem){return String(item.translations?.[this.lang]?.headline||item.translations?.[this.lang]?.description||item.description||'').slice(0,600);}
   priceUnit(unit:string){return this.d(unit==='night'?'night':unit==='hour'?'hour':'day');}
-  registryMedia(path:string){return this.registry.mediaUrl(path);}
+  registryMedia(path:string){
+    const url=this.registry.mediaUrl(path);
+    return url.startsWith('/api/media/object?')?url+'&thumb=card':url;
+  }
   imageFailed(event:Event){(event.target as HTMLImageElement).style.display='none';}
   publish():void {
     if(this.isLoggedIn){void this.router.navigateByUrl('/owner/listings');return;}
@@ -257,3 +266,5 @@ export class ResourceDashboardComponent implements OnInit, OnDestroy {
     this.router.navigateByUrl('/');
   }
 }
+
+// GoDirect Focus 6c active categories

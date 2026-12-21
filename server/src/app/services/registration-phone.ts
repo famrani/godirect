@@ -55,6 +55,19 @@ function gdPublicListingRead(req:Request):boolean {
     /^\/assets\/(?:property|boat|car|parking|pool)\/[a-zA-Z0-9_-]{1,180}\/calendar$/.test(path);
 }
 
+// Only a successfully authenticated request may reuse its identity.
+type VerifiedIdentity=Awaited<ReturnType<FirebaseService['auth']['verifyIdToken']>>;
+const verifiedRequests=new WeakMap<Request,{
+ store:FirebaseService, token:string, identity:VerifiedIdentity, phone:boolean
+}>();
+export function gdRemember(req:Request,store:FirebaseService,token:string,identity:VerifiedIdentity){
+ verifiedRequests.set(req,{store,token,identity,phone:false});
+}
+export function gdVerified(req:Request,store:FirebaseService,token:string){
+ const v=verifiedRequests.get(req);
+ return v&&v.store===store&&v.token===token&&token?v:undefined;
+}
+
 export function registrationPhoneGuard(store: FirebaseService) {
   const onboarding = new Set([
     'POST /customer-entry/complete','POST /customer-entry/redeem','POST /me/session','GET /me/phone-verification','POST /me/phone-verification',
@@ -65,9 +78,18 @@ export function registrationPhoneGuard(store: FirebaseService) {
   return async (req: Request, _res: Response, next: NextFunction) => {
     const token = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];
     if (!token || onboarding.has(req.method+' '+req.path.replace(/\/$/, ''))) return next();
-    const identity = await store.auth.verifyIdToken(token).catch(()=>null);
+    const verified=gdVerified(req,store,token);
+    const identity = verified?.identity ?? await store.auth.verifyIdToken(token).catch(()=>null);
     if (!identity) return next();
-    try { await assertRegistrationPhone(store, identity); next(); }
+    try {
+      const start=Date.now();
+      await assertRegistrationPhone(store, identity);
+      if(verified)verified.phone=true;
+      if(_res.locals?.gdP2)_res.locals.gdP2.phone=Date.now()-start;
+      if(process.env.GD_API_TIMINGS==='true'&&req.path.startsWith('/messaging/'))
+        console.info('[GoDirect P1] phone',Date.now()-start,'ms');
+      next();
+    }
     catch (error) {
       if((error as any)?.status===403 && (error as any)?.message==='phone_verification_required' && gdPublicListingRead(req)){
         // Do not pass an authenticated preview or private calendar to the next handler.

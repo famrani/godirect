@@ -1,6 +1,6 @@
 import {dedicatedAsset} from './services/asset-domain';
 import {ReservationAuthService} from './services/reservation-auth.service';
-import {STRIPE_TEST_FIXTURE_TEXT} from './services/stripe-test-fixture-text';
+import {gd8TestStripeText,STRIPE_TEST_FIXTURE_TEXT} from './services/stripe-test-fixture-text';
 import {OWNER_ONBOARDING_TEXT} from './services/owner-onboarding-text';
 import {OWNER_OFFER_TEXT} from './services/owner-offer-text';
 import {LanguageService} from './services/language.service';
@@ -56,9 +56,9 @@ interface StripeOwnerStatus {
         <div class="status-row" *ngIf="status.requirementsCurrentlyDue?.length || status.requirementsPastDue?.length"><span>{{ 'ui.messages.tf78be09f9405' | siteText }}</span><strong>{{ requirementLabels.join(', ') }}</strong></div>
         <div class="fee-box"><span>{{offer('commission')}}</span><strong>0%</strong></div><p>{{offer('fees')}}</p>
 
-        <section *ngIf="status.mode==='test' && status.testProvisioningEnabled && !status.chargesEnabled">
-          <p>{{fx('explanation')}}</p>
-          <label><input type="checkbox" [(ngModel)]="fixtureConsent" [disabled]="working"> {{fx('consent')}}</label>
+        <section *ngIf="!status.connected && (status.mode==='test' && status.testProvisioningEnabled && !status.chargesEnabled)">
+          <p>{{gd8TestStripe()}}</p>
+          <label><input type="checkbox" [(ngModel)]="fixtureConsent" [disabled]="working"> {{gd8TestStripe(true)}}</label>
           <button class="primary" type="button" [disabled]="working || !fixtureConsent" (click)="provisionTest()">{{fx('create')}}</button>
         </section>
         <p *ngIf="fixturePending" role="status">{{fx('pending')}}</p>
@@ -81,12 +81,14 @@ export class OwnerPaymentsComponent implements OnInit {
   loading=true; working=false; statusKnown=false; error=''; status: StripeOwnerStatus={connected:false}; ownerId=''; assetName=''; assetType=''; assetId='';
   constructor(private http:HttpClient, private mainSvc:ServicesService, private storeDb:StoreDbService, public router:Router, private route:ActivatedRoute,private language:LanguageService,private texts:SiteContentService,private reservationAuth:ReservationAuthService) {}
   fixtureConsent=false; fixturePending=false; private refreshing=false;
+  gd8TestStripe(consent=false){return gd8TestStripeText(this.language.currentLanguage,consent);}
   fx(key:string){const lang=this.language.currentLanguage;return this.texts?.tFromContent(this.copy,'ui.stripeTestFixture.'+key,lang,STRIPE_TEST_FIXTURE_TEXT[lang]?.[key]||STRIPE_TEST_FIXTURE_TEXT.en[key])||STRIPE_TEST_FIXTURE_TEXT.en[key];}
   async provisionTest():Promise<void>{
+    if(this.status.connected)return;
     if(this.working||this.loading||!this.statusKnown||!this.fixtureConsent)return;
     this.working=true;this.error='';
     try{
-      this.status=await firstValueFrom(this.http.post<StripeOwnerStatus>(`/api/owners/${encodeURIComponent(this.ownerId)}/stripe/test/provision`,{acceptSyntheticTestData:true,replaceExisting:this.status.connected},{headers:await this.headers()}));
+      this.status=await firstValueFrom(this.http.post<StripeOwnerStatus>(`/api/owners/${encodeURIComponent(this.ownerId)}/stripe/test/provision`,{acceptSyntheticTestData:true,replaceExisting:false},{headers:await this.headers()}));
       this.fixturePending=!this.status.chargesEnabled;this.fixtureConsent=false;
     }catch(e:any){
       const code=e?.error?.error;

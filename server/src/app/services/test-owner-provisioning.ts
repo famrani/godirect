@@ -11,16 +11,26 @@ export function testFixturePhone():string {
   if(!/^\+[1-9][0-9]{7,14}$/.test(phone))throw fail(503,'invalid_stripe_test_fixture_phone');
   return phone;
 }
-export function testOwnerParams(ownerId:string,email:string,namespace:string,acceptedAt:number):any {
+function testOwnerName(profile:any,ownerId:string) {
+  if([profile?.uid,profile?.userId].some(id=>id!=null && id!==ownerId))throw fail(403,'owner_access_denied');
+  const clean=(value:unknown)=>typeof value==='string'?value.normalize('NFC').trim().replace(/\s+/gu,' '):'';
+  const names=profile?.gd8SignupName??profile;
+  const firstName=clean(names?.firstname)||clean(names?.firstName);
+  const lastName=clean(names?.lastname)||clean(names?.lastName);
+  if(!firstName||!lastName)throw fail(409,'stripe_test_owner_name_required');
+  return {firstName,lastName};
+}
+export function testOwnerParams(ownerId:string,email:string,namespace:string,acceptedAt:number,profile:unknown):any {
+  const {firstName,lastName}=testOwnerName(profile,ownerId);
   const phone=testFixturePhone();
   // Only Stripe sandbox fixtures. Never call this from the live onboarding branch.
   return {type:'custom',country:'FR',default_currency:'eur',email,business_type:'individual',
     capabilities:{card_payments:{requested:true},transfers:{requested:true}},
     business_profile:{mcc:'7399',url:'https://godirect.fr',product_description:'GoDirect synthetic test asset rentals',support_phone:phone},
-    individual:{first_name:'Jenny',last_name:'Rosen',email,phone,dob:{day:1,month:1,year:1901},
+    individual:{first_name:firstName,last_name:lastName,email,phone,dob:{day:1,month:1,year:1901},
       address:{line1:'address_full_match',city:'Paris',postal_code:'75001',country:'FR'},
       verification:{document:{front:'file_identity_document_success'}}},
-    external_account:{object:'bank_account',country:'FR',currency:'eur',account_holder_name:'Jenny Rosen',account_holder_type:'individual',account_number:'FR1420041010050500013M02606'},
+    external_account:{object:'bank_account',country:'FR',currency:'eur',account_holder_name:firstName+' '+lastName,account_holder_type:'individual',account_number:'FR1420041010050500013M02606'},
     tos_acceptance:{date:acceptedAt,ip:'127.0.0.1'},
     metadata:{platform:'godirect',goDirectOwnerId:ownerId,goDirectTestNamespace:namespace,environment:'test',fixture:'gd-fr-individual-v1'}};
 }
@@ -50,8 +60,12 @@ export async function provisionTestOwner(firebase:any,stripe:any,ownerId:string,
   const namespace=stripeTestNamespace();
   // Persist the exact request before Stripe: retries retain identical idempotency parameters.
   const candidateRef=firebase.db.ref(`stripeTestProvisioning/${namespace}/${ownerId}`);
-  await candidateRef.once('value');
-  const prepared=await candidateRef.transaction((v:any)=>v||{ownerId,previousAccountId:previousId,requestVersion:2,params:testOwnerParams(ownerId,identity.email,namespace,Math.floor(Date.now()/1000))},undefined,false);
+  const prior=(await candidateRef.once('value')).val();
+  const profile=prior?null:(await firebase.db.ref(`backendusers/${ownerId}`).once('value')).val();
+  const fresh=prior?undefined:{ownerId,previousAccountId:previousId,requestVersion:2,
+    params:testOwnerParams(ownerId,identity.email,namespace,Math.floor(Date.now()/1000),profile)};
+  const prepared=await candidateRef.transaction((v:any)=>v||fresh,undefined,false);
+  if(!prepared.committed)throw fail(409,'stripe_test_connection_changed_retry');
   let candidate=prepared.snapshot.val();
   if(candidate?.ownerId!==ownerId||candidate.previousAccountId!==previousId)throw fail(409,'stripe_test_connection_changed_retry');
   const digest=createHash('sha256').update(namespace+'|'+ownerId).digest('hex');

@@ -1,3 +1,4 @@
+import {gdActiveTypes} from '../services/runtime-firebase';
 import {SiteTextPipe} from '../home/site-text.pipe';
 import {BOOKING_FEE_COPY_KEYS,OWNER_OFFER_TEXT} from '../services/owner-offer-text';
 import {Component,EventEmitter,OnDestroy,OnInit,Output} from '@angular/core';
@@ -32,7 +33,7 @@ export class OwnerDashboardComponent implements OnInit,OnDestroy {
   }catch{if(!this.destroyed&&request===this.request){this.listError=true;this.stripeError=true;}}
   finally{if(!this.destroyed&&request===this.request)this.loading=false;}
  }
- get current(){return this.assets.filter(a=>!a.deletedAt);}
+ get current(){return this.assets.filter(a=>!a.deletedAt&&gdActiveTypes.includes(a.assetType));}
  get assetTypes(){return [...new Set(this.current.map(a=>String(a.assetType||'')).filter(Boolean))].sort();}
  get visibleAssets(){const location=this.normalized(this.assetLocationFilter);return this.current.filter(a=>(!this.assetTypeFilter||a.assetType===this.assetTypeFilter)&&(!this.assetStateFilter||(this.assetStateFilter==='online'?a.public===true:a.public!==true))&&(!location||this.normalized([a.location?.city,a.location?.area,a.location?.country].filter(Boolean).join(' ')).includes(location)));}
  get online(){return this.current.filter(a=>a.public===true).length;}
@@ -43,3 +44,5 @@ export class OwnerDashboardComponent implements OnInit,OnDestroy {
  private normalized(value:any){return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
  path(a:any,tail:string){return `/${encodeURIComponent(a.assetType)}/${encodeURIComponent(a.id)}/${tail}`;}
 }
+
+// GoDirect Focus 6c active categories
