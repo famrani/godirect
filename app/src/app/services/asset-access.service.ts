@@ -81,14 +81,23 @@ export class AssetAccessService{
   this.accessState=value;
   this.contextUpdated.next();
  }
- private request=0;private profile:any=null;private preferredView:WorkspaceView='owner';switchingView=false;
- constructor(private http:HttpClient,private store:StoreDbService,private ctx:ResourceContextService,private router:Router,@Optional() private main?:ServicesService){router.events.subscribe(event=>{if(event instanceof NavigationEnd){this.updateSitePreview(event.urlAfterRedirects);void this.refresh();}});const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.onAuthStateChanged)auth.onAuthStateChanged(()=>{window.dispatchEvent(new Event('gd-session-check'));this.state=null;void this.refresh();});const service:any=this.main;const stream=typeof service?.getLoggedUser==='function'?service.getLoggedUser():service?.bnUserO;stream?.subscribe?.((profile:any)=>{this.profile=profile||null;void this.refresh();});void this.refresh();}
+ private request=0;private readonly profile11=gdSignal<{uid:string;firstname:string;lastname:string}|null>(null);
+ setAccountProfile11(uid:string,p:any){
+  if(!uid||uid!==this.authenticatedUid||!p||[p.accountUid11,p.uid,p.userId].some(id=>id&&id!==uid))return;
+  this.profile11.set({uid,firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||'')});
+ }
+ private resetAccount11(){
+  this.request++;this.avatarRequest++;this.avatarUid='';this.photo='';this.state=null;
+  this.profile11.set(null);this.gdContextFlight=undefined;this.gdHint.set(null);
+ }
+ private preferredView:WorkspaceView='owner';switchingView=false;
+ constructor(private http:HttpClient,private store:StoreDbService,private ctx:ResourceContextService,private router:Router,@Optional() private main?:ServicesService){router.events.subscribe(event=>{if(event instanceof NavigationEnd){this.updateSitePreview(event.urlAfterRedirects);this.rememberOwnerNavigation11L(event.urlAfterRedirects);void this.refresh();}});const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.onAuthStateChanged)auth.onAuthStateChanged(()=>{this.resetAccount11();window.dispatchEvent(new Event('gd-session-check'));void this.refresh();});const service:any=this.main;const stream=typeof service?.getLoggedUser==='function'?service.getLoggedUser():service?.bnUserO;stream?.subscribe?.(()=>{void this.refresh();});void this.refresh();}
  async signOut():Promise<void>{
    this.gdContextFlight=undefined;this.gdSessionUid='';this.gdHint.set(null);this.gdStatus.set({uid:'',failed:false});
- const current=this.user();try{if(current?.uid&&localStorage.getItem('gd.push.uid')===current.uid){const sdk=await import('firebase/messaging');const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;const m=sdk.getMessaging(auth.app?._delegate||auth.app);await sdk.deleteToken(m);localStorage.removeItem('gd.push.uid');}}catch{}this.request++;this.avatarRequest++;this.avatarUid='';this.photo='';this.state=null;this.profile=null;this.preferredView='owner';this.previewingSite=false;const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.signOut)await auth.signOut();}
+ const current=this.user();try{if(current?.uid&&localStorage.getItem('gd.push.uid')===current.uid){const sdk=await import('firebase/messaging');const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;const m=sdk.getMessaging(auth.app?._delegate||auth.app);await sdk.deleteToken(m);localStorage.removeItem('gd.push.uid');}}catch{}this.request++;this.avatarRequest++;this.avatarUid='';this.photo='';this.state=null;this.profile11.set(null);this.preferredView='owner';this.previewingSite=false;const a:any=this.store;const auth=a.firebaseauth||a.firebaseAuth||a.auth;if(auth?.signOut)await auth.signOut();}
  private user():any{const a:any=this.store;return a.firebaseauth?.currentUser||a.firebaseAuth?.currentUser||a.auth?.currentUser;}
  private get scope(){return `${this.ctx.resourceType}/${this.ctx.resourceId}`;}
- async gdOriginalRefresh(type?:string,id?:string):Promise<void>{const request=++this.request;const u=this.user();if(!u?.getIdToken){this.state=null;return;}const target=type&&id?{assetType:type,assetId:id}:explicitAsset(typeof window==='undefined'?'/':window.location.pathname)||dedicatedAsset();try{const value=await gdContext(this.http,await u.getIdToken(),target);if(request===this.request&&this.user()?.uid===u.uid){this.state=value;if(this.avatarUid!==u.uid)void this.refreshAvatar();}}catch{if(request===this.request)this.state=null;}}
+ async gdOriginalRefresh(type?:string,id?:string):Promise<void>{const request=++this.request;const u=this.user();if(!u?.getIdToken){this.state=null;return;}const target=type&&id?{assetType:type,assetId:id}:explicitAsset(typeof window==='undefined'?'/':window.location.pathname)||dedicatedAsset();try{const value=await gdContext(this.http,await u.getIdToken(),target);if(request===this.request&&this.user()?.uid===u.uid){this.state=value?.uid===u.uid?value:null;if(this.avatarUid!==u.uid)void this.refreshAvatar();}}catch{if(request===this.request)this.state=null;}}
  adminAccessFailure: string = "";
  async checkPlatformAdmin():Promise<boolean>{
   this.adminAccessFailure="";
@@ -110,12 +119,13 @@ export class AssetAccessService{
  }
  canManageFor(type:string,id:string,permission?:string):boolean{return this.state?.uid===this.user()?.uid&&this.state?.scope===`${type}/${id}`&&((this.state?.platformAdmin===true&&(!permission||permission==='content'))||this.state?.ownsAsset===true||(permission?this.state?.managementPermissions?.[permission]===true:Object.values(this.state?.managementPermissions||{}).some(v=>v===true)));}
  canManage(user?:any):boolean{const uid=this.user()?.uid;const passed=user?.uid||user?.userId||user?.id;return !!uid&&(!passed||passed===uid)&&this.state?.uid===uid&&this.state.scope===this.scope&&this.canManageFor(this.ctx.resourceType,this.ctx.resourceId);}
- get displayName():string{return identityName(this.user(),this.state,this.profile||(this.main as any)?.bnUser);}
+ get displayName():string{return identityName(this.user(),this.state,this.profile11());}
  get firstListingView():boolean{return this.router.url.split(/[?#]/)[0]==='/owner/start';}
  get siteHomeHref(){
   if(typeof window==='undefined')return '/';
   if(this.onOwnerSite)return window.location.origin+'/';
   const {hostname,origin}=window.location;
+  if(hostname==='godirect.fr'||hostname==='www.godirect.fr')return origin+'/';
   if(hostname==='owner.godirect.fr'||(this.isOwner&&!this.isPlatformAdmin&&this.viewMode==='owner'&&!this.sitePreview)){
    const ownerOrigin=hostname==='localhost'||hostname==='127.0.0.1'?origin:portalOrigin('owner',hostname);
    return ownerOrigin+'/owner/listings';
@@ -123,6 +133,16 @@ export class AssetAccessService{
   return origin+'/';
  }
  get onOwnerSite(){return typeof location!=='undefined'&&!!assetDomainSlug(location.hostname);}
+ // A completed owner navigation sets the mode for shared pages in this tab.
+ private rememberOwnerNavigation11L(url:string):void {
+  const path=url.split(/[?#;]/,1)[0].replace(/\/$/,'');
+  if(!/^\/owner\/(dashboard|listings|payments|customers|site-settings)(\/|$)/.test(path))return;
+  if(typeof window==='undefined'||portalFor(window.location.hostname)!=='owner'||
+     !this.authenticatedUid||!this.isOwner||this.isPlatformAdmin||this.sitePreview||this.switchingView)return;
+  const query=new URLSearchParams(url.split('#')[0].split('?')[1]||'');
+  if(query.get('preview')==='renter'||['client','rentals'].includes(query.get('view')||''))return;
+  this.rememberSiteMode('owner');
+ }
  rememberSiteMode(mode?:WorkspaceView){
   if(!mode){if(!this.onOwnerSite||this.accountMode==='loading')return;mode=this.viewMode;}
   const uid=this.authenticatedUid;if(!uid)return;

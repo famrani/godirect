@@ -63,7 +63,7 @@ export class MobileAlerts {
    if(!configured())throw fail(503,'mobile_not_configured');const code=String(req.body?.code||'');if(!/^\d{4,10}$/.test(code))throw fail(400,'invalid_mobile_code');
    await this.throttle('check_'+hash(uid),3000);const pending=await this.read('mobileAlertVerification/'+uid);if(!pending||pending.expiresAt<Date.now()||!allowed(pending.phone))throw fail(409,'mobile_code_expired');
    const result=await twilio('verify','/v2/Services/'+verify()+'/VerificationCheck',{To:pending.phone,Code:code});if(result.status!=='approved')throw fail(400,'invalid_mobile_code');
-   const saved=await this.store.db.ref().transaction(root=>{const p=root?.mobileAlertVerification?.[uid];if(!p||p.phone!==pending.phone||p.expiresAt!==pending.expiresAt||p.expiresAt<Date.now())return;root.mobileAlertPreferences??={};root.mobileAlertPreferences[uid]={phone:p.phone,verifiedAt:Date.now(),channel:'off'};delete root.mobileAlertVerification[uid];return root;},undefined,false);
+   const saved=await (this.store.gd9Root?.('mobile-alerts.ts:66')??this.store.db.ref()).transaction(root=>{const p=root?.mobileAlertVerification?.[uid];if(!p||p.phone!==pending.phone||p.expiresAt!==pending.expiresAt||p.expiresAt<Date.now())return;root.mobileAlertPreferences??={};root.mobileAlertPreferences[uid]={phone:p.phone,verifiedAt:Date.now(),channel:'off'};delete root.mobileAlertVerification[uid];return root;},undefined,false);
    if(!saved.committed)throw fail(409,'mobile_code_expired');return res.json({ok:true});
   }));
   app.put(base,wrap(async(req,res,uid)=>{

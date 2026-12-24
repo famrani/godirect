@@ -130,6 +130,36 @@ function airbnbListing(raw:string):string{
 }
 const valid=(t:string,id:string)=>['property','boat'].includes(t)&&/^[-\w]{1,160}$/.test(id);
 const running=new Set<string>();
+// The public asset contains only busy periods and an opaque generation, never a feed URL.
+async function gd9PollCommit(db:any,path:string,uid:string,a:any,old:any,c:any,spans:Span[],house:boolean){
+ const config=db.ref('gdIcalV1/'+path);
+ const signature=(rows:Span[]|undefined)=>JSON.stringify((rows||[]).map(r=>[r.startAt,r.endAt,!!r.nights]).sort((x,y)=>String(x[0]).localeCompare(String(y[0]))||String(x[1]).localeCompare(String(y[1]))));
+ const changed=signature(a.gdIcalBusy)!==signature(spans);
+ const same=(v:any)=>v&&v.owner===uid&&v.source===old.source&&(v.attempt||0)===(old.attempt||0);
+ if(!same((await config.once('value')).val()))throw Error('busy');
+ if(changed){
+  const assetRef=db.ref('assets/'+path);
+  const result=await updateExisting(assetRef,(v:any)=>{
+   if(!v||v.ownerId!==uid||v.deletedAt||v.gd9IcalGeneration!==a.gd9IcalGeneration||
+      signature(v.gdIcalBusy)!==signature(a.gdIcalBusy))return;
+   const next={...v};
+   if(spans.length)next.gdIcalBusy=spans;else delete next.gdIcalBusy;
+   return next;
+  });
+  if(!result.committed)throw Error('busy');
+ }
+ // Never overwrite the private link or a newly rotated token on a refresh.
+ const status=await updateExisting(config,(v:any)=>{
+  if(!same(v))return;
+  const next={...v,success:c.success,attempt:c.attempt};
+  delete next.failed;
+  if(house){if(c.reserved?.length)next.reserved=c.reserved;else delete next.reserved;}
+  return next;
+ });
+ if(!status.committed)throw Error('busy');
+}
+function gd9Interrupted(e:any){return [e?.message,e?.code].some(v=>/^disconnect(ed)?$/i.test(String(v)));}
+
 export class GdIcal {
  constructor(private store:FirebaseService){}
  private async read(path:string){return (await this.store.db.ref(path).once('value')).val();}
@@ -182,7 +212,7 @@ export class GdIcal {
    if(body.action==='csvPreview')return {...next,added,changed,hits,revision,title:parsed!.choices.find(c=>c.id===next.listing)?.title};
    if(!removing&&body.revision!==revision)throw Error('preview_changed');
    const payload=seal(JSON.stringify({listing:next.listing,rows:next.rows}),scope);
-   const tx=await updateExisting(this.store.db.ref(),root=>{
+   const tx=await updateExisting((this.store.gd9Root?.('gd-ical.ts:215')??this.store.db.ref()),root=>{
     const asset=root.assets?.boat?.[id];
     if(!asset||asset.deletedAt||asset.ownerId!==uid||root.gdClickV1?.[id]?.payload!==old?.payload)return;
     const local=this.localRows('boat',id,uid,root.bookings?.boat?.[id]||{},root.bnBookings||{});
@@ -246,24 +276,34 @@ export class GdIcal {
          c.source=seal(link.href,scope);c.success=Date.now();c.attempt=c.success;delete c.failed;
        }catch(e:any){
          if(e?.message==='preview_changed')throw e;
-         if(action!=='connect'&&c.source)await ref.update({attempt:Date.now(),failed:true});
+         if(action!=='connect'&&c.source)await updateExisting(ref,(v:any)=>
+          v?.owner===uid&&v.source===old?.source&&v.attempt===old?.attempt?{...v,attempt:Date.now(),failed:true}:undefined);
          throw Error('sync_failed');
        }
      }else{
        spans=[];delete c.reserved;delete c.source;delete c.success;delete c.attempt;delete c.failed;
      }
-     // Commit source and availability together. Avoid a root transaction for unchanged polls.
-     if(action==='connect'||removing||JSON.stringify(a.gdIcalBusy||[])!==JSON.stringify(spans)){
-       const tx=await updateExisting(this.store.db.ref(),root=>{
+     if(action==='connect'||removing){
+       const generation=randomBytes(16).toString('hex');
+       const tx=await updateExisting((this.store.gd9Root?.('gd-ical.ts:288')??this.store.db.ref()),root=>{
          const asset=root.assets?.[t]?.[id];
          if(!asset||asset.deletedAt||asset.ownerId!==uid||root.gdIcalV1?.[t]?.[id]?.source!==old?.source)return;
+         asset.gd9IcalGeneration=generation;
          if(spans.length)asset.gdIcalBusy=spans;else delete asset.gdIcalBusy;
          root.gdIcalV1??={};root.gdIcalV1[t]??={};root.gdIcalV1[t][id]=c;
          return root;
        });
        if(!tx.committed)invalid();
-     }else await ref.update({success:c.success,attempt:c.attempt,failed:null,...(house?{reserved:c.reserved?.length?c.reserved:null}:{})});
-    }else if(action==='rotate'||action==='revoke')await ref.set(c);
+     }else await gd9PollCommit(this.store.db,path,uid,a,old,c,spans,house);
+    }else if(action==='rotate'||action==='revoke'){
+      const tokenChange=await ref.transaction((v:any)=>{
+       if((v&&v.owner!==uid)||v?.version!==old?.version)return;
+       const next={...(v||{}),owner:uid};
+       if(action==='rotate')next.version=c.version;else delete next.version;
+       return next;
+      },undefined,false);
+      if(!tokenChange.committed)throw Error('busy');
+    }
     if(action==='auto')return;
     if(action==='connect'&&house){
       const saved=await this.read('gdIcalV1/'+path);
@@ -291,23 +331,32 @@ export class GdIcal {
    if(t==='boat'&&['csvStatus','csvPreview','csvApply','csvRemove'].includes(action)){
     res.setHeader('Cache-Control','private, no-store');
     try{return res.json(await this.clickBoat(id,uid,req.body));}
-    catch(e:any){return res.sendStatus(e.message==='preview_changed'?412:e.message==='wrong_listing'?409:422);}
+    catch(e:any){if(gd9Interrupted(e))return res.status(503).json({error:'ical_save_uncertain'});return res.sendStatus(e.message==='preview_changed'?412:e.message==='wrong_listing'?409:422);}
    }
    if(!['preview','status','connect','refresh','remove','rotate','revoke'].includes(action))return res.sendStatus(400);
    try{return res.json(await this.run(t,id,uid,action,String(req.body?.url||'').trim(),String(req.body?.revision||'').trim()));}
-   catch(e:any){return res.status(e.message==='preview_changed'?412:e.message==='busy'?409:422).json({error:'ical_unavailable'});}
+   catch(e:any){if(gd9Interrupted(e))return res.status(503).json({error:'ical_save_uncertain'});return res.status(e.message==='preview_changed'?412:e.message==='busy'?409:422).json({error:'ical_unavailable'});}
  };
  start(){
   if(key().length!==32)return;
+  const cooldown=new Map<string,number>();
   let polling=false;
   const poll=async()=>{
    if(polling)return;
    polling=true;
    try{
+    for(const [k,until] of cooldown)if(until<=Date.now())cooldown.delete(k);
     const all=await this.read('gdIcalV1');
     for(const t of ['boat','property'])for(const [id,c] of Object.entries<any>(all?.[t]||{})){
       if(!valid(t,id)||!c?.source||Date.now()-(c.attempt||0)<900000)continue;
-      try{await this.run(t,id,c.owner,'auto');}catch{console.warn('[iCal] synchronisation différée');}
+      const scope=t+'/'+id;
+      if((cooldown.get(scope)||0)>Date.now())continue;
+      try{await this.run(t,id,c.owner,'auto');cooldown.delete(scope);}
+      catch(e:any){
+       if(e?.message==='busy')continue;
+       cooldown.set(scope,Date.now()+900000);
+       console.warn('[GoDirect 9] iCal différé 15 min',t,gd9Interrupted(e)?'disconnect':'sync_failed');
+      }
     }
    }catch{console.warn('[iCal] lecture indisponible');}finally{polling=false;}
   };

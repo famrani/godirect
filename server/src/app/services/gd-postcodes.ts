@@ -18,9 +18,31 @@ export function gdTowns(cp:string):GdTowns{
  all??=JSON.parse(gunzipSync(Buffer.from(packed,'base64')).toString('utf8'));
  return all![cp]||{};
 }
+let towns11e:Map<string,Set<string>>|undefined;
+export function postal11e(city:string,cp:string){
+ const key=gdNorm(city);
+ if(!key)return '';
+ if(cp)return gdFits(gdTowns(cp),city)?cp:'';
+ if(!towns11e){
+  gdTowns('06000');
+  const index=new Map<string,Set<string>>();
+  for(const [code,towns] of Object.entries(all!)){
+   for(const names of Object.values(towns))for(const name of names){
+    const k=gdNorm(name);
+    if(!index.has(k))index.set(k,new Set<string>());
+    index.get(k)!.add(code);
+   }
+  }
+  towns11e=index;
+ }
+ const list=towns11e.get(key);
+ return list?.size===1?Array.from(list)[0]:'';
+}
+
 export function gdPostalOk(place:any,listing=false):boolean{
  const cp=String(place?.postcode??'').trim(),city=String(place?.city??'').trim();
  if(!cp&&!city)return listing||!String(place?.address??'').trim();
  if(!gdFrance(place?.country))return listing?(!cp||!!city):!!cp&&!!city;
+ if(!listing&&cp==='75000')return gdNorm(city)==='PARIS';
  return gdFits(gdTowns(cp),city);
 }

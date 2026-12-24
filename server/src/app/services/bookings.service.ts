@@ -1,3 +1,4 @@
+import {gdSidebarTotals} from './gd-sidebar-totals.js';
 import {gdActiveTypes} from './asset-paths.service.js';
 import {validBookingName,validBookingPhone,validBookingPlate,validBookingEmail} from './booking-fields.js';
 import {gdQuote,gdBooking,offerEnabled as splitEnabled} from './booking-offer.js';
@@ -122,9 +123,9 @@ export class BookingsService {
 
   private async saveNewBooking(booking:any,actorUid?:string,actorClaims?:any,prebookingThreadId?:string):Promise<boolean>{
     const path=this.bookingPath(booking.assetType,booking.assetId,booking.id);
-    const result=await this.firebase.db.ref().transaction((root:any)=>{
+    const result=await (this.firebase.gd9Root?.('bookings.service.ts:125')??this.firebase.db.ref()).transaction((root:any)=>{
       if(root===null)return null;if(root.assets?.[booking.assetType]?.[booking.assetId]?.ownerId!==booking.ownerId||root.assets[booking.assetType][booking.assetId].deletedAt)return;if(actorUid&&!assetPermission(root,actorUid,booking.assetType,booking.assetId,'bookings',actorClaims))return;root.bookings??={};root.bookings[booking.assetType]??={};const rows=root.bookings[booking.assetType][booking.assetId]||{};
-      const liveAsset=root.assets[booking.assetType][booking.assetId];if(blocked(liveAsset,booking.startAt,booking.endAt))return;
+      const liveAsset=root.assets[booking.assetType][booking.assetId];if(liveAsset.gd9aLock?.until>Date.now())return;if(blocked(liveAsset,booking.startAt,booking.endAt))return;
       const check=booking.assetType==='car'?this.carPrice(liveAsset,booking.startAt,booking.endAt,booking.extras?.additionalDriver,booking.extras?.childSeat):this.resourcePrice(liveAsset,booking.startAt,booking.endAt,booking.assetType);
       if(booking.paymentMode==='cash'&&liveAsset.properties?.acceptCash!==true)return;
       if(booking.pricing?.breakdown&&Object.entries(check.breakdown).some(([key,value])=>booking.pricing.breakdown[key]!==value))return;
@@ -418,10 +419,10 @@ export class BookingsService {
     if(!id)throw new Error('booking_key_unavailable');
     const createdAt=new Date(now).toISOString(),bookingPath=this.bookingPath(type,p.assetId,id);
     let error='asset_not_found';
-    const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+    const result=await updateExisting((this.firebase.gd9Root?.('bookings.service.ts:421')??this.firebase.db.ref()),(root:any)=>{
       error='asset_not_found';
       const asset=root.assets?.[type]?.[p.assetId];
-      if(!asset||asset.deletedAt||asset.ownerId!==ownerId)return;
+      if(!asset||asset.deletedAt||asset.gd9aLock?.until>Date.now()||asset.ownerId!==ownerId)return;
       const rows=root.bookings?.[type]?.[p.assetId]||{};
       error='external_booking_duplicate';
       if(Object.values<any>(rows).some(b=>{
@@ -495,10 +496,10 @@ export class BookingsService {
     const createdAt=new Date(now).toISOString();
     const bookingPath=this.bookingPath('boat',p.assetId,id);
     let error='asset_not_found';
-    const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+    const result=await updateExisting((this.firebase.gd9Root?.('bookings.service.ts:498')??this.firebase.db.ref()),(root:any)=>{
       error='asset_not_found';
       const asset=root.assets?.boat?.[p.assetId];
-      if(!asset||asset.deletedAt||asset.ownerId!==ownerId)return;
+      if(!asset||asset.deletedAt||asset.gd9aLock?.until>Date.now()||asset.ownerId!==ownerId)return;
       const rows=root.bookings?.boat?.[p.assetId]||{};
       error='external_booking_duplicate';
       if(Object.values<any>(rows).some(b=>b.clickAndBoat?.reference?.toLowerCase()===p.reference.toLowerCase()))return;
@@ -549,6 +550,10 @@ export class BookingsService {
       return {...view,damagePayout:{state:p?.state||'pending',grossMinor:op.amountMinor,
         feeMinor:p?.feeMinor??null,netMinor:p?.netMinor??null,paidAt:p?.paidAt??null}};
     }));
+    if(req.query.gdSidebar==='1'){
+      res.setHeader('Cache-Control','private, no-store');
+      return res.json({gdSidebar:gdSidebarTotals('bookings',views,id)});
+    }
     return res.json(views.filter(Boolean));
   };
   // R21: Firebase ID token is verified server-side. Never trust an ownerId from the request.
@@ -650,7 +655,7 @@ export class BookingsService {
     const requestedAt=new Date().toISOString();
     const noticeKey=this.firebase.db.ref('messageMessages').push().key;
     let failure=404,reason='booking_not_cancellable';
-    const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+    const result=await updateExisting((this.firebase.gd9Root?.('bookings.service.ts:653')??this.firebase.db.ref()),(root:any)=>{
       failure=404;
       const rows=root.bookings?.[type]?.[assetId],current=rows?.[bookingId],asset=root.assets?.[type]?.[assetId];
       if(!current||String(current.customerId)!==uid||!asset?.ownerId||asset.deletedAt||current.ownerId!==asset.ownerId)return;
@@ -705,7 +710,7 @@ export class BookingsService {
     const action=parsed.data,id=randomUUID();
     const messageKey=this.firebase.db.ref('messageMessages').push().key;
     let failure='booking_not_found';
-    const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+    const result=await updateExisting((this.firebase.gd9Root?.('bookings.service.ts:708')??this.firebase.db.ref()),(root:any)=>{
       failure='booking_not_found';
       const asset=root.assets?.[type]?.[assetId],rows=root.bookings?.[type]?.[assetId],b=rows?.[bookingId];
       if(!b||!asset||asset.deletedAt||asset.ownerId!==b.ownerId||!b.customerId||['guest','external',b.ownerId].includes(b.customerId))return;
@@ -788,7 +793,7 @@ export class BookingsService {
     let failure=404;
     const withdrawnAt=new Date().toISOString();
     const noticeKey=this.firebase.db.ref('messageMessages').push().key;
-    const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+    const result=await updateExisting((this.firebase.gd9Root?.('bookings.service.ts:791')??this.firebase.db.ref()),(root:any)=>{
       failure=404;
       const rows=root.bookings?.[type]?.[assetId],current=rows?.[bookingId],asset=root.assets?.[type]?.[assetId];
       if(!current||String(current.customerId)!==customer.uid||!asset?.ownerId||asset.ownerId!==current.ownerId)return;
@@ -835,7 +840,7 @@ export class BookingsService {
     if(!key)return res.status(503).json({error:'message_unavailable'});
     const now=Date.now(),at=new Date(now).toISOString();
     let failure=403;
-    const tx=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+    const tx=await updateExisting((this.firebase.gd9Root?.('bookings.service.ts:838')??this.firebase.db.ref()),(root:any)=>{
       failure=403;
       const v=root.bookings?.[type]?.[assetId]?.[bookingId],asset=root.assets?.[type]?.[assetId],cash=v?.cashSettlement;
       if(!v||v.id!==bookingId||v.assetType!==type||v.assetId!==assetId||!asset||asset.deletedAt||asset.ownerId!==v.ownerId||
@@ -1101,7 +1106,7 @@ export class BookingsService {
     const changeMessageKey=this.firebase.db.ref('messageMessages').push().key;
     const acceptanceKey=admin&&p.status==='confirmed'?this.firebase.db.ref('messageMessages').push().key:null;
     const parent=this.bookingPath(type,String(old.assetId));
-    const result=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+    const result=await updateExisting((this.firebase.gd9Root?.('bookings.service.ts:1104')??this.firebase.db.ref()),(root:any)=>{
       if(admin&&(!assetPermission(root,uid,type,String(old.assetId),'bookings',scoped.actorClaims)||root.assets?.[type]?.[String(old.assetId)]?.ownerId!==old.ownerId)){failure='not_asset_owner';return;}const rows=root?.bookings?.[type]?.[String(old.assetId)];
       failure='booking_changed_reload_required';
       if((datesChanged||admin&&p.status==='confirmed'&&old.status==='pending')&&blocked(root.assets?.[type]?.[old.assetId],startAt,endAt)){failure='asset_unavailable';return;}

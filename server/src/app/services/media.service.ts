@@ -1,5 +1,6 @@
 import {gdThumbnail} from './gd-p5.js';
-import {storageObjectPath} from './storage-namespace.js';
+import {createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
+import {storageNamespace,storageObjectPath} from './storage-namespace.js';
 import {hasAssetPermission} from './asset-delegation.js';
 import { hostnameMatches } from './asset-domain.js';
 import {outingMediaFolder} from './outing-media-folder.js';
@@ -96,6 +97,11 @@ export class MediaService {
       this.streamObject(req, res),
     );
 
+    for (const action of ['sign','complete']) {
+      router.post(MEDIA_ROUTES.upload+'/'+action,
+        rateLimit({windowMs:60000,max:60,standardHeaders:true,legacyHeaders:false}),
+        (req:Request,res:Response) => this.directPhoto(req,res,action==='complete'));
+    }
     router.post(
       MEDIA_ROUTES.upload,
       limiter,
@@ -113,18 +119,7 @@ export class MediaService {
     );
   }
 
-  private async uploadObject(req: Request, res: Response): Promise<Response> {
-    try {
-      const tenant = await this.resolveTenant(req);
-      if (!tenant) return res.status(404).json({ error: 'storage_tenant_not_found' });
-
-      const adminUser = await this.requireAdmin(req, tenant);
-      if (!adminUser) return res.status(403).json({ error: 'admin_access_required' });
-
-      const file = req.file as Express.Multer.File | undefined;
-      if (!file) return res.status(400).json({ error: 'image_file_required' });
-      if(!this.validImage(file.buffer,file.mimetype))return res.status(400).json({error:'unsupported_image_type'});
-
+  private photoDestination(req:Request,tenant:ResolvedStorageTenant,mime:string,name:string,unique:string):string {
       const category = this.destinationSegment(req.body?.category || 'content','category');
       const subject = this.destinationSegment(req.body?.subject || 'general','subject');
       const categoryFolders: Record<string, string> = {
@@ -134,12 +129,12 @@ export class MediaService {
         content: 'content',
       };
       const folder = categoryFolders[category];
-      if (!folder) return res.status(400).json({ error: 'invalid_media_category' });
+      if (!folder || !Object.prototype.hasOwnProperty.call(categoryFolders,category)) throw new Error('invalid_media_category');
 
-      const extension = this.extensionFor(file.mimetype);
-      if (!extension) return res.status(400).json({ error: 'unsupported_image_type' });
-      const baseName = this.safeFileBase(file.originalname || 'photo');
-      const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${baseName}.${extension}`;
+      const extension = this.extensionFor(mime);
+      if (!extension) throw new Error('unsupported_image_type');
+      const baseName = this.safeFileBase(name || 'photo');
+      const uniqueName = `${unique}-${baseName}.${extension}`;
 
       // All new uploads live under assets/ in the GoDirect bucket.
       // Boats have boat, homepage and outings categories.
@@ -160,8 +155,117 @@ export class MediaService {
         ? `assets/boats/${resourceId}/${boatCategory}/${category === 'outings' ? outingMediaFolder(subject) + '/' : ''}${uniqueName}`
         : `assets/${directories[resourceType]}/${resourceId}/${category}/${subject}/${uniqueName}`;
       if (!this.isAllowedPath(logicalPath, tenant)) {
-        return res.status(400).json({ error: 'invalid_media_path' });
+        throw new Error('invalid_media_path');
       }
+
+      return logicalPath;
+  }
+
+  // Only metadata crosses the VM. Never publish or attach a photo here.
+  private async directPhoto(req: Request, res: Response, complete: boolean): Promise<Response> {
+    res.set('Cache-Control', 'no-store');
+    const fail = (status:number,error:string) => res.status(status).json({error});
+    try {
+      if (process.env.GD_DIRECT_PHOTO_UPLOAD !== 'true') {
+        return complete ? fail(409,'direct_upload_disabled') : res.json({mode:'proxy'});
+      }
+      const secret = process.env.GD_PHOTO_TICKET_KEY || '';
+      if (!/^[a-f0-9]{64}$/i.test(secret)) return fail(503,'photo_signing_not_configured');
+      const tenant = await this.resolveTenant(req);
+      if (!tenant) return fail(404,'storage_tenant_not_found');
+      const b = req.body || {};
+      const {size,mime,name} = b;
+      if (!Number.isSafeInteger(size) || size < 12 || size > 12*1024*1024)
+        return fail(size > 12*1024*1024 ? 413 : 400,'invalid_image_size');
+      if (typeof mime !== 'string' || !/^image\/(jpeg|png|gif|webp|avif)$/.test(mime))
+        return fail(400,'unsupported_image_type');
+      if (typeof name !== 'string' || name.length > 1024 ||
+          ['category','subject','resourceType','resourceId','assetType','assetId','boatId']
+          .some(k => b[k] !== undefined && (typeof b[k] !== 'string' || b[k].length > 512)))
+        return fail(400,'invalid_media_destination');
+      const actor = await this.requireAdmin(req,tenant);
+      if (!actor) return fail(403,'admin_access_required');
+      const now = Date.now();
+      const nonce = complete ? b.nonce : randomUUID();
+      const expiry = complete ? b.expiry : now + 600000;
+      if (typeof nonce !== 'string' || !/^[a-f0-9-]{36}$/.test(nonce) || !Number.isSafeInteger(expiry)
+          || expiry <= now || expiry > now+601000) return fail(410,'photo_ticket_expired');
+      const namespace = storageNamespace() || '';
+      const context = JSON.stringify([namespace,tenant.bucket,tenant.id,actor.uid,nonce,expiry,size,mime,name,
+        b.resourceType,b.resourceId,b.assetType,b.assetId,b.boatId,b.category,b.subject]);
+      const mac = (purpose:string) => createHmac('sha256',secret).update(purpose+context).digest('hex');
+      const ticket = mac('ticket');
+      if (complete && (typeof b.ticket !== 'string' || !/^[a-f0-9]{64}$/.test(b.ticket) ||
+          !timingSafeEqual(Buffer.from(ticket),Buffer.from(b.ticket)))) return fail(403,'invalid_photo_ticket');
+      const path = this.photoDestination(req,tenant,mime,name,mac('destination').slice(0,32));
+      const bucket = this.storage.bucket(tenant.bucket);
+      const staging = (namespace ? namespace+'/' : '')+'gd-photo-staging/'+mac('staging');
+      const stage = bucket.file(staging);
+      if (!complete) {
+        const extensionHeaders = {'x-goog-if-generation-match':'0','x-goog-content-length-range':size+','+size};
+        const [url] = await stage.getSignedUrl({version:'v4',action:'write',expires:now+300000,
+          virtualHostedStyle:false,contentType:mime,extensionHeaders});
+        return res.json({mode:'direct',url,nonce,expiry,ticket});
+      }
+      const dest = bucket.file(this.getPhysicalPath(tenant,path));
+      const success = () => res.status(201).json({ok:true,path,url:mediaObjectUrl(path),contentType:mime,size});
+      const alreadyCopied = async () => {
+        const [d] = await dest.getMetadata();
+        return d.metadata?.['uploadedBy'] === actor.uid && d.metadata?.['logicalPath'] === path &&
+          d.contentType === mime && Number(d.size) === size;
+      };
+      const [m] = await stage.getMetadata().catch(async (err:any) => {
+        if (err.code === 404 && await alreadyCopied()) return [null] as const;
+        throw err;
+      });
+      if (!m) return success();
+      if (!m.generation) return fail(409,'photo_generation_missing');
+      const source = bucket.file(staging,{generation:String(m.generation)});
+      const cleanup = () => source.delete({ignoreNotFound:true}).catch(() => {
+        console.warn('[GoDirect 9c] staging cleanup deferred');
+      });
+      if (Number(m.size) !== size || m.contentType !== mime || m.contentEncoding ||
+          Object.keys(m.metadata || {}).length > 0) {
+        await cleanup();
+        return fail(400,'invalid_image_upload');
+      }
+      const [prefix] = await source.download({start:0,end:39,validation:false,decompress:false});
+      if (!this.validImage(prefix,mime)) {
+        await cleanup();
+        return fail(400,'unsupported_image_type');
+      }
+      try {
+        await source.copy(dest,{preconditionOpts:{ifGenerationMatch:0},contentType:mime,
+          cacheControl:'private, max-age=3600',contentDisposition:'inline',
+          metadata:{uploadedBy:actor.uid,uploadedAt:String(Date.now()),tenantId:tenant.id,logicalPath:path}});
+      } catch (err:any) {
+        if (![404,412].includes(err.code) || !(await alreadyCopied())) throw err;
+      }
+      await cleanup();
+      return success();
+    } catch (err:any) {
+      if (['missing_token','invalid_token'].includes(err.message)) return fail(401,'authentication_required');
+      if (['invalid_identifier','invalid_media_category','invalid_media_path','unsupported_image_type'].includes(err.message))
+        return fail(400,err.message);
+      if (complete && err.code === 404) return fail(409,'photo_upload_missing');
+      console.error('[GoDirect 9c]',complete?'complete':'sign',Number(err.code)||'unavailable');
+      return fail(503,complete?'photo_validation_unavailable':'photo_signing_unavailable');
+    }
+  }
+
+  private async uploadObject(req: Request, res: Response): Promise<Response> {
+    try {
+      const tenant = await this.resolveTenant(req);
+      if (!tenant) return res.status(404).json({ error: 'storage_tenant_not_found' });
+
+      const adminUser = await this.requireAdmin(req, tenant);
+      if (!adminUser) return res.status(403).json({ error: 'admin_access_required' });
+
+      const file = req.file as Express.Multer.File | undefined;
+      if (!file) return res.status(400).json({ error: 'image_file_required' });
+      if(!this.validImage(file.buffer,file.mimetype))return res.status(400).json({error:'unsupported_image_type'});
+
+      const logicalPath = this.photoDestination(req,tenant,file.mimetype,file.originalname,Date.now()+'-'+randomUUID());
 
       const object = this.storage
         .bucket(tenant.bucket)
@@ -188,6 +292,8 @@ export class MediaService {
         size: file.size,
       });
     } catch (error: any) {
+      if (['invalid_media_category','unsupported_image_type','invalid_media_path'].includes(error?.message))
+        return res.status(400).json({error:error.message});
       console.error('Unable to upload private media object', error);
       const message = String(error?.message || error || '');
       if (message === 'missing_token' || message === 'invalid_token') {

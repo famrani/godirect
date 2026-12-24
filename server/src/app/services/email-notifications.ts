@@ -24,7 +24,7 @@ export function queueNotification(root:any,event:MailEvent){if(!root||!validScop
  if(changeAlert(event.kind))console.warn('[GoDirect notifications] event not queued',{kind:event.kind,capture:process.env.NOTIFICATIONS_CAPTURE!=='false'});
  return;
 }const id=notificationId(event);root.notificationEvents??={};if(root.notificationEvents[id])return;const now=Date.now();const clean=JSON.parse(JSON.stringify(event));root.notificationEvents[id]={...clean,createdAt:now,deliveries:{},status:'queued'};root.notificationQueue??={};root.notificationQueue[id]={nextAttemptAt:now,attempts:0,leaseUntil:0};if(process.env.FCM_WEB_VAPID_PUBLIC_KEY?.trim()){root.notificationPushQueue??={};root.notificationPushQueue[id]={nextAttemptAt:now,attempts:0,leaseUntil:0,expiresAt:now+86400000};}}
-export async function emitNotification(store:FirebaseService,event:MailEvent){try{await store.db.ref().transaction(root=>{if(root===null)return null;queueNotification(root,event);return root;},undefined,false);}catch{console.error('[GoDirect email] enqueue failed; event='+notificationId(event));throw Error('notification_enqueue_retry');}}
+export async function emitNotification(store:FirebaseService,event:MailEvent){try{await (store.gd9Root?.('email-notifications.ts:27')??store.db.ref()).transaction(root=>{if(root===null)return null;queueNotification(root,event);return root;},undefined,false);}catch{console.error('[GoDirect email] enqueue failed; event='+notificationId(event));throw Error('notification_enqueue_retry');}}
 export function queueBookingChange(root:any,before:any,after:any,approvalActorId?:string){
  if(!after)return;
  // Owner approval does not necessarily satisfy deposit/warranty requirements.
@@ -127,7 +127,7 @@ export class EmailNotifications {
     }
    if(!due.length)return;
    const keys=due.slice(0,50).map(x=>({...x,key:this.store.db.ref('messageMessages').push().key}));
-   await updateExisting(this.store.db.ref(),(root:any)=>{
+   await updateExisting((this.store.gd9Root?.('email-notifications.ts:130')??this.store.db.ref()),(root:any)=>{
     let changed=false;
     for(const {type,assetId,bookingId,key} of keys){
      const b=root.bookings?.[type]?.[assetId]?.[bookingId],a=root.assets?.[type]?.[assetId],rows=root.backendfeedbacks?.[type]?.[assetId];

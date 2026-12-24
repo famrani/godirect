@@ -66,7 +66,7 @@ export class SiteContentManagementService {
   if(body.pricing&&(Array.isArray(body.pricing)||typeof body.pricing!=='object'||Object.entries(body.pricing).some(([key,v])=>numericPricing.has(key)&&(typeof v!=='number'||!Number.isFinite(v)||v<0))))throw fail(400,'invalid_price');
   if(body.outings&&Object.keys(body.outings).some(k=>!/^[a-zA-Z0-9_-]{1,80}$/.test(k)))throw fail(400,'invalid_outing');
   const now=new Date().toISOString(),auditId=randomUUID();let error='asset_changed_reload_required';
-  const result=await this.store.db.ref().transaction((root:any)=>{
+  const result=await (this.store.gd9Root?.('site-content-management.service.ts:69')??this.store.db.ref()).transaction((root:any)=>{
    if(root===null)return null;const asset=root.assets?.[type]?.[id];
    if(!asset||asset.deletedAt||!assetPermission(root,user.uid,type,id,'content',user)){error='asset_management_required';return;}
    if(body.expectedRevision!==undefined&&listingRevision(asset)!==body.expectedRevision)return;

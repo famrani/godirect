@@ -516,7 +516,8 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
    this.verifiedEmail=null;
    void this.refreshPhoneStatus(user,request);
    void this.refreshPhonePolicy(uid,headers,request);
-   const p=await wait(this.http.get<any>('/api/me/profile',{headers}));if(request!==this.request||(await wait(this.auth.user())).uid!==uid)return;this.profile=p;this.savedPhone=this.normalizePhone(p.phone);this.avatar={photo:'',googleAvailable:false};this.avatarUnavailable=false;await this.loadAvatar(uid,headers,request).catch(()=>{if(request===this.request)this.avatarUnavailable=true;});}
+   const p=await wait(this.http.get<any>('/api/me/profile',{headers}));if(request!==this.request||(await wait(this.auth.user())).uid!==uid)return;if(p.accountUid11!==uid||uid!==this.access.authenticatedUid)throw Error('session_changed');
+   this.access.setAccountProfile11(uid,p);this.profile=p;this.savedPhone=this.normalizePhone(p.phone);this.avatar={photo:'',googleAvailable:false};this.avatarUnavailable=false;await this.loadAvatar(uid,headers,request).catch(()=>{if(request===this.request)this.avatarUnavailable=true;});}
   else if(this.owner){
    const [list,bookings]=await Promise.all([
     wait(this.http.get<any[]>(this.concierge?'/api/concierge/assets':'/api/owner/listings?view=workspace',{headers})),
@@ -678,8 +679,9 @@ export class WorkspaceComponent implements OnInit,OnDestroy{
  async submitReview(b:any){if(this.reviewBusy||!this.canReview(b)||this.stars===null||!this.reviewScores.includes(this.stars))return;this.reviewBusy=true;try{const result=await firstValueFrom(this.http.put<any>('/api/stay-reviews/'+[b.assetType,b.assetId,b.id||b.bookingId].map(encodeURIComponent).join('/'),{role:this.owner?'owner':'client',rating:Number(this.stars),comments:this.comment},{headers:await this.auth.headers()}));this.reviewDone.add(this.reviewKey(b));b.reviewSubmitted=true;b.reviewLocked=false;b.receivedReview=result.receivedReview;this.reviewRow=null;this.reviewNotice=this.fr('Review saved.','Avis enregistré.');}catch(e:any){if(e?.error?.error==='review_already_exists'){this.reviewDone.add(this.reviewKey(b));this.reviewRow=null;await this.refresh();this.reviewNotice=this.fr('You have already reviewed this booking.','Vous avez déjà laissé un avis pour cette réservation.');}else if(e?.error?.error==='stay_not_finished_or_unpaid')this.reviewNotice=this.fr('The rental must be complete and fully paid.','La location doit être terminée et entièrement réglée.');else this.reviewNotice=this.fr('Unable to save the review.','Impossible d’enregistrer cet avis.');}finally{this.reviewBusy=false;}}
  async save(){if(this.gdAddress7?.invalid||this.loading||this.profileValidation)return;this.loading=true;this.needsLogin=false;this.error='';this.saved=false;try{if((await this.auth.user()).uid!==this.uid)throw new Error('authentication_changed');if(this.profileValidation)return;
  const p={...this.profile};
- const gdProfileDraft=JSON.stringify(p);
- await firstValueFrom(this.http.put('/api/me/profile',{firstname:p.firstname||'',lastname:p.lastname||'',phone:this.normalizePhone(p.phone),country:(p.country||'').trim(),address:(p.address||'').trim(),postcode:(p.postcode||'').trim(),city:(p.city||'').trim(),displayName:[p.firstname,p.lastname].filter(Boolean).join(' ')},{headers:await this.auth.headers()}));this.savedPhone=this.normalizePhone(p.phone);await this.access.refresh();await this.ownerIdentity?.refresh();if(JSON.stringify(this.profile)===gdProfileDraft){
+ const accountUid11=this.uid;const gdProfileDraft=JSON.stringify(p);
+ await firstValueFrom(this.http.put('/api/me/profile',{firstname:p.firstname||'',lastname:p.lastname||'',phone:this.normalizePhone(p.phone),country:(p.country||'').trim(),address:(p.address||'').trim(),postcode:(p.postcode||'').trim(),city:(p.city||'').trim(),displayName:[p.firstname,p.lastname].filter(Boolean).join(' ')},{headers:await this.auth.headers()}));if(this.access.authenticatedUid!==accountUid11||this.uid!==accountUid11)throw Error('session_changed');
+ this.access.setAccountProfile11(this.uid,p);this.savedPhone=this.normalizePhone(p.phone);await this.access.refresh();await this.ownerIdentity?.refresh();if(JSON.stringify(this.profile)===gdProfileDraft){
    this.profile.phone=this.savedPhone;
    this.saved=true;
  }}catch{this.error=this.t('error');}finally{this.loading=false;}}

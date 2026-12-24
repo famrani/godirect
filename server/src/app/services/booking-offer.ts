@@ -126,6 +126,7 @@ export function acceptOffer(root:any,t:any,message:any,uid:string,email:string,i
     asset?.ownerId!==t.ownerId||asset.deletedAt)throw fail('booking_offer_forbidden',403);
   if(offer.withdrawnAt)throw fail('booking_offer_withdrawn');
   if(offer.bookingId)return offer.bookingId as string;
+  if(asset.gd9aLock?.until>Date.now())throw fail('booking_offer_unavailable');
   if(offer.guests!==undefined)gdCheckOfferGuests(asset,t.type,offer.guests);
   if(!offerEnabled(t.assetId,offer.rentalMinor+offer.feeMinor))throw fail('booking_offer_not_enabled',503);
   if(now>=offer.expiresAt||Date.parse(offer.startAt)<=now||blocked(asset,offer.startAt,offer.endAt))throw fail('booking_offer_unavailable');

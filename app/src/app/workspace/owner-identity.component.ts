@@ -1,3 +1,4 @@
+import {Router as GdIdentityRouter} from '@angular/router';
 import {Output as GdOutput,EventEmitter as GdEvent,inject as gdInject,ChangeDetectorRef as GdRef} from '@angular/core';
 import {signupConfirmation} from '../services/signup-confirmation';
 import {linkWithCredential, PhoneAuthProvider, RecaptchaVerifier, updatePhoneNumber} from 'firebase/auth';
@@ -5,7 +6,7 @@ import {StoreDbService} from 'godigital-lib';
 import {CommonModule} from '@angular/common';
 import {HttpClient} from '@angular/common/http';
 import {Component, Input, OnInit, OnDestroy, ViewChild, ElementRef} from '@angular/core';
-import {RouterModule} from '@angular/router';
+import {Router as GdGuideRouter,RouterModule} from '@angular/router';
 import {firstValueFrom} from 'rxjs';
 import {LanguageService} from '../services/language.service';
 import {ReservationAuthService} from '../services/reservation-auth.service';
@@ -31,7 +32,7 @@ type Status = 'not_started' | 'requires_input' | 'processing' | 'verified' | 'ca
           <p>{{copy('Dans Mon profil → Informations personnelles, recopiez ces deux valeurs puis enregistrez.','Copy both values into My profile → Personal information and save.')}}</p>
         </ng-container>
         <ng-template #gdWaitingForId>
-          <p *ngIf="status==='verified'; else gdPendingId">{{copy('Impossible de lire le nom sur la pièce vérifiée. Actualisez les vérifications ou contactez GoDirect.','Cannot read the name on your verified ID. Refresh verification status or contact GoDirect.')}}</p>
+          <p *ngIf="status==='verified'; else gdPendingId">{{copy('Impossible de lire le nom sur la pièce vérifiée. Rechargez la page ou contactez GoDirect.','Cannot read the name on your verified ID. Reload the page or contact GoDirect.')}}</p>
           <ng-template #gdPendingId>
             <p *ngIf="status==='processing'">{{copy('Le prénom et le nom seront disponibles après validation par Stripe.','Your first and last names will appear after Stripe verification.')}}</p>
             <p *ngIf="status!=='processing'">{{copy('Terminez la vérification avec Stripe pour connaître le prénom et le nom à utiliser dans votre profil.','Complete Stripe verification to see which first and last names to use in your profile.')}}</p>
@@ -52,28 +53,14 @@ type Status = 'not_started' | 'requires_input' | 'processing' | 'verified' | 'ca
         <ng-template #listingHelp><p>{{copy('La vérification est nécessaire dès le premier enregistrement.', 'Verification is required before saving a new listing.')}}</p></ng-template>
         <p *ngIf="status==='processing'" role="status">{{copy('Stripe examine votre dossier.', 'Stripe is reviewing your submission.')}}</p>
         <p *ngIf="available===false" role="status">{{copy('La vérification est momentanément indisponible.', 'Verification is currently unavailable.')}}</p>
-        <div class="actions">
-          <button *ngIf="available && status!=='processing'" type="button" (click)="start()" [disabled]="busy">
-            {{copy('Vérifier mon identité avec Stripe', 'Verify my identity with Stripe')}}
-          </button>
-        </div>
       </ng-container>
       <p *ngIf="error" role="alert">{{error}}</p>
       <p *ngIf="notice" role="status">{{notice}}</p>
-      <button *ngIf="error && !checks" type="button" [disabled]="busy" (click)="refresh()">{{copy('Réessayer','Retry')}}</button><div class="actions" *ngIf="checks">
-        <a *ngIf="!checks.nameVerified || !checks.emailVerified || !checks.phoneVerified" class="identity-help" routerLink="/contact">{{copy('Besoin d’aide pour cette vérification ?', 'Need help verifying your identity?')}}</a>
-        <button type="button" (click)="refresh()" [disabled]="busy">{{copy('Actualiser les vérifications', 'Refresh verification status')}}</button>
-        <ng-container *ngIf="context==='profile'; else profileLink">
-          <button *ngIf="!checks.emailVerified" type="button" (click)="verifyEmail()" [disabled]="busy">{{copy('Envoyer le lien par e-mail', 'Send verification email')}}</button>
-          <button *ngIf="!checks.phoneVerified" type="button" (click)="sendCode()" [disabled]="busy">{{copy('Envoyer un code SMS', 'Send SMS code')}}</button>
-        </ng-container>
-        <ng-template #profileLink><a *ngIf="!checks.nameVerified || !checks.emailVerified || !checks.phoneVerified" class="identity-help" routerLink="/account/profile">{{copy('Ouvrir mon profil', 'Open my profile')}}</a></ng-template>
-      </div>
-      <p *ngIf="context==='profile' && checks && !checks.phoneVerified">{{copy('Saisissez et enregistrez votre numéro dans le profil au format international (+33…), puis demandez le code SMS.', 'Enter and save your phone number in international format (+33…), then request an SMS code.')}}</p>
+      <p *ngIf="next11f==='sms'">{{copy('Vérifiez votre numéro dans les informations personnelles avant de demander le code.', 'Check your phone number in your personal information first.')}}</p>
       <div #phoneRecaptcha></div>
-      <div class="actions" *ngIf="verificationId">
-        <label>{{copy('Code SMS', 'SMS code')}} <input #smsCode type="text" inputmode="numeric" autocomplete="one-time-code"></label>
-        <button type="button" (click)="confirmPhone(smsCode.value)" [disabled]="busy">{{copy('Vérifier le code', 'Verify code')}}</button>
+      <div class="actions" data-gd="gd-identity-11f1">
+        <label [hidden]="next11f!=='confirm'">{{copy('Code SMS','SMS code')}} <input #smsCode type="text" inputmode="numeric" autocomplete="one-time-code"></label>
+        <button *ngIf="next11f" type="button" [disabled]="busy" (click)="run11f(smsCode.value)">{{label11f}}</button>
       </div>
     </section>
   `,
@@ -95,6 +82,10 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
   gdFirst='';
   gdLast='';
 
+  private guideRouter=gdInject(GdGuideRouter);
+  private get guideKey(){
+    return this.context==='profile'&&this.guideRouter.url.split(/[?#]/)[0]==='/account/profile'?this.guideRouter.parseUrl(this.guideRouter.url).queryParamMap.get('gdGuide'):null;
+  }
   @Input() context: 'profile' | 'new_listing' | 'listings' = 'listings';
   @Input() profilePhone = '';
   @ViewChild('phoneRecaptcha') private phoneRecaptcha?: ElementRef<HTMLElement>;
@@ -111,6 +102,43 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
 
   constructor(private http: HttpClient, private auth: ReservationAuthService, private language: LanguageService, private store: StoreDbService) {}
 
+  private readonly nav11f=gdInject(GdIdentityRouter);
+  get next11f():string {
+    const c=this.checks;
+    if(!c)return this.error?'retry':'';
+    if(this.context==='profile'&&!c.phoneVerified&&this.verificationId)return 'confirm';
+    if(!this.gdWaived&&!c.nameVerified&&this.available&&this.status!=='processing'&&this.status!=='verified')return 'stripe';
+    if(this.context!=='profile'){
+      return !c.emailVerified||!c.phoneVerified||(!c.nameVerified&&!this.gdWaived&&this.status==='verified')?'profile':'';
+    }
+    if(!c.emailVerified)return 'email';
+    if(!c.phoneVerified)return 'sms';
+    return '';
+  }
+  get label11f(){
+    switch(this.next11f){
+      case 'stripe':return this.copy('Vérifier mon identité avec Stripe','Verify my identity with Stripe');
+      case 'profile':return this.copy('Ouvrir mon profil','Open my profile');
+      case 'retry':return this.copy('Réessayer','Retry');
+      case 'email':return this.copy('Envoyer le lien par e-mail','Send verification email');
+      case 'sms':return this.copy('Envoyer un code SMS','Send SMS code');
+      case 'confirm':return this.copy('Vérifier le code','Verify code');
+      default:return '';
+    }
+  }
+  async run11f(code:string){
+    if(this.busy)return;
+    try{
+      switch(this.next11f){
+        case 'stripe':await this.start();break;
+        case 'profile':await this.nav11f.navigateByUrl('/account/profile');break;
+        case 'retry':await this.refresh();break;
+        case 'email':await this.verifyEmail();break;
+        case 'sms':await this.sendCode();break;
+        case 'confirm':await this.confirmPhone(code);break;
+      }
+    }finally{this.gdRef.markForCheck();}
+  }
   ngOnInit() { void this.refresh(); }
   ngOnDestroy() { this.verifier?.clear(); }
 
@@ -120,7 +148,7 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
     this.notice='';
     try {
       await signupConfirmation(this.http,await this.auth.user(),this.language.currentLanguage);
-      this.notice=this.copy('Ouvrez le lien reçu par e-mail, puis actualisez les vérifications.', 'Open the link sent to your email, then refresh verification status.');
+      this.notice=this.copy('Ouvrez le lien reçu par e-mail, puis rechargez cette page.', 'Open the link sent to your email, then reload this page.');
     } catch {
       this.error=this.copy('Impossible d’envoyer le lien. Réessayez.', 'Could not send the link. Please retry.');
     } finally { this.busy=false; }
@@ -162,6 +190,7 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
       this.verificationId='';
       await this.refresh();
     } catch (error) {
+      if(['auth/code-expired','auth/session-expired','auth/invalid-verification-id'].includes(String((error as any)?.code)))this.verificationId='';
       this.error=(error as {code?:string})?.code==='auth/requires-recent-login' ?
         this.copy('Reconnectez-vous avant de vérifier ce numéro.', 'Sign in again before verifying this number.') :
         this.copy('Le code ou le numéro n’a pas pu être vérifié.', 'Could not verify the code or number.');
@@ -187,6 +216,11 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
       this.gdFirst=result.documentFirst||'';
       this.gdLast=result.documentLast||'';
       this.gdIdGate.emit(result.checks?.nameVerified===true||this.gdWaived);
+      const key=this.guideKey;
+      if(result.checks?.emailVerified&&result.checks.phoneVerified&&
+         (key==='contact'||(key==='identity'&&(result.checks.nameVerified||this.gdWaived||result.status==='processing')))){
+        void this.guideRouter.navigate(['/owner/dashboard'],{queryParams:{gdAfter:key},replaceUrl:true});
+      }
 
     } catch {
       this.error = this.copy('Impossible de lire le statut. Réessayez.', 'Could not load your status. Please retry.');
@@ -200,7 +234,7 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
     this.error = '';
     try {
       const headers = await this.auth.headers();
-      const result = await firstValueFrom(this.http.post<{status: Status; url?: string}>(this.url, {context: this.context}, {headers}));
+      const result = await firstValueFrom(this.http.post<{status: Status; url?: string}>(this.url, {context: this.context,gdGuide:this.guideKey==='identity'}, {headers}));
       this.status = result.status;
       if (result.url) {
         const url = new URL(result.url);

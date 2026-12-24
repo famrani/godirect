@@ -197,7 +197,7 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
     let target=siteReturn(requested,location.hostname,'/account/profile');
     if(/^\/account\/verify-phone(?:[/?#]|$)/.test(target))target='/account/profile';
     const portal=portalFor(location.hostname);
-    const ownerRoute=/^\/owner\/(listings|start)\/?(?:[?#]|$)/.test(target);
+    const ownerRoute=/^\/owner\/(listings|start|dashboard)\/?(?:[?#]|$)/.test(target);
     const defaultRoute=['/','/locations','/account/profile'].includes(target)&&query.get('verify')!=='1'&&query.get('role')!=='customer';
     if((portal==='owner'||portal==='local')&&(ownerRoute||defaultRoute)){
       const access=this.gd8Access;
@@ -206,7 +206,7 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
       if(!access.isPlatformAdmin){
         if(access.isOwner){
           access.rememberSiteMode('owner');
-          if(!ownerRoute)target='/owner/listings';
+          if(!ownerRoute)target='/owner/dashboard';
         }else if(ownerRoute&&!access.isConcierge){
           // The existing first-listing flow is available to signed-in customers.
           target='/owner/start';

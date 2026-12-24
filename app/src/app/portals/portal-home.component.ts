@@ -54,7 +54,7 @@ export class PortalHomeComponent implements OnInit,OnDestroy {
     !this.access.siteManagerMode||!this.access.isOwner)return;
   this.openingOwnerHome=true;
   try {
-   await this.router.navigateByUrl('/owner/listings',{replaceUrl:true});
+   await this.router.navigateByUrl('/owner/dashboard',{replaceUrl:true});
   } finally {
    this.openingOwnerHome=false;
   }

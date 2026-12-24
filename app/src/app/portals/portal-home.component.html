@@ -100,7 +100,8 @@
   <p class="gx-lead">{{fr?'Votre site de réservation, votre messagerie et vos paiements dans une seule appli. Sans abonnement.':'Your booking website, messages and payments in one app. No subscription.'}}</p>
   <div class="gx-actions">
    <ng-container *ngIf="!access.isAuthenticated">
-    <a class="gx-cta" routerLink="/account/signup" [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Créer mon site de location':'Create my booking site'}} <span aria-hidden="true">↗</span></a>
+        <a class="gx-cta" routerLink="/apercu-site">{{fr?'Importer une annonce Airbnb ou Click&Boat':'Import from Airbnb or Click&Boat'}} →</a>
+    <a routerLink="/account/signup"  [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Créer mon site de location':'Create my booking site'}} <span aria-hidden="true">↗</span></a>
     <a routerLink="/account/login" [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Me connecter':'Sign in'}}</a>
    </ng-container>
    <a *ngIf="access.isAuthenticated" class="gx-cta" [routerLink]="access.isOwner ? '/owner/listings' : '/owner/start'">{{access.isOwner?(fr?'Gérer mes biens':'Manage my rentals'):(fr?'Créer mon site de location':'Create my booking site')}} ↗</a>

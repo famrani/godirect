@@ -299,7 +299,7 @@ export class StripeService {
       fr:`Acompte ou frais de réservation reçus : ${formatted('fr-FR')}.`,
       en:`Deposit or booking fee received: ${formatted('en-GB')}.`
     };
-    await this.firebase.db.ref().transaction(root=>{
+    await (this.firebase.gd9Root?.('stripe.service.ts:302')??this.firebase.db.ref()).transaction(root=>{
       if(root===null)return null;
       const b=root.bookings?.[type]?.[assetId]?.[id];
       const proof=kind==='security_deposit'?b?.workflow?.warrantyProvidedProof:

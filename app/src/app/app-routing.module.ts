@@ -20,6 +20,8 @@ import { OwnerPaymentsComponent } from './owner-payments.component';
 const legacy = ['home','sorties','bateau','galerie','reserver','book-online','contact','crew','terms','safety','deposit','booking-process','sea-toys','faq','how-it-works','my-bookings','calendar','my-offers','my-proposals','my-payments','my-profile','my-feedbacks','leave-feedback','my-external-bookings','signup','login','forgotpwd'];
 
 const routes: Routes = [
+ {path:'installer',pathMatch:'full',loadComponent:()=>import('./workspace/install11j.component').then(m=>m.Install11jComponent)},
+ {path:'apercu-site',loadComponent:()=>import('./portals/preview11.component').then(m=>m.Preview11Component)},
  {path:'account/confirm-email-change',pathMatch:'full',loadComponent:()=>import('./workspace/gd-access-settings.component').then(m=>m.GdEmailConfirmation)},
 
  {path:'espaces',pathMatch:'full',children:[],canActivate:[LegacySpacesGuard]},
@@ -67,7 +69,8 @@ const routes: Routes = [
   {path:'platform/admin/notifications',loadComponent:()=>import('./notifications/notification-admin.component').then(m=>m.NotificationAdminComponent),canActivate:[PlatformAdminGuard]},
   {path:'platform/admin',component:PlatformAdminComponent,canActivate:[PlatformAdminGuard]},
   {path:'owner',component:PlatformLayoutComponent,children:[
-    {path:'',redirectTo:'listings',pathMatch:'full'},
+    {path:'',redirectTo:'dashboard',pathMatch:'full'},
+    {path:'dashboard',loadComponent:()=>import('./workspace/owner-dashboard.component').then(m=>m.OwnerDashboardComponent),canActivate:[OwnerWorkspaceGuard]},
     {path:'start',component:OwnerListingsComponent,data:{firstListing:true},canActivate:[ManagementWorkspaceGuard]},
     {path:'listings',component:OwnerListingsComponent,canActivate:[OwnerWorkspaceGuard]},
     {path:'payments',component:OwnerPaymentsComponent,canActivate:[OwnerWorkspaceGuard]}

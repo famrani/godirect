@@ -1,3 +1,5 @@
+import {HttpResponse} from '@angular/common/http';
+import {tap} from 'rxjs';
 import {Injectable, signal} from '@angular/core';
 import {HttpHandler, HttpInterceptor, HttpRequest} from '@angular/common/http';
 import {defer, finalize} from 'rxjs';
@@ -8,7 +10,19 @@ export class GdLoading implements HttpInterceptor {
   private running=0;
   private timer?:ReturnType<typeof setTimeout>;
 
+  sidebarWatch?:(req:HttpRequest<unknown>)=>((response?:HttpResponse<unknown>)=>void)|undefined;
   intercept(req:HttpRequest<unknown>,next:HttpHandler){
+    if(req.params.get('gdSidebar')==='1')return next.handle(req);
+    return defer(()=>{
+      const report=this.sidebarWatch?.(req);
+      const stream=this.withSpinner(req,next);
+      if(!report)return stream;
+      let done=false;
+      return stream.pipe(tap(e=>{if(e instanceof HttpResponse){done=true;report(e);}}),
+        finalize(()=>{if(!done)report();}));
+    });
+  }
+  private withSpinner(req:HttpRequest<unknown>,next:HttpHandler){
     // The revenue card has its own progress, cancellation and retry.
     if(/^\/api\/owners\/[^/]+\/booking-revenue(?:[?]|$)/.test(req.url))return next.handle(req);
     // Avoid showing progress for background chat, notifications and media.

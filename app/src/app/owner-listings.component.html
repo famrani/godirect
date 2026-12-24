@@ -151,10 +151,18 @@
               <label *ngFor="let fee of [{key:'skipper',label:'Skipper'},{key:'hostess',label:'Hôtesse'},{key:'fuel',label:'Gazole'}]">{{fee.label | siteText}} (EUR / réservation)<input type="number" min="0" max="1000000" step="0.01" [name]="fee.key" [ngModel]="form.pricing.fees[fee.key]" (ngModelChange)="form.pricing.fees[fee.key]=$event ?? 0"></label>
             </ng-container>
           </div>
-          <label>{{prefixText('Préavis pour demander un remboursement intégral (heures)','Notice for requesting a full refund (hours)')}}
-            <input name="fullRefundNoticeHours" type="number" min="0" max="720" step="1" required [(ngModel)]="form.fullRefundNoticeHours">
+          <div>
+            <label for="gd8w-value">{{prefixText('Préavis pour demander un remboursement intégral','Notice for requesting a full refund')}}</label>
+            <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(7rem,32%);gap:.65rem">
+              <input id="gd8w-value" name="fullRefundNoticeHours" type="number" min="0" [max]="gd8wDays?30:720" step="1" required [ngModel]="gd8wNotice" (ngModelChange)="gd8wSet($event)" aria-describedby="gd8w-help">
+              <select name="gd8wUnit" [attr.aria-label]="prefixText('Unité du préavis','Notice unit')" [(ngModel)]="gd8wDays">
+                <option [ngValue]="false">{{prefixText('Heures','Hours')}}</option>
+                <option [ngValue]="true">{{prefixText('Jours','Days')}}</option>
+              </select>
+            </div>
+            <small id="gd8w-help" aria-live="polite">{{gd8wValid() ? (gd8wDays ? gd8wNotice+' × 24 h = '+form.fullRefundNoticeHours+' h' : '0 – 720 h') : (gd8wDays ? prefixText('Indiquez un nombre entier de jours de 0 à 30 ou choisissez Heures.','Enter 0 to 30 whole days or select Hours.') : prefixText('Indiquez un nombre entier de 0 à 720 heures.','Enter 0 to 720 whole hours.'))}}</small><br>
             <small>{{prefixText('0 permet de faire la demande jusqu’au début de la location. Le délai s’applique aux nouvelles réservations.','Enter 0 to allow requests until the rental starts. The notice period applies to new bookings.')}}</small>
-          </label>
+          </div>
           <fieldset style="border:1px solid #b9d1c9;border-radius:12px;padding:1rem;min-width:0">
  <legend>Répartition du prix de la location</legend>
  <p *ngIf="splitReady()===null">Vérification du service de paiement…</p>
@@ -200,7 +208,7 @@
         </div>
         <p *ngIf="gd8Warning" role="alert" class="error">{{gd8Warning}}</p>
       </ng-container>
-      <footer class="wizard-footer"><button type="button" class="quiet" *ngIf="step>0" (click)="previousStep()" [disabled]="busy">{{wx('previous')}}</button><button type="button" class="quiet" *ngIf="step===1 && (editing || adminScope || !photos.length)" (click)="goToStep(2)" [disabled]="busy">{{sx('skipPhotos')}}</button><span>{{step+1}} / {{steps.length}}</span><button type="submit" *ngIf="step===0 || (step===1 && (editing || adminScope || photos.length))" [disabled]="busy || gd8Working || !stepValid(step)">{{wx('next')}}</button><button type="submit" *ngIf="step===2" [disabled]="busy || (!editing && (gd8Working || !gdIdGate)) || !photosLoaded || !stepValid(2) || (!!editing && (!impact || (impact.active>0 && !acknowledged)))">{{wx('saveAndDocuments')}}</button></footer>
+      <footer class="wizard-footer"><button type="button" class="quiet" *ngIf="step>0" (click)="previousStep()" [disabled]="busy">{{wx('previous')}}</button><button type="button" class="quiet" *ngIf="step===1 && (editing || adminScope || !photos.length)" (click)="goToStep(2)" [disabled]="busy">{{sx('skipPhotos')}}</button><span>{{step+1}} / {{steps.length}}</span><button type="submit" *ngIf="step===0 || (step===1 && (editing || adminScope || photos.length))" [disabled]="busy || gd8Working || !stepValid(step)">{{wx('next')}}</button><button type="submit" *ngIf="step===2" [disabled]="busy || (!editing && (gd8Working || !gdIdGate)) || !photosLoaded || !stepValid(2) || (!!editing && (!impact ? !gd8wKey : (impact.active>0 && !acknowledged)))">{{wx('saveAndDocuments')}}</button></footer>
     </form>
     <div *ngIf="step===3 && editing"><h3>{{wx('documents')}}</h3><p>{{wx('draftBeforeDocuments')}}</p><app-asset-documents [scope]="documentScope" [embedded]="true" (summaryChanged)="documentsUpdated($event)" (busyChanged)="documentBusy=$event"></app-asset-documents><p *ngIf="!documentsReady && !adminScope">{{sx('documentsOptional')}}</p><footer class="wizard-footer"><button type="button" class="quiet" (click)="previousStep()" [disabled]="busy||documentBusy">{{wx('previous')}}</button><span>4 / {{steps.length}}</span><button type="button" class="quiet" *ngIf="!adminScope" (click)="skipDocuments()" [disabled]="busy||documentBusy||stripeConnecting">{{sx('skipDocuments')}}</button><button type="button" (click)="finishWizard()" [disabled]="busy||documentBusy||(!adminScope&&!documentsReady)">{{adminScope?wx('finish'):sx('next')}}</button></footer></div>
     <section *ngIf="step===4 && editing && !adminScope" class="wizard-stripe" aria-labelledby="wizard-stripe-title">

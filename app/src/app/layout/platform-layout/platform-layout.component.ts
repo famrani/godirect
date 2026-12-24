@@ -26,6 +26,9 @@ export class PlatformLayoutComponent implements OnInit {
   readonly year=new Date().getFullYear();
   content:any;leaving=false;error='';
   readonly ownerNavigation = [
+    ...(typeof window!=='undefined'&&!window.matchMedia('(display-mode: standalone)').matches&&!(navigator as any).standalone?
+       [{path:'/installer', fr:'Installer l’application', en:'Install the app', icon:'bi-phone'}]:[]),
+    {path:'/owner/dashboard', fr:'Tableau de bord', en:'Dashboard', icon:'bi-speedometer2'},
     {path:'/owner/listings', fr:'Mes biens', en:'My listings', icon:'bi-grid'},
     {path:'/owner/activity/reservations', fr:'Réservations', en:'Bookings', icon:'bi-calendar-event'},
     {path:'/messages', fr:'Messagerie', en:'Messages', icon:'bi-chat-dots'},

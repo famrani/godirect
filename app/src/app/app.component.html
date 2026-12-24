@@ -10,17 +10,22 @@
    <ng-container *ngIf="role==='admin'; else workNav">
     <ng-container *ngFor="let link of gdLinks">
      <ng-template #adminText><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path [attr.d]="link[2]"/></svg><span>{{link[1]}}</span></ng-template>
-     <a *ngIf="gdAdminHref(link[0]) as href; else sameHost" [href]="href" [attr.aria-current]="gdSection===link[0]?'page':null" [attr.aria-label]="link[1]" [title]="link[1]"><ng-container *ngTemplateOutlet="adminText"></ng-container></a>
-     <ng-template #sameHost><a [routerLink]="link[0]==='messages'?'/messages':link[0]==='profile'?'/account/profile':'/platform/admin'" [queryParams]="['messages','profile'].includes(link[0])?{}:{tab:link[0]}" [attr.aria-current]="gdSection===link[0]?'page':null" [attr.aria-label]="link[1]" [title]="link[1]"><ng-container *ngTemplateOutlet="adminText"></ng-container></a></ng-template>
+     <a *ngIf="gdAdminHref(link[0]) as href; else sameHost" [href]="href" [attr.aria-current]="gdSection===link[0]?'page':null" [attr.aria-label]="gdSidebarLabel(role,link[0],link[1])" [title]="gdSidebarLabel(role,link[0],link[1])"><ng-container *ngTemplateOutlet="adminText"></ng-container><b *ngIf="gdSidebar.count(role,gdAccess.authenticatedUid,link[0]) as n" class="gd-count9d" aria-hidden="true">{{n>99?'99+':n}}</b></a>
+     <ng-template #sameHost><a [routerLink]="link[0]==='messages'?'/messages':link[0]==='profile'?'/account/profile':'/platform/admin'" [queryParams]="['messages','profile'].includes(link[0])?{}:{tab:link[0]}" [attr.aria-current]="gdSection===link[0]?'page':null" [attr.aria-label]="gdSidebarLabel(role,link[0],link[1])" [title]="gdSidebarLabel(role,link[0],link[1])"><ng-container *ngTemplateOutlet="adminText"></ng-container><b *ngIf="gdSidebar.count(role,gdAccess.authenticatedUid,link[0]) as n" class="gd-count9d" aria-hidden="true">{{n>99?'99+':n}}</b></a></ng-template>
     </ng-container>
    </ng-container>
    <ng-template #workNav>
     <ng-container *ngFor="let link of gdWorkLinks">
      <a *ngIf="gdWorkAllowed(link,role)" [routerLink]="link[role==='owner'?4:5]" [fragment]="role==='concierge'&&link[0]==='payments'?'payments':undefined"
-       [attr.aria-current]="gdSection===link[0]?'page':null" [title]="gdWorkLabel(link,role)" [attr.aria-label]="gdWorkLabel(link,role)">
+       [attr.aria-current]="gdSection===link[0]?'page':null" [title]="gdSidebarLabel(role,link[0],gdWorkLabel(link,role))" [attr.aria-label]="gdSidebarLabel(role,link[0],gdWorkLabel(link,role))">
       <i class="bi" [ngClass]="link[3]" aria-hidden="true"></i><span>{{gdWorkLabel(link,role)}}</span>
-     </a>
+     <b *ngIf="gdSidebar.count(role,gdAccess.authenticatedUid,link[0]) as n" class="gd-count9d" aria-hidden="true">{{n>99?'99+':n}}</b></a>
     </ng-container>
+    <a *ngIf="gdShowInstall11k" routerLink="/installer"
+       [attr.aria-current]="gdSection==='install11j'?'page':null"
+       [attr.aria-label]="gdMenuLanguage.currentLanguage==='fr'?'Installer l’application':'Install the app'">
+      <i class="bi bi-phone" aria-hidden="true"></i><span>{{gdMenuLanguage.currentLanguage==='fr'?'Installer l’application':'Install the app'}}</span>
+    </a>
    </ng-template>
   </nav>
  </aside>
@@ -44,3 +49,7 @@
     <button type="button" (click)="dismissPrefixNotice()">{{ prefixNoticeFrench ? 'Fermer' : 'Close' }}</button>
   </div>
 </dialog>
+
+<a class="gd-guide10" *ngIf="gdGuideReturn" routerLink="/owner/dashboard">← {{gdMenuLanguage.currentLanguage==='fr'?'Tableau de bord':'Dashboard'}}</a>
+
+<gd-install11j [reminder]="true"></gd-install11j>

@@ -272,7 +272,7 @@ export function gdApply(root:any,user:any,p:any,noticeKey?:string){
  return {ok:true};
 }
 export async function gdAction(store:FirebaseService,user:any,p:any){
- const ref=store.db.ref();await ref.once('value');let out:any;
+ const ref=(store.gd9Root?.('admin-operations.ts:275')??store.db.ref());await ref.once('value');let out:any;
  const noticeKey=store.db.ref('messageMessages').push().key!;
  const result=await ref.transaction((root:any)=>{if(!root)return null;out=gdApply(root,user,p,noticeKey);return root;},undefined,false);
  if(!result.committed||!out)throw reject(409,'admin_action_failed');

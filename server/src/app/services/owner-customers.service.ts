@@ -110,7 +110,7 @@ export class OwnerCustomersService{
   if(!item)throw fail('asset_contact_unavailable',403);
   const scope=messageScope({kind:'asset',type:item.type,assetId:item.assetId,audience:'rental',customerId:client,recipientId:uid});
   const id=threadKey({...scope,ownerId:uid}),now=Date.now();
-  const result=await this.store.db.ref().transaction((r:any)=>{
+  const result=await (this.store.gd9Root?.('owner-customers.service.ts:113')??this.store.db.ref()).transaction((r:any)=>{
    if(r===null)return null;
    const c=messageContext(r,scope);
    if(!c||c.ownerId!==uid||!canMessage(r,{uid},c)||this.gdAllowed(r,uid,site).get(key)!==client)return;

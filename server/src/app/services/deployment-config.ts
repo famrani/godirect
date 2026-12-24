@@ -35,7 +35,11 @@ export function browserFirebaseConfig() {
   }
   const mode = process.env.STRIPE_OWNER_MODE;
   if (mode !== 'test' && mode !== 'live') throw new Error('Set STRIPE_OWNER_MODE=test or live');
+  const dbHost11o=new URL(String(config.databaseURL)).hostname;
+  const expected11o=mode==='test'?'ailla-poc-europe.europe-west1.firebasedatabase.app':'adn-dev-4d05d-europe.europe-west1.firebasedatabase.app';
+  if(dbHost11o!==expected11o||hostnameRoutingInverted())throw new Error('GoDirect environment mismatch: check routing and Firebase');
   const stripeKeys = [
+    [process.env.STRIPE_IDENTITY_SECRET_KEY || process.env.STRIPE_SECRET_KEY, 'sk_'],
     [process.env.STRIPE_SECRET_KEY, 'sk_'],
     [process.env.STRIPE_PUBLISHABLE_KEY, 'pk_'],
     [process.env.STRIPE_BILLING_SECRET_KEY || process.env.STRIPE_SECRET_KEY, 'sk_'],

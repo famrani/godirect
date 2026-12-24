@@ -3,7 +3,7 @@ import {randomBytes} from 'node:crypto';
 import {matchesSite} from './portal-sites.js';
 import {activeDelegation} from './asset-delegation.js';
 import {isAssetType} from './asset-paths.service.js';
-import {portalFor} from './portal-policy.js';
+import {portalFor,isTestSite} from './portal-policy.js';
 export function installManagementEntry(app:any,store:any,formParser:any){
  installCustomerEntry(app,store);
  const codes=new Map<string,{type:string,id:string,uid:string,origin:string,source:string,expires:number}>();
@@ -20,7 +20,7 @@ export function installManagementEntry(app:any,store:any,formParser:any){
  const prefix=String(a.prefix||'').toLowerCase();
  if(!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(prefix))return s.sendStatus(404);
  const destHost=prefix+'.godirect.fr',origin='https://'+destHost;
- if(portalFor(destHost)!=='asset'||!await matchesSite(store,destHost,type,id))return s.sendStatus(409);
+ if(isTestSite(host)!==isTestSite(destHost)||portalFor(destHost)!=='asset'||!await matchesSite(store,destHost,type,id))return s.sendStatus(409);
  for(const [k,c] of codes)if(c.expires<Date.now())codes.delete(k);
  if(codes.size>=2000)return s.sendStatus(429);
  const code=randomBytes(32).toString('hex');codes.set(code,{type,id,uid:user.uid,origin,source,expires:Date.now()+60000});return s.json({origin,code});}));

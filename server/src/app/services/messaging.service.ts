@@ -246,7 +246,7 @@ export class MessagingService{
   }):[];
   return {...t,dateChangeProposals,cancelled:bookingMessageContext(root,t)?.status==='cancelled'};}
  private async transact(change:(root:any)=>any):Promise<any>{
-  const ref=this.store.db.ref();
+  const ref=(this.store.gd9Root?.('messaging.service.ts:249')??this.store.db.ref());
   let error:unknown;
   const result=await ref.transaction((root:any)=>{
    error=undefined;
@@ -313,7 +313,7 @@ export class MessagingService{
  const user=await this.user(req),type=String(req.body?.type||''),assetId=String(req.body?.assetId||''),c=await this.contactContext(user,type,assetId);
  const recipientId=String(req.body?.recipientId||c.defaultRecipientId);if(!c.contacts.some(p=>p.id===recipientId))throw fail('invalid_message_recipient',403);
  const prebooking=prebookingDetails(req.body?.prebooking,type);const scope=messageScope({kind:'asset',type,assetId,audience:'rental',customerId:user.uid,recipientId}),context={...messageContext(c.root,scope),...(prebooking?{prebooking}:{})},id=threadKey(context),now=Date.now();
- const result=await this.store.db.ref().transaction((r:any)=>{if(r===null)return null;const current=messageContext(r,scope);if(!current||current.ownerId!==context.ownerId||!assetMessageContacts(r,type,assetId).some(p=>p.id===recipientId))return;
+ const result=await (this.store.gd9Root?.('messaging.service.ts:316')??this.store.db.ref()).transaction((r:any)=>{if(r===null)return null;const current=messageContext(r,scope);if(!current||current.ownerId!==context.ownerId||!assetMessageContacts(r,type,assetId).some(p=>p.id===recipientId))return;
  r.messageThreads??={};r.messageThreads[id]??={...current,...(prebooking?{prebooking,prebookingRate:{basePrice:Number(c.asset.pricing?.basePrice||0),currency:String(c.asset.pricing?.currency||'EUR'),pricingUnit:String(c.asset.pricing?.pricingUnit||'day')}}:{}),title:String(r.backendusers?.[user.uid]?.displayName||[r.backendusers?.[user.uid]?.firstName||r.backendusers?.[user.uid]?.firstname,r.backendusers?.[user.uid]?.lastName||r.backendusers?.[user.uid]?.lastname].filter(Boolean).join(' ')||r.backendusers?.[user.uid]?.email||'Client'),recipientName:c.contacts.find(p=>p.id===recipientId)?.name||'',recipientRole:c.contacts.find(p=>p.id===recipientId)?.role||'owner',createdAt:now,updatedAt:now};reopenConversation(r,id,user.uid);return r;},undefined,false);
  if(!result.committed)throw fail('message_access_denied');return res.json(personalThread(result.snapshot.val(),id,result.snapshot.val().messageThreads[id],user.uid));
  }));
@@ -394,7 +394,7 @@ export class MessagingService{
   ?messageScope({kind:'subscription',type:requested.type,assetId:requested.assetId,audience:'management'})
   :requested;
  if(scope.kind==='asset')throw fail('use_asset_contact_endpoint',400);const root=await this.root(),context=messageContext(root,scope);if(!context||!canMessage(root,user,context))throw fail('message_access_denied');const canonical=threadKey(context),now=Date.now();
- const saved=await this.store.db.ref().transaction((r:any)=>{
+ const saved=await (this.store.gd9Root?.('messaging.service.ts:397')??this.store.db.ref()).transaction((r:any)=>{
   if(r===null)return null;
   const c=messageContext(r,scope);
   if(!c||threadKey(c)!==canonical||!canMessage(r,user,c))return;

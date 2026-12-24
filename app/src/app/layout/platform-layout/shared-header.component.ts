@@ -55,6 +55,7 @@ export class SharedHeaderComponent implements OnInit {
   return this.accountText(this.access.viewMode === 'owner' ? 'enterRenterMode' :
     this.access.accountMode === 'concierge' ? 'conciergeView' : 'returnToOwner');
  }
+ readonly gdTest11o=typeof location!=='undefined'&&isTestSite(location.hostname);
  get marketplaceHref(): string {
   return typeof location !== 'undefined' && isTestSite(location.hostname)
     ? 'https://test-platform.godirect.fr/locations' : 'https://godirect.fr/locations';

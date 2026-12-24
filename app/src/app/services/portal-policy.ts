@@ -12,7 +12,7 @@ export function portalFor(host:string):Portal {
 }
 export function dedicatedPortalHome(host:string):string|null{
  switch(host.toLowerCase().replace(/:\d+$/,'').replace(/\.$/,'')){
-  case 'owner.godirect.fr':return '/owner/listings';
+  case 'owner.godirect.fr':return '/owner/dashboard';
   case 'admin-test.godirect.fr':
   case 'admin.godirect.fr':return '/platform/admin';
   case 'concierge.godirect.fr':return '/concierge';
@@ -26,3 +26,12 @@ export function workspacePortal(path:string):'owner'|'concierge'|'admin'|null {
  if(/^\/owner(\/|$)/.test(p))return 'owner';return null;
 }
 export function portalOrigin(portal:string,host=''){return isTestSite(host)?(portal==='admin'?'https://admin-test.godirect.fr':'https://test-platform.godirect.fr'):`https://${portal}.godirect.fr`;}
+
+export function gdPublicPrefix11o(value:string,host=typeof location==='undefined'?'':location.hostname):string {
+ const slug=String(value||'').trim().toLowerCase();
+ if(!slug)return '';
+ return isTestSite(host)&&!isTestSite(slug+'.godirect.fr')?slug+'-test':slug;
+}
+export function gdSameEnvironment11o(value:string,host=typeof location==='undefined'?'':location.hostname):boolean {
+ return !!value && isTestSite(host)===isTestSite(value+'.godirect.fr');
+}

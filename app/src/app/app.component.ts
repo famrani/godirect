@@ -1,3 +1,4 @@
+import {GdSidebar} from './services/gd-sidebar.service';
 import {GdLoading} from './services/gd-loading';
 import {LanguageService as GdMenuLanguage} from './services/language.service';
 import {toSignal as gdToSignal} from '@angular/core/rxjs-interop';
@@ -36,6 +37,12 @@ declare let what3words: any;
 })
 export class AppComponent implements OnInit, AfterViewInit {
  readonly gdLoading=gdInject(GdLoading);
+ readonly gdSidebar=gdInject(GdSidebar);
+ gdSidebarLabel(role:string,key:string,label:string){
+  const n=this.gdSidebar.count(role,this.gdAccess.authenticatedUid,key);
+  const fr=this.gdMenuLanguage.currentLanguage==='fr';
+  return n?label+' · '+n+' '+(key==='messages'?(fr?'non lu(s)':'unread'):(fr?'à traiter':'pending')):label;
+ }
  readonly gdAccess=gdInject(GdAccess);
  readonly gdLinks=[
  ['users','Utilisateurs','M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M17 4q6 3 0 7 M18 15q4 1 4 6'],
@@ -46,14 +53,23 @@ export class AppComponent implements OnInit, AfterViewInit {
  ['profile','Mon profil','M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21q0-7 8-7t8 7']
  ];
  readonly gdMenuLanguage=gdInject(GdMenuLanguage);
+ private readonly gdRouteTick=gdToSignal(gdInject(Router).events.pipe(filter(event=>event instanceof NavigationEnd)));
  private readonly gdContextTick=gdToSignal(this.gdAccess.contextUpdates.pipe(gdMap(()=>({}))));
  private readonly gdAppMode=typeof window!=='undefined'&&
    (window.matchMedia?.('(display-mode: standalone)').matches||(window.navigator as Navigator & {standalone?:boolean}).standalone===true);
  private readonly gdHost=typeof window==='undefined'?'':window.location.hostname;
+ get gdGuideReturn():boolean {
+   if(!this.gdAppMode)return false;
+   this.gdContextTick();
+   const a=this.gdAccess,p=this.router.url.split(/[?#;]/,1)[0];
+   return a.isAuthenticated&&a.isOwner&&!a.isPlatformAdmin&&!a.sitePreview&&a.viewMode==='owner'&&
+     (p==='/account/profile'||p==='/owner/payments'||p==='/owner/site-settings'||p==='/owner/listings'||p.startsWith('/owner/listings/'));
+ }
  get gdManagementRole():string {
+   this.gdRouteTick();
    this.gdContextTick();
    const a=this.gdAccess;
-   if(this.gdAppMode||!a.isAuthenticated||!a.isManager||a.sitePreview)return '';
+   if(this.gdAppMode||!a.isAuthenticated||a.sitePreview)return '';
    const url=this.router.url,path=url.split(/[?#;]/,1)[0].replace(/\/$/,'')||'/';
    const q=new URLSearchParams(url.split('?')[1]?.split('#')[0]||'');
    if(['client','rentals'].includes(q.get('view')||'')||q.get('preview')==='renter'||
@@ -63,6 +79,10 @@ export class AppComponent implements OnInit, AfterViewInit {
    const concierge=/^\/(?:concierge|managed-portfolio)(?:\/|$)/.test(path);
    const owner=/^\/(?:owner|site-management)(?:\/|$)/.test(path);
    const admin=/^\/platform\/admin(?:\/|$)/.test(path);
+   // Owner navigation can render while the aggregate manager flag is pending.
+   if(!a.isManager){
+     return a.isOwner && a.viewMode==='owner' && (owner || path==='/installer') ? 'owner' : '';
+   }
    if(!asset&&!concierge&&!owner&&!admin&&a.viewMode!=='owner'&&
       !(gdPortal(this.gdHost)==='admin'&&a.isPlatformAdmin&&/^\/(messages|account\/profile)$/.test(path)))return '';
    if(admin)return a.isPlatformAdmin?'admin':'';
@@ -74,6 +94,8 @@ export class AppComponent implements OnInit, AfterViewInit {
  }
  get gdSection():string {
    const url=this.router.url,p=url.split(/[?#;]/,1)[0].replace(/\/$/,'');
+   if(p==='/owner/dashboard'||p==='/owner')return 'dashboard';
+   if(p==='/installer')return 'install11j';
    if(p==='/platform/admin'){
      const tab=new URLSearchParams(url.split('?')[1]?.split('#')[0]||'').get('tab')||'';
      return ['users','sites','trips','messages','profile'].includes(tab)?tab:'assets';
@@ -87,7 +109,11 @@ export class AppComponent implements OnInit, AfterViewInit {
    if(/\/(?:ratings|feedbacks)$/.test(p)&&this.gdManagementRole==='owner')return 'ratings';
    return 'assets';
  }
+ get gdShowInstall11k():boolean {
+   return typeof window!=='undefined' && !this.gdAppMode && !(window as any).gdInstall11j?.installed;
+ }
  readonly gdWorkLinks=[
+   ['dashboard','Tableau de bord','Dashboard','bi-speedometer2','/owner/dashboard','',''],
    ['assets','Mes biens','My listings','bi-grid','/owner/listings','/concierge',''],
    ['trips','Réservations','Bookings','bi-calendar-event','/owner/activity/reservations','/concierge/activity/reservations','bookings'],
    ['messages','Messagerie','Messages','bi-chat-dots','/messages','/messages',''],
@@ -148,6 +174,8 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
 
   ngOnInit() {
+    this.gdSidebar.start(()=>({role:this.gdManagementRole,uid:this.gdAccess.authenticatedUid}));
+    this.gdAccess.contextUpdates.subscribe(()=>this.gdSidebar.changed());
     const browser = this.document.defaultView;
     if (browser && ['godirect.fr', 'test-platform.godirect.fr'].includes(browser.location.hostname)
       && browser.location.pathname === '/') {
@@ -166,6 +194,7 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.mainSvc.setLanguage(this.localUtilsSvc.language);
 
     this.router.events.pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd)).subscribe(event => {
+      this.gdSidebar.changed();
       this.seo.update(event.urlAfterRedirects);
       this.document.documentElement.lang = this.localUtilsSvc.language || 'fr';
     });

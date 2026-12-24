@@ -83,7 +83,7 @@ export class CancellationService {
     // Persist the initial owner notice with the lock, before any Stripe call. Reconciliation never sends it again.
     const [,t,a,id]=path.split('/');
     const key=initiate?this.firebase.db.ref('messageMessages').push().key:null;
-    const locked=initiate?await updateExisting(this.firebase.db.ref(),(root:any)=>{
+    const locked=initiate?await updateExisting((this.firebase.gd9Root?.('cancellation.service.ts:86')??this.firebase.db.ref()),(root:any)=>{
       const rows=root.bookings?.[t]?.[a],before=rows?.[id];
       if(!before||before.id!==id||before.assetType!==t||before.assetId!==a||root.assets?.[t]?.[a]?.ownerId!==ownerId)return;
       const next=lockBooking(before);
@@ -203,7 +203,7 @@ export class CancellationService {
       const scheduledCancellation=complete&&!!b.cancellation.chargePolicy;
       const messageKey=(refunded.length||(complete&&!past))?this.firebase.db.ref('messageMessages').push().key:null;
       const at=Date.now();
-      const saved=await updateExisting(this.firebase.db.ref(),(root:any)=>{
+      const saved=await updateExisting((this.firebase.gd9Root?.('cancellation.service.ts:206')??this.firebase.db.ref()),(root:any)=>{
         const rows=root.bookings?.[type]?.[assetId],current=rows?.[bookingId];
         if(!current||current.ownerId!==ownerId||current.cancellation?.lockToken!==token||current.cancellation.lockUntil<=Date.now())return;
         rows[bookingId]={...current,...(complete&&!past?{status:'cancelled',cancelledAt:stamp(),cancellationRequestStatus:'completed'}:{}),cancellation:{...current.cancellation,status:state,items,...(complete&&(ownerFeeReview||ownerStripeFeeMinor+ownerBookingFeeMinor>0)?{

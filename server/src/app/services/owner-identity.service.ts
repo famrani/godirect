@@ -159,7 +159,7 @@ export class OwnerIdentityService {
     const stripe = new Stripe(key);
     const origin = await stripeReturnOrigin(this.store, user.uid, req.get('origin') || configured, configured);
     const context = req.body?.context;
-    const returnPath = context === 'profile' ? '/account/profile' :
+    const returnPath = context === 'profile' ? (req.body?.gdGuide===true?'/account/profile?gdGuide=identity':'/account/profile') :
       context === 'new_listing' ? '/owner/listings?create=1' : '/owner/listings?identity=return';
     const returnUrl = new URL(returnPath, origin).href;
     const ref = this.store.db.ref(ownerIdentityPath(user.uid));

@@ -1,3 +1,4 @@
+import {notifySignupTab} from '../../services/signup-handoff';
 import {requestPasswordReset} from '../request-password-reset';
 import {gdPhonePolicy} from '../../services/gd-phone-policy';
 import {signInWithCustomToken} from 'firebase/auth';
@@ -179,7 +180,13 @@ export class LoginComponent {
 
   private async openLoginDestination(target: string): Promise<void> {
     if(this.gdGone)return;
+    const handoffUid=this.access.authenticatedUid;
     const navigated = await this.router.navigateByUrl(target, {replaceUrl: true});
+    if(navigated&&handoffUid&&!/\/account\/login\/?$/.test(location.pathname)){
+      void this.session.user().then(u=>{
+        if(u.uid===handoffUid)notifySignupTab(u);
+      }).catch(()=>{});
+    }
     if (!navigated && /\/account\/login\/?$/.test(location.pathname)) {
       throw new Error('Connexion réussie. Impossible d’ouvrir votre espace. Réessayez avec le bouton Continuer.');
     }
@@ -240,6 +247,7 @@ export class LoginComponent {
       sessionStorage.removeItem('redirectAfterLogin');
     } catch {}
     if(gdLoginLoop(target))target=fallback;
+    if(target==='/owner/listings'&&this.route.snapshot.queryParamMap.get('gd8OwnerReturn')==='1'&&(portal==='owner'||portal==='local'))target='/owner/dashboard?gdAfter=signup';
     if (/^\/account\/verify-phone\?/.test(target) && new URL(target, location.origin).searchParams.has('customerEntry')) {
       // The verification page resolves the existing handoff and checks whether a phone is required.
       await this.openLoginDestination(target);
@@ -262,7 +270,7 @@ export class LoginComponent {
       target=adminLoginDestination(target);
     }else if(isLegacySpacesUrl(target)||(!requested&&portal==='owner'&&!dedicatedPortalHome(window.location.hostname))){
       await this.access.refresh();
-      target=this.access.isOwner?'/owner/listings':'/locations';
+      target=this.access.isOwner?'/owner/dashboard':'/locations';
     }
     await this.openLoginDestination(target);
 

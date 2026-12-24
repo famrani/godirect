@@ -37,7 +37,7 @@ export class AssetCalendarService {
   const {start,end,action,rate}=req.body||{},keys=action==='baseRate'?[]:days(start,end);
   if((action!=='baseRate'&&!keys.length)||!['block','personal','open','rate','reset','baseRate'].includes(action)||(['rate','baseRate'].includes(action)&&(!Number.isFinite(rate)||rate<=0||rate>1000000||Math.abs(Math.round(rate*100)-rate*100)>0.000001)))return res.sendStatus(400);
   const whole=action==='block'||action==='personal';
-  const ref=whole?this.store.db.ref():this.store.db.ref('assets/'+type+'/'+id);let failure=403;
+  const ref=whole?(this.store.gd9Root?.('asset-calendar.ts:40')??this.store.db.ref()):this.store.db.ref('assets/'+type+'/'+id);let failure=403;
   const tx=await updateExisting(ref,(root:any)=>{const a=whole?root.assets?.[type]?.[id]:root;if(!a||a.deletedAt||a.ownerId!==uid)return;
    if(action==='baseRate'){a.pricing??={};a.pricing.basePrice=rate;return root;}
    if(action==='block'||action==='personal'){const legacy=type==='boat'?Object.values<any>(root.bnBookings||{}).filter(b=>String(b.assetId||b.boatId||'alegria')===id).map(legacySearchInterval):[];

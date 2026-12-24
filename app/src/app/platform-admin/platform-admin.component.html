@@ -1,4 +1,79 @@
-<app-platform-layout [showFooter]="false"><main class="admin-shell"><header><div><p class="eyebrow">GoDirect / Admin</p><h1>{{tab==='users'?'Utilisateurs':tab==='trips'?'Réservations':tab==='sites'?'Sites':tab==='assets'?'Biens':t('title')}}</h1></div><button (click)="refresh()" [disabled]="loading">{{t('refresh')}}</button></header><p *ngIf="loading" role="status">{{t('loading')}}</p><p *ngIf="error" class="error" role="alert">{{ error | siteText }}</p><p class="notice" role="status" *ngIf="gdChargeNotice && tab==='trips'">{{gdChargeNotice}}</p><ng-container *ngIf="data">
+<dialog #itemDialog class="purge11q" aria-labelledby="itemTitle11t" (cancel)="working && $event.preventDefault()">
+ <section *ngIf="item11t as p">
+  <small>{{p.mode==='live'?'PRODUCTION':'TEST'}} · SUPPRESSION DÉFINITIVE</small>
+  <h2 id="itemTitle11t">{{p.title}}</h2>
+  <p style="overflow-wrap:anywhere">{{p.q.key || p.q.id}}</p>
+  <p *ngIf="p.q.kind==='site'">Retirer les adresses, la page d’accueil, les coordonnées publiques et la modération du site. Les biens et les réservations restent enregistrés. Cette action ne suspend pas les annonces.</p>
+  <p *ngIf="p.q.kind==='asset'">Le bien, ses documents et ses réservations seront supprimés. {{p.reassigned}} adresse(s) seront réattribuées à un autre bien du même propriétaire.</p>
+  <p *ngIf="p.q.kind==='thread'">Les messages disparaîtront pour tous les participants. La réservation restera enregistrée. Vérifiez les offres en cours avant de supprimer les messages.</p>
+  <p *ngIf="p.q.kind==='trip'">La réservation et les avis associés seront supprimés. Le bien restera enregistré.</p>
+  <ul>
+   <li>{{p.counts.bookings}} réservation(s) · {{p.counts.payments}} paiement(s) dans GoDirect</li>
+   <li>{{p.counts.threads}} conversation(s) · {{p.counts.messages}} message(s)</li>
+   <li>{{p.counts.files}} fichier(s) · {{p.counts.aliases}} adresse(s) concernée(s)</li>
+  </ul>
+  <div class="force11s">
+   <strong>Action irréversible pour tous les participants. Aucun compte supprimé. Aucune opération chez Stripe.</strong>
+   <label><input type="checkbox" [(ngModel)]="accept11t" [disabled]="working"> Je confirme la suppression de ces données{{p.mode==='live'?' en production après vérification des engagements et paiements':''}}.</label>
+  </div>
+  <label>Recopiez <strong>{{p.phrase}}</strong><input autocomplete="off" [(ngModel)]="text11t" [disabled]="working"></label>
+  <footer>
+   <button autofocus type="button" [disabled]="working" (click)="itemDialog.close()">Annuler</button>
+   <button class="erase11q" type="button" [disabled]="working || !accept11t || text11t!==p.phrase" (click)="manage11t(itemDialog,'confirm')">Supprimer définitivement</button>
+  </footer>
+ </section>
+</dialog>
+<dialog #purgeDialog class="purge11q" aria-labelledby="purge-title" (cancel)="working && $event.preventDefault()">
+ <section *ngIf="purge11q as p">
+  <small>{{p.mode==='live'?'PRODUCTION':'TEST'}} · SUPPRESSION DÉFINITIVE</small>
+  <h2 id="purge-title">Supprimer {{p.name}} ?</h2>
+  <p>Identifiant {{p.uid}}</p>
+  <ul>
+   <li>{{p.counts.assets}} biens, archives comprises · {{p.counts.aliases}} adresses de site</li>
+   <li>{{p.counts.bookings}} réservations · {{p.counts.reviews}} avis</li>
+   <li>{{p.counts.threads}} conversations · {{p.counts.messages}} messages</li>
+   <li>{{p.counts.delegations}} délégations · {{p.counts.files}} fichiers</li>
+  </ul>
+  <p>Le profil, les accès et les données associées seront supprimés. Les autres participants perdront aussi les réservations et conversations concernées.</p>
+  <p *ngIf="!p.auth">Aucun compte de connexion Firebase trouvé pour cet identifiant.</p>
+  <p>{{p.counts.payments}} paiements liés. {{p.force?'Les écritures de paiement liées et les acceptations légales du compte seront effacées dans GoDirect.':p.mode==='live'?'Les écritures de paiement et les acceptations légales restent en production.':'Les paiements de simulation seront retirés de GoDirect.'}} Aucun remboursement ni effacement chez Stripe. Le journal administratif est conservé.</p>
+  <p role="alert" *ngFor="let reason of p.blocks">{{reason}}</p>
+  <article class="issue11r" *ngFor="let issue of p.issues">
+   <strong>{{issue.key ? 'GD-'+issue.key.slice(-8) : 'Transaction sans référence de réservation'}}</strong>
+   <ng-container *ngIf="purgeTrip11r(issue) as trip">
+    <div>{{trip.asset}} · {{trip.start | date:'dd/MM/yyyy'}} – {{trip.end | date:'dd/MM/yyyy'}}</div>
+   </ng-container>
+   <div *ngFor="let reason of issue.reasons">{{reason}}</div>
+   <button type="button" *ngIf="purgeTrip11r(issue) as trip" (click)="openTrip11r(trip,purgeDialog)">Voir la réservation</button>
+  </article>
+  <button type="button" class="erase11q" *ngIf="p.mode==='live' && !p.force" [disabled]="working" (click)="runPurge11q('purgePreview',p.uid,purgeDialog,p.name,true)">Forcer la suppression en LIVE — voir l’aperçu</button>
+  <div *ngIf="p.force" class="force11s">
+   <strong>Suppression forcée en production</strong>
+   <div *ngFor="let warning of p.warnings">{{warning}}</div>
+   <p>Les réservations en cours seront effacées pour tous les participants. Les paiements, cautions, litiges et abonnements chez Stripe resteront inchangés.</p>
+   <label *ngIf="!p.blocks.length"><input type="checkbox" [(ngModel)]="purgeAcknowledged11s" [ngModelOptions]="{standalone:true}" [disabled]="working"> Je confirme que ce compte et toutes les données concernées sont fictifs et que j’ai vérifié les opérations Stripe.</label>
+  </div>
+  <label *ngIf="!p.blocks.length">Pour confirmer, recopiez <strong>{{p.phrase}}</strong>
+    <input autocomplete="off" spellcheck="false" [(ngModel)]="purgeText11q" [ngModelOptions]="{standalone:true}" [disabled]="working">
+  </label>
+  <footer>
+   <button type="button" autofocus [disabled]="working" (click)="purgeDialog.close()">Annuler</button>
+   <button type="button" class="erase11q" *ngIf="!p.blocks.length" [disabled]="working || (p.force && !purgeAcknowledged11s) || purgeText11q!==p.phrase" (click)="runPurge11q('purgeConfirm',p.uid,purgeDialog)">{{working?'Suppression…':p.force?'Forcer la suppression définitive en LIVE':'Supprimer définitivement'}}</button>
+  </footer>
+ </section>
+</dialog>
+<app-platform-layout [showFooter]="false"><main class="admin-shell"><header><div><p class="eyebrow">GoDirect / Admin</p><h1>{{tab==='users'?'Utilisateurs':tab==='trips'?'Réservations':tab==='sites'?'Sites':tab==='assets'?'Biens':t('title')}}</h1></div><button (click)="refresh()" [disabled]="loading">{{t('refresh')}}</button></header><p role="status" *ngIf="status11t">{{status11t}}</p>
+<button type="button" [disabled]="working" (click)="toggle11t(itemDialog)">{{items11t?'Fermer':'Conversations et fichiers'}}</button>
+<section class="gd-box" *ngIf="items11t as list">
+ <p *ngFor="let job of list.pending">Fichiers en attente · {{job}} <button type="button" [disabled]="working" (click)="manage11t(itemDialog,'retry',job)">Terminer la suppression</button></p>
+ <label>Rechercher une conversation <input type="search" [(ngModel)]="search11t" placeholder="Nom, titre ou identifiant"></label>
+ <p *ngIf="!threads11t.length">Aucune conversation trouvée.</p>
+ <p *ngFor="let thread of threads11t" style="overflow-wrap:anywhere">{{thread.title}} · {{thread.id}}
+  <span *ngIf="thread.at">{{thread.at | date:'dd/MM/yyyy HH:mm'}}</span>
+  <button type="button" class="delete11t" [disabled]="working" (click)="manage11t(itemDialog,'thread',thread)">Supprimer la conversation</button>
+ </p>
+</section>
+<p *ngIf="loading" role="status">{{t('loading')}}</p><p *ngIf="error" class="error" role="alert">{{ error | siteText }}</p><p class="notice" role="status" *ngIf="gdChargeNotice && tab==='trips'">{{gdChargeNotice}}</p><ng-container *ngIf="data">
 <nav class="g2-links" *ngIf="gdClaimCount && tab!=='trips'">
  <a routerLink="/platform/admin" [queryParams]="{tab:'trips',review:'damage'}">Cautions à examiner · {{gdClaimCount}}</a>
 </nav>
@@ -36,6 +111,12 @@
  <button type="button" *ngIf="gdReviewMore" [disabled]="gdReviewBusy||working" (click)="gdReviews(true)">Afficher les précédents</button>
 </details>
 
+<section *ngIf="tab==='users'">
+ <p role="status" *ngIf="purgeStatus11q">{{purgeStatus11q}}</p>
+ <p *ngFor="let uid of data?.pending11q">Suppression incomplète · {{uid}}
+  <button type="button" [disabled]="working" (click)="runPurge11q('purgeRetry',uid,purgeDialog)">Terminer la suppression</button>
+ </p>
+</section>
 <div *ngIf="tab==='users'" class="g2-metrics">
  <button *ngFor="let k of ['customers','owners','concierges']" [attr.aria-pressed]="gdRole===k" (click)="gdRole=gdRole===k?'':k;gdBrowse()">{{gdRoles[k]}}s<strong>{{gdCount(k)}}</strong></button>
 </div>
@@ -95,6 +176,7 @@
       <button type="button" [disabled]="working" (click)="gdIdGate(x)">{{x.gdWaived?'Retirer la dérogation':'Accorder une dérogation d’identité'}}</button>
      </ng-container>
      <button *ngIf="x.roles.includes('owners')" (click)="inspect(x.uid)">Voir les biens</button>
+     <button type="button" class="erase11q" [disabled]="working" (click)="runPurge11q('purgePreview',x.uid,purgeDialog,x.name)">Supprimer le compte</button>
      <button *ngIf="x.managed || x.disabled===false" [disabled]="working" [class.g2-stop]="!x.managed" (click)="gdAccessChange(x)">{{x.managed?'Rétablir l’accès':'Suspendre l’accès'}}</button>
     </div></div>
    </div>
@@ -149,7 +231,7 @@
      <button (click)="inspect(x.uid)">Biens</button>
      <button [class.g2-stop]="!x.hidden" [disabled]="working" (click)="gdHide('site',x)">{{x.hidden?'Rétablir le site':'Suspendre le site'}}</button>
     </div>
-    <details><summary>Coordonnées et annonces</summary><p>{{x.contact.email}} {{x.contact.phone}} {{x.contact.address}}</p>
+    <button type="button" class="delete11t" [disabled]="working" (click)="manage11t(itemDialog,'site',x)">Supprimer le site</button><details><summary>Coordonnées et annonces</summary><p>{{x.contact.email}} {{x.contact.phone}} {{x.contact.address}}</p>
     <ng-container *ngFor="let a of data.assets"><p *ngIf="a.ownerId===x.uid && !a.archived"><a [routerLink]="['/platform/admin/assets',a.assetType,a.id]">{{a.name}}</a> · {{a.hidden?'Suspendu':a.public?'En ligne':'Hors ligne'}}</p></ng-container></details>
    </div>
   </article>
@@ -159,7 +241,7 @@
  <span><strong *ngIf="gdNeedsPayout(x)" style="display:block;color:#953715">Caution à reverser</strong><strong *ngIf="gdPendingClaim(x)" style="display:block;color:#953715">Caution à examiner · {{gdMoney(x.damage.amountMinor,x,true)}}</strong>{{x.asset}}<small>GD-{{x.key.slice(-8)}} · {{gdGeo(x)}}</small><small *ngIf="x.siteHost">{{x.siteHost}}</small></span>
  <span>{{x.customer}}<small>{{x.owner}}</small></span>
  <span>{{x.start | date:'dd/MM/yyyy HH:mm'}}<small>{{x.end | date:'dd/MM/yyyy HH:mm'}}</small></span>
- <span>{{x.price ? gdMoney(x.price.total,x,true) : gdMoney(x.rental,x)}}<small *ngIf="x.price">Total locataire · {{x.price.source}}</small><small>{{gdTripStatus(x)}} {{x.damage?"· Dommages":""}} {{x.review?.state==='open'?'· À vérifier':''}}</small></span>⌄</summary>
+ <span>{{x.price ? gdMoney(x.price.total,x,true) : gdMoney(x.rental,x)}}<small *ngIf="x.price">Total locataire · {{x.price.source}}</small><small>{{gdTripStatus(x)}} {{x.damage?"· Dommages":""}} {{x.review?.state==='open'?'· À vérifier':''}}</small></span>⌄</summary><button type="button" class="delete11t" [disabled]="working" (click)="manage11t(itemDialog,'trip',x)">Supprimer la réservation</button>
    <section *ngIf="x.damage as claim" class="notice">
     <strong>Demande de débit de caution · {{gdMoney(claim.amountMinor,x,true)}}</strong>
     <p>{{claim.at | date:'dd/MM/yyyy HH:mm'}} · {{claim.reason}}</p>
@@ -312,7 +394,7 @@
  </ng-container>
  <div class="gd-tools" *ngIf="gdList.length>20"><button [disabled]="!gdPage" (click)="gdBrowse(gdPage-1)">Précédent</button>{{gdPage+1}}<button [disabled]="(gdPage+1)*20>=gdList.length" (click)="gdBrowse(gdPage+1)">Suivant</button></div>
 </section>
-<ng-container *ngIf="!gdCustom"><div class="filters"><a *ngIf="tab==='requests'" routerLink="/platform/admin" [queryParams]="{tab:'assets'}">Tous les biens</a><input [attr.aria-label]="t('search')" [placeholder]="t('search')" [(ngModel)]="query" (ngModelChange)="page=0"><select [attr.aria-label]="t('owner')" [(ngModel)]="ownerId" (ngModelChange)="page=0"><option value="">{{t('all')}}</option><option *ngFor="let o of data.owners" [value]="o.uid">{{o.name}}{{o.email?' — '+o.email:''}}</option></select><button (click)="reset()">{{t('clear')}}</button></div><app-asset-list-filters [(value)]="filters" [language]="language.currentLanguage" (valueChange)="page=0"></app-asset-list-filters><section class="panel" *ngIf="selected"><h2>{{t('review')}} — {{selected.name}}</h2><p>{{ownerName(selected.ownerId)}}<br>{{ownerEmail(selected.ownerId)||'—'}} · {{ selected.assetType | siteText }} · {{selected.location?.city}} {{selected.location?.country}}</p><h3>{{selected.headline}}</h3><app-listing-description [text]="selected.description"></app-listing-description><p>{{selected.pricing?.basePrice}} {{selected.pricing?.currency}} / {{selected.pricing?.pricingUnit}} · {{selected.subscriptionStatus}}</p><dl><ng-container *ngFor="let property of selected.properties|keyvalue"><dt>{{property.key}}</dt><dd>{{property.value}}</dd></ng-container></dl><div class="review-photos"><img *ngFor="let photo of photos" [src]="image(photo)" [alt]="selected.name" loading="lazy"></div><p>{{t('reviewNote')}}</p><label>{{t('reason')}}<textarea [(ngModel)]="reason" maxlength="2000" [disabled]="working"></textarea></label><div class="tabs"><button (click)="decide('approved')" [disabled]="working||loading">{{t('approve')}}</button><button class="reject" (click)="decide('rejected')" [disabled]="working||loading||!reason.trim()">{{t('reject')}}</button><button (click)="selected=null" [disabled]="working">{{t('cancel')}}</button></div></section><label *ngIf="tab==='assets'" class="archive-toggle"><input type="checkbox" [(ngModel)]="showArchived" (ngModelChange)="page=0">{{t('showArchived')}}</label><ng-template #assetActions let-a let-id="assetId"><ng-container *ngIf="a.id && !a.archived && !a.missingAsset && tab!=='subscriptions'"><span *ngIf="a.rating">★ {{a.rating.average | number:'1.1-1'}} / 5 · {{a.rating.count}} avis </span><span *ngIf="a.siteHidden">Site suspendu </span><button class="gd-switch" [disabled]="working" (click)="gdHide('asset',a)">{{a.hidden?'Rétablir le bien':'Suspendre le bien'}}</button></ng-container><app-message-link *ngIf="!a.missingAsset&&!a.archived" kind="subscription" audience="management" [type]="a.assetType" [assetId]="id"></app-message-link><app-asset-calendar-link *ngIf="!a.missingAsset&&!a.archived" [type]="a.assetType" [assetId]="id"></app-asset-calendar-link><div class="asset-links" *ngIf="!a.missingAsset"><a *ngIf="!a.archived" [routerLink]="['/platform/admin/documents',a.assetType,id]">{{ 'ui.documents.title' | siteText }}</a><a [routerLink]="['/platform/admin/assets',a.assetType,id]">{{t('reviewAsset')}}</a><a *ngIf="!a.archived" [routerLink]="['/platform/admin/assets',a.assetType,id]" [queryParams]="{action:'edit'}">{{t('editAsset')}}</a><a *ngIf="!a.archived" [href]="gdOpenListing(a,id)" target="_blank" rel="noopener noreferrer">{{t('open')}}</a></div></ng-template><section class="table-scroll"><table role="table" *ngIf="tab==='requests'"><thead><tr><th>{{t('assets')}}</th><th>{{t('owner')}}</th><th>{{t('subscriptions')}}</th><th>{{t('status')}}</th><th></th></tr></thead><tbody role="rowgroup"><tr role="row" *ngFor="let a of visible"><td role="cell" [attr.data-label]="t('assets')"><a [routerLink]="['/platform/admin/assets',a.assetType,a.id]">{{a.name}}</a><small>{{ a.assetType | siteText }} / {{a.id}}</small><div class="desktop-actions"><ng-container *ngTemplateOutlet="assetActions;context:{$implicit:a,assetId:a.id}"></ng-container></div><details class="mobile-actions"><summary>{{language.currentLanguage==='fr'?'Actions du bien':'Listing actions'}}</summary><ng-container *ngTemplateOutlet="assetActions;context:{$implicit:a,assetId:a.id}"></ng-container></details></td><td role="cell" [attr.data-label]="t('owner')"><strong>{{ownerName(a.ownerId)}}</strong><small>{{ownerEmail(a.ownerId)||'—'}}</small></td><td role="cell" [attr.data-label]="t('subscriptions')">{{a.subscriptionStatus}}</td><td role="cell" [attr.data-label]="t('status')">{{t('moderationPending')}}</td><td role="cell" class="row-action"><button (click)="review(a)" [disabled]="working">{{t('review')}}</button></td></tr></tbody></table><table role="table" *ngIf="tab==='owners'"><thead><tr><th>{{t('name')}}</th><th>{{t('email')}}</th><th>{{t('assets')}}</th><th>{{t('online')}}</th><th>{{t('pending')}}</th><th>{{t('active')}}</th><th></th></tr></thead><tbody role="rowgroup"><tr role="row" *ngFor="let o of visible"><td role="cell" [attr.data-label]="t('name')"><button type="button" class="owner-link" (click)="inspect(o.uid)">{{o.name}}</button><small>{{o.uid}}</small></td><td role="cell" [attr.data-label]="t('email')">{{o.email||'—'}}</td><td role="cell" [attr.data-label]="t('assets')">{{o.assetCount}}</td><td role="cell" [attr.data-label]="t('online')">{{o.online}}</td><td role="cell" [attr.data-label]="t('pending')">{{o.pending}}</td><td role="cell" [attr.data-label]="t('active')">{{o.subscriptions}}</td><td role="cell" class="row-action"><button (click)="inspect(o.uid)">{{t('inspect')}}</button></td></tr></tbody></table><table role="table" *ngIf="tab==='assets'"><thead><tr><th>{{t('name')}}</th><th>{{t('type')}}</th><th>{{t('owner')}}</th><th>{{t('status')}}</th><th>Justificatifs</th><th>{{t('pending')}}</th></tr></thead><tbody role="rowgroup"><tr role="row" *ngFor="let a of visible"><td role="cell" [attr.data-label]="t('name')"><div class="asset-row-heading">
+<ng-container *ngIf="!gdCustom"><div class="filters"><a *ngIf="tab==='requests'" routerLink="/platform/admin" [queryParams]="{tab:'assets'}">Tous les biens</a><input [attr.aria-label]="t('search')" [placeholder]="t('search')" [(ngModel)]="query" (ngModelChange)="page=0"><select [attr.aria-label]="t('owner')" [(ngModel)]="ownerId" (ngModelChange)="page=0"><option value="">{{t('all')}}</option><option *ngFor="let o of data.owners" [value]="o.uid">{{o.name}}{{o.email?' — '+o.email:''}}</option></select><button (click)="reset()">{{t('clear')}}</button></div><app-asset-list-filters [(value)]="filters" [language]="language.currentLanguage" (valueChange)="page=0"></app-asset-list-filters><section class="panel" *ngIf="selected"><h2>{{t('review')}} — {{selected.name}}</h2><p>{{ownerName(selected.ownerId)}}<br>{{ownerEmail(selected.ownerId)||'—'}} · {{ selected.assetType | siteText }} · {{selected.location?.city}} {{selected.location?.country}}</p><h3>{{selected.headline}}</h3><app-listing-description [text]="selected.description"></app-listing-description><p>{{selected.pricing?.basePrice}} {{selected.pricing?.currency}} / {{selected.pricing?.pricingUnit}} · {{selected.subscriptionStatus}}</p><dl><ng-container *ngFor="let property of selected.properties|keyvalue"><dt>{{property.key}}</dt><dd>{{property.value}}</dd></ng-container></dl><div class="review-photos"><img *ngFor="let photo of photos" [src]="image(photo)" [alt]="selected.name" loading="lazy"></div><p>{{t('reviewNote')}}</p><label>{{t('reason')}}<textarea [(ngModel)]="reason" maxlength="2000" [disabled]="working"></textarea></label><div class="tabs"><button (click)="decide('approved')" [disabled]="working||loading">{{t('approve')}}</button><button class="reject" (click)="decide('rejected')" [disabled]="working||loading||!reason.trim()">{{t('reject')}}</button><button (click)="selected=null" [disabled]="working">{{t('cancel')}}</button></div></section><label *ngIf="tab==='assets'" class="archive-toggle"><input type="checkbox" [(ngModel)]="showArchived" (ngModelChange)="page=0">{{t('showArchived')}}</label><ng-template #assetActions let-a let-id="assetId"><button type="button" class="delete11t" [disabled]="working" (click)="manage11t(itemDialog,'asset',a)">Supprimer le bien</button><ng-container *ngIf="a.id && !a.archived && !a.missingAsset && tab!=='subscriptions'"><span *ngIf="a.rating">★ {{a.rating.average | number:'1.1-1'}} / 5 · {{a.rating.count}} avis </span><span *ngIf="a.siteHidden">Site suspendu </span><button class="gd-switch" [disabled]="working" (click)="gdHide('asset',a)">{{a.hidden?'Rétablir le bien':'Suspendre le bien'}}</button></ng-container><app-message-link *ngIf="!a.missingAsset&&!a.archived" kind="subscription" audience="management" [type]="a.assetType" [assetId]="id"></app-message-link><app-asset-calendar-link *ngIf="!a.missingAsset&&!a.archived" [type]="a.assetType" [assetId]="id"></app-asset-calendar-link><div class="asset-links" *ngIf="!a.missingAsset"><a *ngIf="!a.archived" [routerLink]="['/platform/admin/documents',a.assetType,id]">{{ 'ui.documents.title' | siteText }}</a><a [routerLink]="['/platform/admin/assets',a.assetType,id]">{{t('reviewAsset')}}</a><a *ngIf="!a.archived" [routerLink]="['/platform/admin/assets',a.assetType,id]" [queryParams]="{action:'edit'}">{{t('editAsset')}}</a><a *ngIf="!a.archived" [href]="gdOpenListing(a,id)" target="_blank" rel="noopener noreferrer">{{t('open')}}</a></div></ng-template><section class="table-scroll"><table role="table" *ngIf="tab==='requests'"><thead><tr><th>{{t('assets')}}</th><th>{{t('owner')}}</th><th>{{t('subscriptions')}}</th><th>{{t('status')}}</th><th></th></tr></thead><tbody role="rowgroup"><tr role="row" *ngFor="let a of visible"><td role="cell" [attr.data-label]="t('assets')"><a [routerLink]="['/platform/admin/assets',a.assetType,a.id]">{{a.name}}</a><small>{{ a.assetType | siteText }} / {{a.id}}</small><div class="desktop-actions"><ng-container *ngTemplateOutlet="assetActions;context:{$implicit:a,assetId:a.id}"></ng-container></div><details class="mobile-actions"><summary>{{language.currentLanguage==='fr'?'Actions du bien':'Listing actions'}}</summary><ng-container *ngTemplateOutlet="assetActions;context:{$implicit:a,assetId:a.id}"></ng-container></details></td><td role="cell" [attr.data-label]="t('owner')"><strong>{{ownerName(a.ownerId)}}</strong><small>{{ownerEmail(a.ownerId)||'—'}}</small></td><td role="cell" [attr.data-label]="t('subscriptions')">{{a.subscriptionStatus}}</td><td role="cell" [attr.data-label]="t('status')">{{t('moderationPending')}}</td><td role="cell" class="row-action"><button (click)="review(a)" [disabled]="working">{{t('review')}}</button></td></tr></tbody></table><table role="table" *ngIf="tab==='owners'"><thead><tr><th>{{t('name')}}</th><th>{{t('email')}}</th><th>{{t('assets')}}</th><th>{{t('online')}}</th><th>{{t('pending')}}</th><th>{{t('active')}}</th><th></th></tr></thead><tbody role="rowgroup"><tr role="row" *ngFor="let o of visible"><td role="cell" [attr.data-label]="t('name')"><button type="button" class="owner-link" (click)="inspect(o.uid)">{{o.name}}</button><small>{{o.uid}}</small></td><td role="cell" [attr.data-label]="t('email')">{{o.email||'—'}}</td><td role="cell" [attr.data-label]="t('assets')">{{o.assetCount}}</td><td role="cell" [attr.data-label]="t('online')">{{o.online}}</td><td role="cell" [attr.data-label]="t('pending')">{{o.pending}}</td><td role="cell" [attr.data-label]="t('active')">{{o.subscriptions}}</td><td role="cell" class="row-action"><button (click)="inspect(o.uid)">{{t('inspect')}}</button></td></tr></tbody></table><table role="table" *ngIf="tab==='assets'"><thead><tr><th>{{t('name')}}</th><th>{{t('type')}}</th><th>{{t('owner')}}</th><th>{{t('status')}}</th><th>Justificatifs</th><th>{{t('pending')}}</th></tr></thead><tbody role="rowgroup"><tr role="row" *ngFor="let a of visible"><td role="cell" [attr.data-label]="t('name')"><div class="asset-row-heading">
   <img *ngIf="assetThumbnail(a) as thumbnail" class="asset-row-thumbnail" [src]="thumbnail" alt="" width="96" height="64" loading="lazy" decoding="async" (error)="$any($event.target).hidden = true">
   <div><strong><a [routerLink]="['/platform/admin/assets',a.assetType,a.id]">{{a.name}}</a></strong><small>{{a.id}}</small></div>
 </div><div class="desktop-actions"><ng-container *ngTemplateOutlet="assetActions;context:{$implicit:a,assetId:a.id}"></ng-container></div><details class="mobile-actions"><summary>{{language.currentLanguage==='fr'?'Actions du bien':'Listing actions'}}</summary><ng-container *ngTemplateOutlet="assetActions;context:{$implicit:a,assetId:a.id}"></ng-container></details></td><td role="cell" [attr.data-label]="t('type')">{{ a.assetType | siteText }}</td><td role="cell" [attr.data-label]="t('owner')"><strong>{{ownerName(a.ownerId)}}</strong><small>{{ownerEmail(a.ownerId)||'—'}}</small></td><td role="cell" [attr.data-label]="t('status')"><div class="g2-flags">

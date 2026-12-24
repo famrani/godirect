@@ -1,7 +1,8 @@
-import {MEDIA_ROUTES, mediaObjectUrl} from './media-routes';
+import {uploadPhoto} from './direct-photo-upload';
+import { mediaObjectUrl} from './media-routes';
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { firstValueFrom, timeout } from 'rxjs';
+
 import { StoreDbService, UsersService } from 'godigital-lib';
 import { ResourceContextService } from './resource-context.service';
 
@@ -31,11 +32,7 @@ export class AdminMediaService {
     data.append('resourceType', this.resourceContext.assetType);
     data.append('resourceId', this.resourceContext.assetId);
 
-    return firstValueFrom(this.http.post<AdminMediaUploadResult>(
-      MEDIA_ROUTES.upload,
-      data,
-      { headers: new HttpHeaders({ Authorization: `Bearer ${token}` }) },
-    ).pipe(timeout(60000)));
+    return uploadPhoto(this.http,data,new HttpHeaders({ Authorization: `Bearer ${token}` }));
   }
 
   previewUrl(path: string): string {

@@ -4,6 +4,9 @@ import {siteReturn} from '../../services/site-return';
 import {HttpHeaders as GdHeaders} from '@angular/common/http';
 import {gdPhonePolicy} from '../../services/gd-phone-policy';
 import { ChangeDetectorRef, ElementRef, ViewChild, inject } from '@angular/core';
+import {claim11} from '../../services/preview11';
+import {AssetAccessService as AccountAccess11} from '../../services/asset-access.service';
+import {watchSignupTab} from '../../services/signup-handoff';
 import {signupConfirmation} from '../../services/signup-confirmation';
 import type { AbstractControl, ValidatorFn } from '@angular/forms';
 import {portalFor} from '../../services/portal-policy';
@@ -61,6 +64,15 @@ function signupRule(key:string):ValidatorFn {
   selector: 'app-signup',
   templateUrl: './signup.component.html',
   styleUrls: ['./signup.component.css'],
+  styles:[`
+   :host form input.ng-invalid:not([disabled]),:host form select.ng-invalid:not([disabled]),:host form textarea.ng-invalid:not([disabled]){
+     border:1.5px solid #b42318!important;box-shadow:inset 0 0 0 1px #b42318!important;background-color:#fff6f5!important
+   }
+   :host form input[type=checkbox].ng-invalid:not([disabled]){outline:2px solid #b42318;outline-offset:2px}
+   :host form label:has(input.ng-invalid),:host form label:has(select.ng-invalid),:host .signature11{color:#a32118!important}
+   :host .signature11{display:block;font-size:.9rem;line-height:1.4;margin:.35rem 0;text-transform:none}
+   :host form input.ng-valid + .signature11{display:none}
+  `],
 })
 export class SignupComponent {
  @GdAddressChild(GdAddressComponent) gdAddress7?:GdAddressComponent;
@@ -92,11 +104,11 @@ export class SignupComponent {
     return this.copy('Signature des conditions générales · Retapez votre prénom puis votre nom','Sign the terms · Retype your first and last names');
   }
   get gdSignedInForm():boolean {
-    if(!this.customerRegistration)return true;
+    // All registrations require the full name.
     const field=this.form.get('legalName');
     const norm=(value:unknown)=>String(value??'').normalize('NFC').trim().replace(/\s+/g,' ').replace(/[’ʼ]/g,"'").toLowerCase();
     const first=norm(this.form.get('firstname')?.value),last=norm(this.form.get('lastname')?.value);
-    return this.gdEditedSignature && !!field?.enabled && field.valid && /\p{L}/u.test(first) && /\p{L}/u.test(last) && norm(field.value)===first+' '+last;
+    return (this.customerRegistration?this.gdEditedSignature:field?.dirty===true) && !!field?.enabled && field.valid && /\p{L}/u.test(first) && /\p{L}/u.test(last) && norm(field.value)===first+' '+last;
   }
   gdSignatureInput(event:Event){
     const type=(event as InputEvent).inputType;
@@ -163,11 +175,11 @@ export class SignupComponent {
     return fields.filter(([key])=>this.form.get(key)?.invalid).map(([,fr,en])=>this.copy(fr,en));
   }
   get signatureLabel(){
-    return this.customerRegistration?this.copy('Signature · Retapez votre prénom et votre nom','Signature · Retype your first and last names'):this.legalLabels.name;
+    return this.gdSignaturePrompt;
   }
   private checkSignature():ValidatorFn {
     return control=>{
-      if(!this.customerRegistration||!control.value)return null;
+      if(!control.value)return null; // signupRule handles blank signatures
       const norm=(s:string)=>String(s||'').normalize('NFC').trim().replace(/\s+/g,' ').replace(/[’ʼ]/g,"'").toLowerCase();
       const first=norm(this.form.get('firstname')?.value), last=norm(this.form.get('lastname')?.value);
       return first&&last&&norm(control.value)===first+' '+last?null:{signatureMismatch:true};
@@ -200,7 +212,7 @@ export class SignupComponent {
   this.form.get('role')?.valueChanges.subscribe(()=>{void this.loadLegal();});
   for(const key of ['firstname','lastname']){
     this.form.get(key)?.valueChanges.subscribe(()=>{
-      if(!this.customerRegistration)return;
+      // Name changes invalidate the previous signature for every role.
       this.gdEditedSignature=false;
       this.form.get('legalName')?.reset('',{emitEvent:false});
       this.form.get('acceptTerms')?.reset(false,{emitEvent:false});
@@ -210,7 +222,8 @@ export class SignupComponent {
   if(!this.legalLoad)void this.loadLegal();
   }
 
-  ngOnDestroy(){this.legalLanguageSub?.unsubscribe();this.legalLoad++;}
+  private stopSignupTab=()=>{};
+  ngOnDestroy(){this.stopSignupTab();this.legalLanguageSub?.unsubscribe();this.legalLoad++;}
   socialControl(index: number, key: 'label' | 'url'): FormControl {
     return this.socials.at(index).get(key) as FormControl;
   }
@@ -290,7 +303,7 @@ export class SignupComponent {
   }
 
   @ViewChild('gdSignupDialog',{static:true}) gdSignupDialog!:ElementRef<HTMLDialogElement>;
-  private gdChanges=inject(ChangeDetectorRef);
+  private gdChanges=inject(ChangeDetectorRef);private access11=inject(AccountAccess11);
   private gdPendingTerms='';
   openSuccessModal(message?: string, title = 'Account created successfully') {
     this.successModalTitle = title;
@@ -308,8 +321,8 @@ export class SignupComponent {
     this.gdMailSent=status==='sent';
     const address=String(this.firebaseUser()?.email||'');
     return this.gdMailSent
-      ? this.copy('Un e-mail de vérification a été envoyé'+(address?' à '+address:'')+'. Cliquez sur le lien reçu pour confirmer votre adresse e-mail.',
-                  'A verification email has been sent'+(address?' to '+address:'')+'. Click the link to confirm your email address.')
+      ? this.copy('Un e-mail de vérification a été envoyé'+(address?' à '+address:'')+'. Ouvrez le lien reçu et continuez dans le nouvel onglet. Si celui-ci reste ouvert, vous pourrez le fermer après confirmation.',
+                  'A verification email has been sent'+(address?' to '+address:'')+'. Follow the email link and continue in the new tab. If this tab stays open, you can close it after confirmation.')
       : this.copy('Votre adresse e-mail est déjà vérifiée.','Your email address is already verified.');
   }
   private async gdCheckSignupEmail():Promise<boolean>{
@@ -341,11 +354,11 @@ export class SignupComponent {
     if(this.verificationBusy || !this.showSuccessModal || !await this.gdCheckSignupEmail())return;
 
     if(this.verificationBusy || !this.showSuccessModal)return;
-    this.showSuccessModal = false;
+    this.stopSignupTab();this.showSuccessModal = false;
     this.gdSignupDialog.nativeElement.close();
     if(this.gdPendingTerms){
       const requested=this.route.snapshot.queryParamMap.get('returnUrl');
-      const returnUrl=this.gd8OwnerSignup?'/account/verify-phone?returnUrl=%2Fowner%2Flistings':requested?.startsWith('/account/verify-phone?')?requested:'/account/verify-phone';
+      const returnUrl=this.gd8OwnerSignup?'/account/verify-phone?returnUrl=%2Fowner%2Fdashboard%3FgdAfter%3Dsignup':requested?.startsWith('/account/verify-phone?')?requested:'/account/verify-phone';
       void this.router.navigate(['/account/accept-terms'],{queryParams:{role:this.gdPendingTerms,returnUrl}});
       return;
     }
@@ -360,14 +373,14 @@ export class SignupComponent {
   }
 
   private async openPhoneVerification(emailSent=false) {
-    const originalTarget=this.gd8OwnerSignup?'/owner/listings':this.route.snapshot.queryParamMap.get('returnUrl');
+    const originalTarget=this.gd8OwnerSignup?'/owner/dashboard?gdAfter=signup':this.route.snapshot.queryParamMap.get('returnUrl');
     const requested=!this.gd8OwnerSignup && portalFor(location.hostname)==='asset' && this.customerRegistration
       ? this.gdLocalSignupTarget(originalTarget) : originalTarget;
     if(requested?.startsWith('/account/verify-phone?')&&new URL(requested,location.origin).searchParams.has('customerEntry')){
       await this.router.navigateByUrl(requested,{replaceUrl:true});
       return;
     }
-    const fallback=this.publishIntent?'/owner/listings':'/account/profile';
+    const fallback=this.publishIntent?'/owner/dashboard?gdAfter=signup':'/account/profile';
     const current=this.firebaseUser();
     if(current?.getIdToken){
       try{
@@ -375,7 +388,7 @@ export class SignupComponent {
         const policy=await gdPhonePolicy(this.http,new GdHeaders({Authorization:'Bearer '+token}));
         if(policy.phoneVerificationOptional===true){
           const safe=siteReturn(requested,location.hostname,'/account/profile');
-          const dest=this.gd8OwnerSignup?'/owner/listings':/^\/owner(?:[;/?#]|$)/i.test(safe)?'/locations':safe;
+          const dest=this.gd8OwnerSignup?'/owner/dashboard?gdAfter=signup':/^\/owner(?:[;/?#]|$)/i.test(safe)?'/locations':safe;
           const returnUrl=dest.split(/[?#]/)[0]==='/account/verify-phone'?'/account/profile':dest;
           if(policy.required){
             await this.router.navigate(['/account/verify-phone'],{queryParams:{returnUrl},replaceUrl:true});
@@ -540,8 +553,10 @@ export class SignupComponent {
 
       // 3) save to RTDB
       const gd8Saved=await this.registrationProfile.save(this.gdDirectorySignupData(profile),true);
+      this.access11.setAccountProfile11(uid,profile);
       if(this.gd8OwnerSignup){
         this.gd8ChooseRole(gd8Saved?.role??profile.role);
+        if(this.gd8OwnerSignup)claim11(this.route.snapshot.queryParamMap.get('preview11'),uid);
         emailMessage=await this.gd8SendSignupEmail(user);
       }
       const avatarWarning=await this.saveSelectedAvatar(uid);
@@ -556,6 +571,16 @@ export class SignupComponent {
         [emailMessage,this.emailActionWarning].filter(Boolean).join(' '),
         this.copy('Compte créé','Account created')
       );
+      this.stopSignupTab();
+      this.stopSignupTab=watchSignupTab(uid,()=>this.firebaseUser(),
+        ()=>this.showSuccessModal&&!this.gdPendingTerms&&!this.verificationBusy,
+        ()=>{
+          this.gdMailSent=false;
+          this.verificationRetry=false;
+          this.successModalTitle=this.copy('E-mail confirmé','Email verified');
+          this.successModalMessage=this.copy('Continuez dans le nouvel onglet GoDirect. Vous pouvez fermer celui-ci.','Continue in the new GoDirect tab. You can close this one.');
+          this.gdChanges.markForCheck();
+        });
 
     } catch (e: any) {
       if(!createdUid && ['auth/email-already-in-use','auth/invalid-email','auth/weak-password'].includes(e?.code)){
@@ -636,9 +661,10 @@ export class SignupComponent {
       };
 
       {this.gd8ChooseRole(role);const catalog=await this.legal.catalog(registrationRole(role));
-      if(catalog.bundleHash!==signedCatalog?.bundleHash){await this.router.navigate(['/account/accept-terms'],{queryParams:{role:catalog.role,returnUrl:this.gd8OwnerSignup?'/account/verify-phone?returnUrl=%2Fowner%2Flistings':'/account/verify-phone'}});return;}
+      if(catalog.bundleHash!==signedCatalog?.bundleHash){await this.router.navigate(['/account/accept-terms'],{queryParams:{role:catalog.role,returnUrl:this.gd8OwnerSignup?'/account/verify-phone?returnUrl=%2Fowner%2Fdashboard%3FgdAfter%3Dsignup':'/account/verify-phone'}});return;}
       await this.legal.accept(catalog,v.legalName,v.adultConfirmed);}
-      const savedProfile=await this.registrationProfile.save(this.gdDirectorySignupData(profile));this.gd8ChooseRole(savedProfile?.role??role);this.mainSvc.setLoggedUser(savedProfile);
+      const savedProfile=await this.registrationProfile.save(this.gdDirectorySignupData(profile));this.gd8ChooseRole(savedProfile?.role??role);this.mainSvc.setLoggedUser(savedProfile);this.access11.setAccountProfile11(uid,profile);
+      if(this.gd8OwnerSignup)claim11(this.route.snapshot.queryParamMap.get('preview11'),uid);
       let googleMessage='';
       this.gdMailSent=false;
       this.verificationRetry=false;

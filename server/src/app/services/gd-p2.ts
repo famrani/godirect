@@ -29,7 +29,7 @@ export async function gdStage<T>(res:Response,key:string,job:()=>Promise<T>):Pro
 
 // Older support notifications used UUIDs. Map them to comparable cursors,
 // without changing any stored message key or public message ID.
-export const legacyNotice=(key:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(key);
+export const legacyNotice=(key:string)=>key==='gd-owner-registration'||/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(key);
 export function cursorRank(key:string,message:any):string{
  if(!legacyNotice(key))return key;
  let stamp=Number(message?.createdAt);
@@ -37,7 +37,7 @@ export function cursorRank(key:string,message:any):string{
  const digits='-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz';
  let prefix='';
  for(let i=0;i<8;i++){prefix=digits.charAt(stamp%64)+prefix;stamp=Math.floor(stamp/64);}
- return prefix+key.replace(/-/g,'').slice(0,12);
+ return prefix+(key==='gd-owner-registration'?'gdOwnerReg01':key.replace(/-/g,'').slice(0,12));
 }
 export function orderedSupport(values:any){
  const rank=(k:string)=>cursorRank(k,values[k]);

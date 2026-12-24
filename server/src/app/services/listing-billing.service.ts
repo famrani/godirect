@@ -1,3 +1,7 @@
+import {gdSidebarTotals} from './gd-sidebar-totals.js';
+import {gdPublicAddress} from './gd-public-contact-address.js';
+import {gdIdGatePath} from './owner-identity.service.js';
+import {createHash as gd8wHash} from 'node:crypto';
 import {gd8tWrite} from './gd-publication-write.js';
 import {gdPostalOk} from './gd-postcodes.js';
 import {gdActiveTypes} from './asset-paths.service.js';
@@ -60,6 +64,96 @@ export const listingSchema=z.object({terms:gdTerms.optional(),assetType:z.enum(A
  if(value.depositType==='percentage'&&value.depositPercent>100)ctx.addIssue({code:z.ZodIssueCode.custom,path:['depositPercent'],message:'Maximum 100%'});if(!gdPostalOk(value.location,true))ctx.addIssue({code:z.ZodIssueCode.custom,path:['location','postcode'],message:'Code postal et commune incompatibles.'});if(['parking','pool','property'].includes(value.assetType)){for(const key of ['city','country'] as const)if(!value.location[key])ctx.addIssue({code:z.ZodIssueCode.custom,path:['location',key],message:'Localisation requise pour ce type de bien.'});}});
 const objId=(v:any)=>typeof v==='string'?v:v?.id;
 const fail=(s:number,m:string)=>Object.assign(new Error(m),{status:s});
+function gdSlug11o(host:string,value:string):string{
+ const mode=godirectHostnameMode(host);
+ if(!mode||!value)return value;
+ const slug=mode==='test'&&godirectHostnameMode(value+'.godirect.fr')!=='test'?value+'-test':value;
+ if(!validPrefix(value)||!validPrefix(slug))throw fail(400,'invalid_asset_prefix');
+ if(godirectHostnameMode(slug+'.godirect.fr')!==mode)throw fail(400,'site_prefix_environment_mismatch');
+ return slug;
+}
+// Focus 9a. Archive the canonical listing first. No transaction on the database root.
+async function gd9aArchive(store:FirebaseService,t:string,id:string,uid:string,original:any,body:any){
+ const db=store.db,path=assetPath(t,id),ref=db.ref(path),token=randomUUID();
+ const read=async(k:string)=>(await db.ref(k).get()).val();
+ const changed=()=>fail(409,'listing_changed_reload_required');
+ const cut=(e:any)=>[e?.code,e?.message].some(x=>/^disconnect(ed)?$/i.test(String(x)));
+ const archived=(v:any)=>v?.ownerId===uid&&v.deletedAt&&v.status==='archived'&&v.enabled===false&&v.published===false;
+ const clean=(v:any)=>{const a={...v};delete a.gd9aLock;return a;};
+ const stamp=(v:any)=>listingImpact(clean(v),null,null,null,t,id).revision;
+ const signature=stamp(original);
+ const finish=async(v:any)=>{
+  if(!archived(v))throw changed();
+  if(t==='boat'){
+   const key='bnFleet/boat/'+id;
+   const safe=(b:any)=>!b||b.active===false;
+   try{
+    const b=await read(key);
+    if(!safe(b)){
+     const tx=await db.ref(key).transaction((row:any)=>{
+      if(!row)return null;
+      if(row.ownerId&&row.ownerId!==uid||row.assetId&&row.assetId!==id||row.boatId&&row.boatId!==id)return;
+      return {...row,active:false};
+     },undefined,false);
+     if(!tx.committed||!safe(tx.snapshot.val()))throw changed();
+    }
+   }catch(e:any){
+    let verified=false;
+    if(cut(e))try{verified=safe(await read(key));}catch{}
+    if(!verified){
+     console.warn('[GoDirect 9a] fleet sync pending');
+     throw fail(503,'listing_archived_fleet_pending');
+    }
+   }
+  }
+  return {ok:true,archived:true,prefix:v.prefix||null};
+ };
+ if(original.ownerId!==uid)throw fail(403,'owner_required');
+ if(archived(original))return finish(original);
+ if(original.deletedAt)throw changed();
+ if(!body.acknowledgeReservations)throw fail(409,'reservations_acknowledgement_required');
+ const until=Date.now()+60000;
+ let phase='lock',release=false;
+ try{
+  const lock=await ref.transaction((v:any)=>{
+   if(!v)return null;
+   if(v.ownerId!==uid||v.deletedAt||v.gd9aLock?.until>Date.now()||Date.now()>=until||stamp(v)!==signature)return;
+   return {...v,gd9aLock:{token,until}};
+  },undefined,false);
+  const locked=lock.snapshot.val();
+  if(!lock.committed||locked?.gd9aLock?.token!==token){
+   if(archived(locked))return finish(locked);
+   throw changed();
+  }
+  release=true;phase='impact';
+  const [bookings,legacy,billing]=await Promise.all([read('bookings/'+t+'/'+id),t==='boat'?read('bnBookings'):null,read('listingBilling/'+t+'/'+id)]);
+  if(listingImpact(original,bookings,legacy,billing,t,id).revision!==body.revision)throw changed();
+  phase='archive';
+  const at=new Date().toISOString();
+  const tx=await ref.transaction((v:any)=>{
+   if(!v)return null;
+   if(v.ownerId!==uid||v.deletedAt||v.gd9aLock?.token!==token||Date.now()>=until||stamp(v)!==signature)return;
+   return {...clean(v),enabled:false,published:false,status:'archived',deletedAt:at,deletedBy:uid,updatedAt:at};
+  },undefined,false);
+  if(!tx.committed||!archived(tx.snapshot.val()))throw changed();
+  release=false;
+  return finish(tx.snapshot.val());
+ }catch(e:any){
+  if(!cut(e))throw e;
+  console.warn('[GoDirect 9a] archive interrupted',phase);
+  let current:any;
+  try{current=await read(path);}catch{}
+  if(archived(current)){release=false;return finish(current);}
+  if(current?.gd9aLock?.token===token)release=true;
+  throw fail(503,'listing_archive_uncertain');
+ }finally{
+  if(release)try{
+   await ref.child('gd9aLock').transaction((v:any)=>v===null||v?.token===token?null:undefined,undefined,false);
+  }catch{console.warn('[GoDirect 9a] lock expires automatically');}
+ }
+}
+// END Focus 9a
+
 export function paidEntitlement(e:any,now=Date.now()):boolean{return !!e&&e.mode===billingMode()&&(e.waived===true||!!tariff(e.plan,'boat')&&e.status==='active'&&e.paid===true&&Number(e.paidUntil)*1000>now);}
 export function billingMode():string{return String(process.env.STRIPE_BILLING_SECRET_KEY||process.env.STRIPE_SECRET_KEY||'').startsWith('sk_live_')?'live':'test';}
 export async function listingPublicationIssue(store:FirebaseService,type:string,id:string,a:any,
@@ -108,22 +202,33 @@ export class ListingBillingService{
  adminPrefixes=async(req:Request,res:Response)=>this.prefixOptions(req,res,true);
  private origin(){const raw=process.env.BILLING_RETURN_URL||process.env.FRONTEND_URL;if(!raw)throw fail(503,'billing_return_url_required');const url=new URL(raw);if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw fail(503,'invalid_billing_return_url');return url.origin;}
  assignPrefix=async(req:Request,res:Response)=>{
-  const {u,t,id}=await this.owned(req);const prefix=String(req.body?.prefix||'');if(!validPrefix(prefix))throw fail(400,'invalid_asset_prefix');let reason='asset_prefix_unavailable';
-  const result=await this.store.db.ref().transaction((root:any)=>{if(root===null)return null;const asset=root.assets?.[t]?.[id];if(!asset||asset.ownerId!==u.uid){reason='owner_required';return;}if(asset.deletedAt){reason='listing_archived';return;}if(!applyPrefixChange(root,prefix,t,id,u.uid))return;return root;},undefined,false);
+  const {u,t,id}=await this.owned(req);const prefix=gdSlug11o(req.hostname,String(req.body?.prefix||''));if(!validPrefix(prefix))throw fail(400,'invalid_asset_prefix');let reason='asset_prefix_unavailable';
+  const result=await (this.store.gd9Root?.('listing-billing.service.ts:115')??this.store.db.ref()).transaction((root:any)=>{if(root===null)return null;const asset=root.assets?.[t]?.[id];if(!asset||asset.ownerId!==u.uid){reason='owner_required';return;}if(asset.deletedAt){reason='listing_archived';return;}if(!applyPrefixChange(root,prefix,t,id,u.uid))return;return root;},undefined,false);
   if(!result.committed||result.snapshot.child('assetPrefixes/'+prefix).val()?.assetId!==id)throw fail(reason==='owner_required'?403:409,reason);return res.json({prefix});
  };
  prefixes=async(req:Request,res:Response)=>this.prefixOptions(req,res);
- private async prefixOptions(req:Request,res:Response,administration=false){await this.user(req);const q=String(req.query.q||'');if(q.length>120)throw fail(400,'invalid_asset_prefix');let scope: {assetType:string;assetId:string}|undefined;if(administration){const {t,id}=await this.editable(req,true);scope={assetType:t,assetId:id};}else if(req.query.type||req.query.id){const {t,id}=await this.owned(req,{t:String(req.query.type||''),id:String(req.query.id||'')});scope={assetType:t,assetId:id};}const root=await readBranches(this.store,['assets','assetPrefixes','bnFleet','resources']);res.setHeader('Cache-Control','no-store');const query=normalizePrefix(q);const valid=validPrefix(query);const taken=prefixTaken(root,query,scope);return res.json({query,available:valid&&!taken,reason:!valid?'invalid':taken?'taken':null,suggestions:prefixSuggestions(root,q,scope)});};
+ private async prefixOptions(req:Request,res:Response,administration=false){await this.user(req);const q=String(req.query.q||'');if(q.length>120)throw fail(400,'invalid_asset_prefix');let scope: {assetType:string;assetId:string}|undefined;if(administration){const {t,id}=await this.editable(req,true);scope={assetType:t,assetId:id};}else if(req.query.type||req.query.id){const {t,id}=await this.owned(req,{t:String(req.query.type||''),id:String(req.query.id||'')});scope={assetType:t,assetId:id};}const root=await readBranches(this.store,['assets','assetPrefixes','bnFleet','resources']);res.setHeader('Cache-Control','no-store');const raw11o=normalizePrefix(q);
+ if(!validPrefix(raw11o)||q.length>63)return res.json({query:raw11o,available:false,reason:'invalid',suggestions:[]});
+ const query=gdSlug11o(req.hostname,raw11o);const valid=validPrefix(query);const taken=prefixTaken(root,query,scope);return res.json({query,available:valid&&!taken,reason:!valid?'invalid':taken?'taken':null,suggestions:prefixSuggestions(root,query,scope).filter(v=>!godirectHostnameMode(req.hostname)||godirectHostnameMode(v+'.godirect.fr')===godirectHostnameMode(req.hostname))});};
  siteSettings=async(req:Request,res:Response)=>{const u=await this.user(req);res.setHeader('Cache-Control','no-store');
+ if(req.method==='GET'&&req.query.gdSidebar==='1'){
+  const moderation=(await this.store.db.ref('siteModeration/'+u.uid).once('value')).val();
+  return res.json({gdSidebar:gdSidebarTotals('sites',{moderation},u.uid)});
+ }
+
+ if(req.method==='PUT'&&Object.prototype.hasOwnProperty.call(req.body||{},'checkAddress')){
+  const {checkAddress}=z.object({checkAddress:z.string().trim().min(1).max(300)}).strict().parse(req.body);
+  return res.json({verifiedAddress:await gdPublicAddress(checkAddress)});
+ }
  if(req.method==='PUT'&&Object.prototype.hasOwnProperty.call(req.body||{},'prefix')){
-  const {prefix}=z.object({prefix:z.string().trim().toLowerCase().max(63)}).strict().parse(req.body);
+  const prefix=gdSlug11o(req.hostname,z.object({prefix:z.string().trim().toLowerCase().max(63)}).strict().parse(req.body).prefix);
   if(!validPrefix(prefix))throw fail(400,'invalid_asset_prefix');
   const currentMode=godirectHostnameMode(req.get('host')||'');
   if(currentMode&&godirectHostnameMode(prefix+'.godirect.fr')!==currentMode)throw fail(400,'site_prefix_environment_mismatch');
   return res.json(await submitSite(this.store,u.uid,'prefix',prefix));
  }
  if(req.method==='PUT'&&req.body?.home){const home=z.object({title:z.string().trim().max(100),intro:z.string().trim().max(2500),coverImage:z.string().max(450000).regex(/^(?:data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2})?$/).optional()}).parse(req.body.home);return res.json(await submitSite(this.store,u.uid,'home',home));}
- if(req.method==='PUT'){const contact=z.object({email:z.union([z.literal(''),z.string().email().max(254)]),phone:z.string().max(40).regex(/^[+0-9 ().-]*$/),address:z.string().max(300)}).parse(req.body);return res.json(await submitSite(this.store,u.uid,'contact',contact));}
+ if(req.method==='PUT'){const contact=z.object({email:z.union([z.literal(''),z.string().email().max(254)]),phone:z.string().max(40).regex(/^[+0-9 ().-]*$/),address:z.string().max(300)}).parse(req.body);contact.address=await gdPublicAddress(contact.address);return res.json(await submitSite(this.store,u.uid,'contact',contact));}
  const root=await readBranches(this.store,['assets','assetPrefixes','bnFleet','resources','owners/'+u.uid,'siteModeration/'+u.uid]);root.owners={[u.uid]:root['owners/'+u.uid]};root.siteModeration={[u.uid]:root['siteModeration/'+u.uid]};return res.json({prefix:ownerSitePrefix(root,u.uid),canEditPrefix:ASSET_TYPES.some(type=>Object.values<any>(root?.assets?.[type]||{}).some(asset=>asset?.ownerId===u.uid&&!asset.deletedAt)),...siteEditor(root,u.uid)});};
  plans=async(_req:Request,res:Response)=>res.json({mode:billingMode(),ownerMode:ownerStripeTestMode()?'test':'live',currency:'EUR',interval:'year',taxBehavior:'inclusive',prices:ANNUAL_PRICES});
  list=async(req:Request,res:Response)=>{
@@ -132,6 +237,18 @@ export class ListingBillingService{
   const all=await ownerAssets(this.store,u.uid);
   const items=ASSET_TYPES.flatMap(t=>Object.entries<any>(all[t]||{})
    .filter(([,a])=>a&&!a.deletedAt&&a.ownerId===u.uid).map(([id,a])=>({t,id,a})));
+  if(req.query.gdSidebar==='1'){
+   const read=async(path:string)=>(await this.store.db.ref(path).once('value')).val();
+   const catalog=await read('publicContent/documentRequirements');
+   const entries:any[]=[];
+   for(let i=0;i<items.length;i+=6){
+    entries.push(...await Promise.all(items.slice(i,i+6).map(async({t,id,a})=>{
+     const [record,docs]=await Promise.all([read('listingModeration/'+t+'/'+id),read('assetDocuments/'+t+'/'+id)]);
+     return {...a,moderation:moderationView(a,record),documents:documentSummary(catalog,t,u.uid,docs)};
+    })));
+   }
+   return res.json({gdSidebar:gdSidebarTotals('assets',entries,u.uid)});
+  }
   if(req.query.view==='workspace')return res.json(items.map(({t,id,a})=>({
    id,assetType:t,ownerId:u.uid,name:a.name,coverImage:a.media?.cover||a.media?.hero||a.media?.gallery?.[0]||a.coverImage||null
   })));
@@ -182,18 +299,17 @@ export class ListingBillingService{
  };
  create=async(req:Request,res:Response)=>{const u=await this.user(req);
  const gdEvidence=await new OwnerIdentityService(this.store).publicationEvidence(u.uid);
- let gdBlocked=false;
- const {gd8tIntent:gd8tChoice,...gd8tBody}=req.body||{};
+ const {gd8wRequest,gd8tIntent:gd8tChoice,...gd8tBody}=req.body||{};
  if(gd8tChoice!==undefined&&typeof gd8tChoice!=='boolean')throw fail(400,'invalid_publication');
  const p=listingSchema.parse(gd8tBody);
  if(p.terms?.enabled&&!splitEnabled('',100))throw fail(409,'booking_offer_not_enabled');
  if(!gdActiveTypes.includes(p.assetType))throw fail(400,'inactive_asset_type');
- if(p.photos?.length)throw fail(400,'photo_upload_requires_asset');const prefix=p.prefix||'';const id=`${p.assetType}-${randomUUID()}`;const a={prefix,id,ownerId:u.uid,assetType:p.assetType,name:p.name,headline:p.headline,description:p.description,location:p.location,pricing:p.pricing,properties:p.properties,media:{gallery:[]},paymentPolicy:{...(p.terms?{terms:p.terms}:{}),fullRefundNoticeHours:p.fullRefundNoticeHours??0,bookingDeposit:{type:p.depositType,value:p.depositPercent},securityDeposit:{type:'fixed',value:p.securityDeposit}},enabled:true,published:false,gd8tIntent:req.body?.gd8tIntent===true,ownerIdentityRequired:true,status:'active',createdAt:new Date().toISOString()};const updates:any={[assetPath(p.assetType,id)]:a,[`owners/${u.uid}/uid`]:u.uid,[`owners/${u.uid}/status`]:'active',[`owners/${u.uid}/assetIds/${id}`]:true,[`backendusers/${u.uid}/roles/assetOwner`]:true};if(p.assetType==='boat'){updates[`bnFleet/boat/${id}`]={boatId:id,assetId:id,assetType:'boat',ownerId:u.uid,boatName:p.name,boatType:p.properties.boatType||'Bateau',active:true,shortDescription:p.description,maxGuests:p.properties.capacity||1};updates[`siteContent/boat/${id}/fr`]={brand:{name:p.name},boatPage:{title:p.name,description:p.description},homePage:{hero:{title:p.name,description:p.description}}};}const result=await this.store.db.ref().transaction((root:any)=>root===null?null:(()=>{
- gdBlocked=!gdCanCreate(root,u.uid,gdEvidence);
- if(gdBlocked)return;
- const next=applyCreation(root,updates,prefix,p.assetType,id,u.uid);if(next){queueNotification(next,{key:id,kind:'asset.created',type:p.assetType,assetId:id,ownerId:u.uid});}return next;})(),undefined,false);
- if(gdBlocked)throw fail(403,'owner_creation_identity_required');
- const saved=result.snapshot.child('assets/'+p.assetType+'/'+id).val();if(!result.committed||saved?.ownerId!==u.uid)throw fail(409,'asset_prefix_unavailable');return res.status(201).json({...saved,moderation:{status:'draft',reason:''},public:false});};
+ if(p.photos?.length)throw fail(400,'photo_upload_requires_asset');const prefix=gdSlug11o(req.hostname,p.prefix||'');const key=gd8wRequest??randomUUID();
+ if(typeof key!=='string'||!/^[a-f0-9-]{36}$/i.test(key))throw fail(400,'invalid_listing_request');
+ const token=gd8wHash('sha256').update(JSON.stringify([u.uid,key])).digest('hex');
+ const id=p.assetType+'-'+token.slice(0,32).replace(/^(........)(....)(....)(....)(.*)$/,'$1-$2-$3-$4-$5');
+ const a={prefix,id,ownerId:u.uid,assetType:p.assetType,name:p.name,headline:p.headline,description:p.description,location:p.location,pricing:p.pricing,properties:p.properties,media:{gallery:[]},paymentPolicy:{...(p.terms?{terms:p.terms}:{}),fullRefundNoticeHours:p.fullRefundNoticeHours??0,bookingDeposit:{type:p.depositType,value:p.depositPercent},securityDeposit:{type:'fixed',value:p.securityDeposit}},enabled:true,published:false,gd8tIntent:req.body?.gd8tIntent===true,ownerIdentityRequired:true,status:'active',createdAt:new Date().toISOString()};const updates:any={[assetPath(p.assetType,id)]:a,[`owners/${u.uid}/uid`]:u.uid,[`owners/${u.uid}/status`]:'active',[`owners/${u.uid}/assetIds/${id}`]:true,[`backendusers/${u.uid}/roles/assetOwner`]:true};if(p.assetType==='boat'){updates[`bnFleet/boat/${id}`]={boatId:id,assetId:id,assetType:'boat',ownerId:u.uid,boatName:p.name,boatType:p.properties.boatType||'Bateau',active:true,shortDescription:p.description,maxGuests:p.properties.capacity||1};updates[`siteContent/boat/${id}/fr`]={brand:{name:p.name},boatPage:{title:p.name,description:p.description},homePage:{hero:{title:p.name,description:p.description}}};}const saved=await gd8wCreate(this.store,u.uid,gdEvidence,p.assetType,id,prefix,updates);
+ return res.status(201).json({...saved,moderation:{status:'draft',reason:''},public:false});};
  impact=async(req:Request,res:Response)=>this.listingEditImpact(req,res);
  private async listingEditImpact(req:Request,res:Response,administration=false){const {t,id,a}=await this.editable(req,administration);const [b,old,billing]=await Promise.all([this.store.db.ref(`bookings/${t}/${id}`).once('value'),this.store.db.ref(t==='boat'?'bnBookings':`bookings/${t}/${id}`).once('value'),this.store.db.ref(`listingBilling/${t}/${id}`).once('value')]);return res.json(listingImpact(a,b.val(),t==='boat'?old.val():{},billing.val(),t,id));};
  edit=async(req:Request,res:Response)=>this.mutateListing(req,res,false);
@@ -201,11 +317,11 @@ export class ListingBillingService{
  private async mutateListing(req:Request,res:Response,remove:boolean,administration=false){
   const {u,t,id,a:original}=await this.editable(req,administration);
   const body=z.object({revision:z.string().regex(/^[a-f0-9]{64}$/),acknowledgeReservations:z.boolean(),listing:z.unknown().optional()}).parse(req.body);
+  if(remove&&!administration)return res.json(await gd9aArchive(this.store,t,id,u.uid,original,body));
   const p=remove?null:listingSchema.parse(body.listing);if(p?.terms?.enabled&&!splitEnabled('',100))throw fail(409,'booking_offer_not_enabled');
   if(p&&p.assetType!==t)throw fail(400,'asset_type_immutable');
   const now=new Date().toISOString(),saveId=randomUUID(),gd8nListingKey=this.store.db.ref('messageMessages').push().key!;let reason='listing_changed_reload_required';
-  // One atomic decision covers asset, both booking stores and billing. Concurrent booking writes retry this transaction.
-  const result=await this.store.db.ref().transaction((root:any)=>{
+  const change=(root:any)=>{
    if(root===null)return null;
    if(administration&&!platformManagement(root,u.uid,u)){reason='platform_admin_required';return;}
    const a=root.assets?.[t]?.[id];if(!a||a.ownerId!==(administration?original.ownerId:u.uid)){reason='owner_required';return;}
@@ -216,7 +332,8 @@ export class ListingBillingService{
    if((impact.active>0||(remove&&impact.subscriptionContinues))&&!body.acknowledgeReservations){reason='reservations_acknowledgement_required';return;}
    if(p?.prefix&&p.prefix!==a.prefix){
     if(!validPrefix(p.prefix)){reason='invalid_asset_prefix';return;}
-    if(!applyPrefixChange(root,p.prefix,t,id,a.ownerId)){reason='asset_prefix_unavailable';return;}
+    const scoped11o=gdSlug11o(req.hostname,p.prefix);
+    if(!applyPrefixChange(root,scoped11o,t,id,a.ownerId)){reason='asset_prefix_unavailable';return;}
    }
    if(remove){root.assets[t][id]={...a,published:false,enabled:false,status:'archived',deletedAt:now,deletedBy:u.uid,updatedAt:now};}
    else if(p){root.assets[t][id]={...a,name:p.name,headline:p.headline,description:p.description,location:{...(a.location||{}),...p.location},pricing:{...(a.pricing||{}),...p.pricing},properties:{...(a.properties||{}),...p.properties},paymentPolicy:{...(a.paymentPolicy||{}),...(p.terms?{terms:p.terms}:{}),...(p.fullRefundNoticeHours!==undefined?{fullRefundNoticeHours:p.fullRefundNoticeHours}:{}),bookingDeposit:{...(a.paymentPolicy?.bookingDeposit||{}),type:p.depositType,value:p.depositPercent},securityDeposit:{...(a.paymentPolicy?.securityDeposit||{}),type:'fixed',value:p.securityDeposit}},updatedAt:now};}
@@ -226,7 +343,14 @@ export class ListingBillingService{
    if(administration){root.managementAudit??={};root.managementAudit[randomUUID()]={action:'listing.edit',actorId:u.uid,ownerId:a.ownerId,assetType:t,assetId:id,at:now};}
    
    return root;
-  },undefined,false);
+  };
+  // Only finalize a fresh, unpublished owner draft here. Keep normal edit/delete checks.
+  if(!administration&&!remove&&original.gd8wDraft===true&&!original.published){
+   const outcome=await gd8tWrite(this.store,t,id,change,undefined,true);
+   if(!outcome.committed)throw fail(reason==='owner_required'?403:409,reason);
+   return res.json({ok:true,archived:false,prefix:outcome.snapshot.val().assets[t][id].prefix||null});
+  }
+  const result=await (this.store.gd9Root?.('listing-billing.service.ts:237')??this.store.db.ref()).transaction(change,undefined,false);
   if(!result.committed||!result.snapshot.child('assets/'+t+'/'+id).val())throw fail(reason==='owner_required'?403:409,reason);
   return res.json({ok:true,archived:remove,prefix:result.snapshot.child('assets/'+t+'/'+id).val()?.prefix||null});
  }
@@ -316,4 +440,81 @@ function gd8ListingReview(root:any,before:any,t:string,id:string,actor:string,no
  if(!prev||!queueListingUpdate(root,before,asset,t,id,actor,saveId))
    queueNotification(root,{key:revision,kind:'listing.pending',type:t,assetId:id,ownerId:asset.ownerId,actorId:actor});
  reviewMessage(root,t,id,actor,'Annonce à modérer · Texte et photos · '+String(asset.name||id).slice(0,120),noticeKey);
+}
+
+// Serialize creation for this owner across app instances. No transaction at /.
+async function gd8wCreate(store:any,uid:string,evidence:any,t:string,id:string,prefix:string,updates:any){
+ const db=store.db,path=assetPath(t,id),lease=db.ref('gdListingCreateLocks/'+uid),nonce=randomUUID();
+ const read=async(k:string)=>(await db.ref(k).once('value')).val();
+ let held=false;
+ const replay=(a:any)=>{
+  if(a.ownerId!==uid||a.gd8wDraft!==true||a.deletedAt||a.published)throw fail(409,'listing_changed_reload_required');
+  return a;
+ };
+ try{
+  const lock=await lease.transaction((v:any)=>!v||v.until<Date.now()?{nonce,until:Date.now()+90000}:undefined,undefined,false);
+  if(!lock.committed)throw fail(409,'listing_create_busy');
+  held=true;
+  const old=await read(path);
+  if(old)return replay(old);
+  const root:any={};
+  const context=['backendusers/'+uid,ownerIdentityPath(uid),gdIdGatePath()+'/'+uid,'owners/'+uid+'/sitePrefix'];
+  const load=async(k:string)=>{
+   const value=await read(k),parts=k.split('/'),last=parts.pop()!;
+   parts.reduce((obj:any,field:string)=>obj[field]??={},root)[last]=value;
+  };
+  await Promise.all([...context,'assetPrefixes','assets','bnFleet','resources'].map(load));
+  if(!gdCanCreate(root,uid,evidence))throw fail(403,'owner_creation_identity_required');
+  const pendingAlias=validPrefix(prefix)?root.assetPrefixes?.[prefix]:null;
+  // A prior connection loss may have left an alias reserved without the draft.
+  // Only the original owner may finish that claim.
+  if(pendingAlias?.gd8wPending===true&&pendingAlias.ownerId===uid&&
+     !root.assets?.[pendingAlias.assetType]?.[pendingAlias.assetId]&&!root.owners[uid].sitePrefix){
+   root.owners[uid].sitePrefix=prefix;
+  }
+  if(pendingAlias?.ownerId===uid&&pendingAlias.assetId===id&&!root.assets?.[t]?.[id]){
+   root.owners[uid].sitePrefix ||= prefix;
+  }
+  const current=ownerSitePrefix(root,uid);
+  const chosen=current||prefix;
+  if(process.env.FIREBASE_WEB_CONFIG_FILE&&godirectHostnameMode(chosen+'.godirect.fr')!==process.env.STRIPE_OWNER_MODE)
+   throw fail(409,'site_prefix_environment_mismatch');
+  if(!validPrefix(chosen)||(!current&&prefixTaken(root,chosen)))throw fail(409,'asset_prefix_unavailable');
+  const alias='assetPrefixes/'+chosen;
+  const existing=root.assetPrefixes?.[chosen];
+  const initialPrefix=await read('owners/'+uid+'/sitePrefix');
+  if(initialPrefix&&initialPrefix!==chosen)throw fail(409,'listing_changed_reload_required');
+  if(existing&&existing.ownerId!==uid)throw fail(409,'asset_prefix_unavailable');
+  if(!applyCreation(root,updates,chosen,t,id,uid))throw fail(409,'asset_prefix_unavailable');
+  const asset=root.assets[t][id];
+  if(asset.prefix!==chosen||asset.ownerId!==uid)throw fail(409,'asset_prefix_unavailable');
+  updates[path]={...asset,gd8wDraft:true};
+  updates['owners/'+uid+'/sitePrefix']=chosen;
+  const events:any={};
+  queueNotification(events,{key:id,kind:'asset.created',type:t,assetId:id,ownerId:uid});
+  for(const branch of ['notificationEvents','notificationQueue','notificationPushQueue'])
+   for(const [k,v] of Object.entries(events[branch]||{}))updates[branch+'/'+k]=v;
+  await Promise.all(context.slice(0,3).map(load));
+  if(!gdCanCreate(root,uid,evidence))throw fail(403,'owner_creation_identity_required');
+  if(!existing){
+   const claim=await db.ref(alias).transaction((v:any)=>v==null?{assetType:t,assetId:id,ownerId:uid,gd8wPending:true}:undefined,undefined,false);
+   if(!claim.committed)throw fail(409,'asset_prefix_unavailable');
+  }
+  const [reservation,ownerLock,previous]=await Promise.all([read(alias),read('gdListingCreateLocks/'+uid),read(path)]);
+  if(previous)return replay(previous);
+  if(reservation?.ownerId!==uid||ownerLock?.nonce!==nonce||ownerLock.until<=Date.now())throw fail(409,'listing_changed_reload_required');
+  if(reservation.gd8wPending===true){
+   if(await read(assetPath(reservation.assetType,reservation.assetId)))throw fail(409,'listing_changed_reload_required');
+   updates[alias]={assetType:t,assetId:id,ownerId:uid};
+  }
+  await db.ref().update(updates);
+  return updates[path];
+ }catch(e:any){
+  if(![e?.code,e?.message].some(x=>/^disconnect(ed)?$/i.test(String(x))))throw e;
+  const saved=await read(path).catch(()=>null);
+  if(saved)return replay(saved);
+  throw fail(503,'listing_save_uncertain');
+ }finally{
+  if(held)await lease.transaction((v:any)=>v?.nonce===nonce?null:undefined,undefined,false).catch(()=>console.warn('[GoDirect 8w] lease expiry pending'));
+ }
 }

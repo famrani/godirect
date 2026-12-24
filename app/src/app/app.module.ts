@@ -1,3 +1,4 @@
+import {Install11jComponent} from './workspace/install11j.component';
 import {AccessNoticeComponent} from './access-notice.component';
 import {SharedHeaderComponent} from './layout/platform-layout/shared-header.component';
 import {PlatformLayoutComponent} from './layout/platform-layout/platform-layout.component';
@@ -59,7 +60,7 @@ import { OwnerPaymentsComponent } from './owner-payments.component';
 
 @NgModule({
   declarations: [PortalHomeComponent, ResourceDashboardComponent, ResourceListComponent, OwnerPaymentsComponent, AppComponent, Page404Component],
-  imports: [AccessNoticeComponent,LegacyRouteRedirectComponent,SiteManagementComponent,SharedHeaderComponent,PlatformLayoutComponent,RentalHistoryComponent,MessageNotificationsComponent,OwnerListingsComponent,ReleaseFooterComponent,
+  imports: [Install11jComponent,AccessNoticeComponent,LegacyRouteRedirectComponent,SiteManagementComponent,SharedHeaderComponent,PlatformLayoutComponent,RentalHistoryComponent,MessageNotificationsComponent,OwnerListingsComponent,ReleaseFooterComponent,
     ResourceRoutePipe,
     PlatformAdminComponent,
     OwnerDashboardComponent,ConciergeComponent,HomeRolesComponent,OwnerSitePromoComponent,

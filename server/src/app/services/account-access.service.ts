@@ -1,3 +1,5 @@
+import {gdPurge} from './gd-purge.js';
+import {gdSidebarTotals} from './gd-sidebar-totals.js';
 import {gd8tWrite} from './gd-publication-write.js';
 import {reviewMessage as gd8nReviewMessage} from './site-review.js';
 import {gdPostalOk} from './gd-postcodes.js';
@@ -96,7 +98,7 @@ export class AccountAccessService {
     const owner=role==='assetOwner'||profile.roles?.assetOwner===true||ASSET_TYPES.some(t=>Object.values<any>(assets[t]||{}).some(a=>a?.ownerId===user.uid));
     const roles=[...(platformAdmin?['admin']:[]),...(delegated.length?['concierge']:[]),...(owner?['assetOwner']:[]),'customer'];
     const accountRoles={uid:user.uid,roles,primaryRole:roles[0],delegatedAssetCount:delegated.length};
-    res.setHeader('Cache-Control','no-store');return res.json({phonePolicy,accountRoles,ownsSite,conciergePermissions:Object.fromEntries(['content','bookings','customers','payments'].map(p=>[p,delegated.some(a=>a.permissions?.[p]===true)])),isConcierge:delegated.length>0,delegatedAssetCount:delegated.length,managementPermissions,uid:user.uid,displayName:String(profile.displayName||[profile.firstname||profile.firstName,profile.lastname||profile.lastName].filter(Boolean).join(' ')||profile.name||profile.username||user.name||user.email||''),role,platformAdmin,ownsAsset,isAssetOwner:role==='assetOwner'||profile.roles?.assetOwner===true||ownsAsset||ASSET_TYPES.some(t=>Object.values<any>(assets[t]||{}).some(a=>a?.ownerId===user.uid)),scope:type&&id?`${type}/${id}`:''});
+    res.setHeader('Cache-Control','no-store');return res.json({phonePolicy,accountRoles,ownsSite,conciergePermissions:Object.fromEntries(['content','bookings','customers','payments'].map(p=>[p,delegated.some(a=>a.permissions?.[p]===true)])),isConcierge:delegated.length>0,delegatedAssetCount:delegated.length,managementPermissions,uid:user.uid,accountName11:[profile.firstname||profile.firstName,profile.lastname||profile.lastName].map(x=>String(x||'').trim()).filter(Boolean).join(' '),displayName:String(profile.displayName||[profile.firstname||profile.firstName,profile.lastname||profile.lastName].filter(Boolean).join(' ')||profile.name||profile.username||user.name||user.email||''),role,platformAdmin,ownsAsset,isAssetOwner:role==='assetOwner'||profile.roles?.assetOwner===true||ownsAsset||ASSET_TYPES.some(t=>Object.values<any>(assets[t]||{}).some(a=>a?.ownerId===user.uid)),scope:type&&id?`${type}/${id}`:''});
   };
   gdDecideSite=async(req:Request,res:Response)=>{
     const u=await this.identity(req),p=(await this.store.db.ref('backendusers/'+u.uid).once('value')).val();
@@ -136,6 +138,12 @@ export class AccountAccessService {
 gdOperations=async(req:Request,res:Response)=>{
    const u=await this.identity(req),profile=(await this.store.db.ref('backendusers/'+u.uid).once('value')).val();
    if(!platformAdministrator(u,profile))throw fail(403,'platform_admin_required');
+   if(['purgePreview','purgeConfirm','purgeRetry','itemList','itemPreview','itemConfirm','itemRetry'].includes(req.body?.action)){
+     res.setHeader('Cache-Control','no-store');
+     const actor=await this.verifiedChargeAdmin(req);
+     if(actor!==u.uid)throw fail(403,'platform_admin_required');
+     return res.json(await gdPurge(this.store,u,req.body));
+   }
    if(req.body?.action==='gdIdGate'){
      const {uid,active,note,version}=req.body;
      if(typeof uid!=='string'||!uid||uid.length>128||/[.#$\[\]\/\x00-\x1f\x7f]/.test(uid)||uid===u.uid||
@@ -143,7 +151,7 @@ gdOperations=async(req:Request,res:Response)=>{
        throw fail(400,'invalid_waiver');
      const entry={active,reason:note.trim(),by:u.uid,at:new Date().toISOString(),version:randomUUID()};
      const path=gdIdGatePath().split('/')[1];
-     const result=await this.store.db.ref().transaction((root:any)=>{
+     const result=await (this.store.gd9Root?.('account-access.service.ts:146')??this.store.db.ref()).transaction((root:any)=>{
        if(root===null)return null;
        if(!platformAdministrator(u,root.backendusers?.[u.uid]||{}))return;
        const p=root.backendusers?.[uid];
@@ -189,7 +197,14 @@ if(req.body?.action==='access')return res.json(await gdAccountAccess(this.store,
     const [backendfeedbacks,gdVisibility,gdReviews,assetPrefixes]=await Promise.all(['backendfeedbacks','gdVisibility','gdReviews','assetPrefixes'].map(async path=>(await this.store.db.ref(path).once('value')).val()||{}));
     const gdSiteRecords=(await this.store.db.ref('siteModeration').once('value')).val()||{};
     const gdExtra=gdOverview({gdSiteRecords,assets,assetPrefixes,backendusers:profiles,owners,bookings,backendfeedbacks,gdVisibility,gdReviews},assetRows);
+    if(req.query.gdSidebar==='1'){
+      res.setHeader('Cache-Control','private, no-store');
+      return res.json({gdSidebar:gdSidebarTotals('admin',{...gdExtra,assets:assetRows,
+        siteReviews:siteQueue(gdSiteRecords,owners,profiles)},user.uid)});
+    }
     await gdPeople(this.store,gdExtra,profiles,owners,identityRecords,assets);
+    const pending11q=(await this.store.db.ref('gdPurge11q').once('value')).val()||{};
+    Object.assign(gdExtra,{pending11q:Object.keys(pending11q)});
     for(const person of gdExtra.directory as any[]){
       const w=gdWaivers[person.uid];
       person.gdWaived=w?.active===true;
@@ -239,7 +254,7 @@ if(req.body?.action==='access')return res.json(await gdAccountAccess(this.store,
     const roles=[...(admin?['admin']:[]),...(delegated.length?['concierge']:[]),...(owner?['assetOwner']:[]),'customer'];
     res.setHeader('Cache-Control','no-store');return res.json({uid:user.uid,primaryRole:roles[0],roles,delegatedAssetCount:delegated.length});
   };
-  getProfile=async(req:Request,res:Response)=>{const u=await this.identity(req),p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};return res.json({country:String(p.country||''),firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||''),phone:String(p.phone||''),address:String(p.address||''),postcode:String(p.postcode||''),city:String(p.city||''),email:String(u.email||p.email||'')});};
+  getProfile=async(req:Request,res:Response)=>{res.setHeader('Cache-Control','private, no-store');const u=await this.identity(req),p=(await this.store.db.ref(`backendusers/${u.uid}`).once('value')).val()||{};return res.json({accountUid11:u.uid,country:String(p.country||''),firstname:String(p.firstname||p.firstName||''),lastname:String(p.lastname||p.lastName||''),phone:String(p.phone||''),address:String(p.address||''),postcode:String(p.postcode||''),city:String(p.city||''),email:String(u.email||p.email||'')});};
   async gdDirectoryPhoto(uid:string,avatar:any):Promise<string>{
     if(avatar?.source==='upload'){
       if(avatar.objectId){
@@ -326,7 +341,7 @@ if(req.body?.action==='access')return res.json(await gdAccountAccess(this.store,
  if(!isAssetType(type)||![id,bookingId].every(v=>/^[-a-zA-Z0-9_]{1,128}$/.test(v))||!Number.isInteger(body.rating)||body.rating<1||body.rating>5||typeof body.comments!=='string'||body.comments.length>2000)throw fail(400,'invalid_review');
  if(!await matchesSite(this.store,String(req.headers.host||''),type,id))throw fail(404,'asset_not_found');
  const role=body.role;let failure='booking_access_required',status=403;
- const result=await updateExisting(this.store.db.ref(),(root:any)=>{
+ const result=await updateExisting((this.store.gd9Root?.('account-access.service.ts:329')??this.store.db.ref()),(root:any)=>{
   const a=root.assets?.[type]?.[id],b=root.bookings?.[type]?.[id]?.[bookingId];
   failure='booking_access_required';status=403;
   if(!b||!a||a.deletedAt||a.ownerId!==b.ownerId||!(role==='owner'&&b.ownerId===u.uid||role==='client'&&b.customerId===u.uid))return;
@@ -402,8 +417,8 @@ if(req.body?.action==='access')return res.json(await gdAccountAccess(this.store,
       if(gdProfileIssue(candidate,key))throw fail(400,'invalid_profile_'+key);
     }
     const requested=accountRole(input.role??existing?.role);
-    if(requested==='customer'&&!existing?.createdTS&&!existing?.firstname&&!existing?.lastname){
-      await new LegalAcceptanceService(this.store).gdRequireCustomerSignature(user.uid,input.firstname,input.lastname);
+    if(['customer','assetOwner','concierge'].includes(requested)&&!existing?.createdTS&&!existing?.firstname&&!existing?.lastname){
+      await new LegalAcceptanceService(this.store).gdRequireCustomerSignature(user.uid,input.firstname,input.lastname,requested);
     }
     if(requested==='admin'&&accountRole(existing?.role)!=='admin')throw fail(403,'platform_role_cannot_be_self_assigned');
     const allowed=(await this.store.db.ref(`platformConfig/roles/${requested}/selfRegistration`).once('value')).val();

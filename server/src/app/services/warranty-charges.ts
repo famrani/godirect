@@ -85,7 +85,7 @@ export class WarrantyChargeService{
   ]).parse(req.body);
   const at=Date.now(),key=this.store.db.ref('messageMessages').push().key;
   if(!key)throw fail('message_unavailable',503);
-  const result=await this.store.db.ref().transaction((root:any)=>{
+  const result=await (this.store.gd9Root?.('warranty-charges.ts:88')??this.store.db.ref()).transaction((root:any)=>{
    if(root===null)return null;
    const b=root.bookings?.[s.t]?.[s.id]?.[s.bookingId];
    if(!b||b.id!==s.bookingId||b.assetType!==s.t||b.assetId!==s.id||b.ownerId!==s.uid||
@@ -160,7 +160,7 @@ export class WarrantyChargeService{
   if(input.confirmation&&input.confirmation!==token)throw fail('damage_quote_changed');
   const now=Date.now();
   // Reserve the exact quote before calling Stripe. Never call external services inside Firebase retries.
-  const lock=await this.store.db.ref().transaction(root=>{
+  const lock=await (this.store.gd9Root?.('warranty-charges.ts:163')??this.store.db.ref()).transaction(root=>{
    if(root===null)return null;
    const b=booking(root),a=root.assets?.[s.t]?.[s.id],claim=b?.gdDamageRequest;
    const current=b?.warrantyCharges?.[input.claim],payment=root.payments?.[pi.id];
@@ -205,7 +205,7 @@ export class WarrantyChargeService{
   const eur=(v:number)=>(v/100).toFixed(2).replace('.',',')+' €';
   const note='Test Stripe · GD-'+s.bookingId.slice(-8)+' · Dommages '+eur(gross)+' · Frais Stripe '+eur(tx.fee)+
     ' · Net transféré sur Stripe Connect '+eur(tx.net)+' · Aucun virement bancaire réel.';
-  const done=await this.store.db.ref().transaction(root=>{
+  const done=await (this.store.gd9Root?.('warranty-charges.ts:208')??this.store.db.ref()).transaction(root=>{
    if(root===null)return null;
    const b=booking(root),p=b?.warrantyCharges?.[input.claim]?.payout;
    if(!key||p?.token!==token||b.ownerId!==op.ownerId||root.assets?.[s.t]?.[s.id]?.ownerId!==op.ownerId)return;
@@ -225,7 +225,7 @@ export class WarrantyChargeService{
   const input=z.object({at:z.number().int().positive(),amountMinor:z.number().int().positive(),
     version:z.number().int().positive(),acknowledged:z.literal(true)}).strict().parse(req.body);
   const now=Date.now(),id=randomUUID();
-  const tx=await this.store.db.ref().transaction(root=>{
+  const tx=await (this.store.gd9Root?.('warranty-charges.ts:228')??this.store.db.ref()).transaction(root=>{
    if(root===null)return null;
    const b=root.bookings?.[s.t]?.[s.id]?.[s.bookingId],asset=root.assets?.[s.t]?.[s.id];
    const claim=b?.gdDamageRequest,review=root.gdReviews?.[s.t]?.[s.id]?.[s.bookingId];
@@ -271,7 +271,7 @@ export class WarrantyChargeService{
   if(s.b.platformBookingFee)throw fail('platform_warranty_managed_by_godirect');
   const mode=String(process.env.STRIPE_SECRET_KEY||'').startsWith('sk_test_')?'test':'live';let error='warranty_limit_exceeded';
   const messageKey=this.store.db.ref('messageMessages').push().key,requestedAt=Date.now();
-  const result=await this.store.db.ref().transaction((root:any)=>{if(root===null)return null;const b=root.bookings?.[s.t]?.[s.id]?.[s.bookingId],asset=root.assets?.[s.t]?.[s.id];
+  const result=await (this.store.gd9Root?.('warranty-charges.ts:274')??this.store.db.ref()).transaction((root:any)=>{if(root===null)return null;const b=root.bookings?.[s.t]?.[s.id]?.[s.bookingId],asset=root.assets?.[s.t]?.[s.id];
    if(!b||b.ownerId!==s.uid||asset?.ownerId!==s.uid){error='owner_required';return;}
    const existing=b.warrantyCharges?.[p.requestId];if(existing){if(existing.amountMinor!==p.amountMinor||existing.reason!==p.reason){error='warranty_request_changed';return;}return root;}
    if(['cancelled','rejected'].includes(b.status)||cancellationBlocksPayment(b)||b.financialReviewRequired){error='booking_closed';return;}
@@ -294,7 +294,7 @@ export class WarrantyChargeService{
   // Allocate outside the transaction so Firebase retries keep the same message key.
   const key=pi.status==='succeeded'?this.store.db.ref('messageMessages').push().key:null;
   const at=Date.now();
-  const parts=path.split('/');const result=await this.store.db.ref().transaction((root:any)=>{if(root===null)return null;const b=root.bookings?.[parts[1]]?.[parts[2]]?.[parts[3]],op=b?.warrantyCharges?.[requestId];if(!op)return;
+  const parts=path.split('/');const result=await (this.store.gd9Root?.('warranty-charges.ts:297')??this.store.db.ref()).transaction((root:any)=>{if(root===null)return null;const b=root.bookings?.[parts[1]]?.[parts[2]]?.[parts[3]],op=b?.warrantyCharges?.[requestId];if(!op)return;
    if(op.accountId!==accountId||op.mode!==(pi.livemode?'live':'test')||pi.metadata?.platform!=='godirect'||pi.metadata?.kind!=='security_payment'||pi.metadata?.bookingId!==op.bookingId||pi.metadata?.ownerId!==op.ownerId||pi.metadata?.assetId!==op.assetId||pi.amount!==op.amountMinor||pi.currency!==op.currency||objectId(pi.customer)!==op.customerId||(objectId(pi.payment_method)&&objectId(pi.payment_method)!==op.paymentMethodId)||(op.intentId&&op.intentId!==pi.id))return;
    if(pi.status==='succeeded'&&(pi.amount_received!==op.amountMinor||!pi.payment_method))return;
    const status=op.status==='succeeded'?'succeeded':op.status==='canceled'&&pi.status!=='succeeded'?'canceled':pi.status;

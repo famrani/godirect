@@ -83,13 +83,23 @@ export class OwnerPaymentsComponent implements OnInit {
   fixtureConsent=false; fixturePending=false; private refreshing=false;
   gd8TestStripe(consent=false){return gd8TestStripeText(this.language.currentLanguage,consent);}
   fx(key:string){const lang=this.language.currentLanguage;return this.texts?.tFromContent(this.copy,'ui.stripeTestFixture.'+key,lang,STRIPE_TEST_FIXTURE_TEXT[lang]?.[key]||STRIPE_TEST_FIXTURE_TEXT.en[key])||STRIPE_TEST_FIXTURE_TEXT.en[key];}
+  private advancePayments(provisioned=false){
+    const q=this.route.snapshot.queryParamMap;
+    const callback=q.get('connected')==='1'||q.get('stripeOAuth')==='connected';
+    const onPayments=this.router.url.split(/[?#]/)[0].replace(/\/$/,'')==='/owner/payments';
+    if(this.assetId||!onPayments||(!callback&&!provisioned&&q.get('gdGuide')!=='stripe')||
+       ['cancelled','unchanged'].includes(q.get('stripeOAuth')||'')||!this.status.connected)return;
+    const pending=this.status.requirementsPendingVerification?.length&&!this.status.requirementsCurrentlyDue?.length&&!this.status.requirementsPastDue?.length;
+    if(callback||provisioned||(this.status.chargesEnabled&&this.status.payoutsEnabled!==false)||pending)
+     void this.router.navigate(['/owner/dashboard'],{queryParams:{gdAfter:'stripe'},replaceUrl:true});
+  }
   async provisionTest():Promise<void>{
     if(this.status.connected)return;
     if(this.working||this.loading||!this.statusKnown||!this.fixtureConsent)return;
     this.working=true;this.error='';
     try{
       this.status=await firstValueFrom(this.http.post<StripeOwnerStatus>(`/api/owners/${encodeURIComponent(this.ownerId)}/stripe/test/provision`,{acceptSyntheticTestData:true,replaceExisting:false},{headers:await this.headers()}));
-      this.fixturePending=!this.status.chargesEnabled;this.fixtureConsent=false;
+      this.fixturePending=!this.status.chargesEnabled;this.fixtureConsent=false;this.advancePayments(true);
     }catch(e:any){
       const code=e?.error?.error;
       if(this.handleStatusFailure(e))return;
@@ -175,7 +185,7 @@ export class OwnerPaymentsComponent implements OnInit {
     if(this.working||this.refreshing)return;
     this.refreshing=true;
     this.loading=true; this.statusKnown=false; this.fixtureConsent=false; this.error='';
-    try { this.status=await firstValueFrom(this.http.get<StripeOwnerStatus>(`/api/owners/${encodeURIComponent(this.ownerId)}/stripe/status`,{headers:await this.headers()}));if(typeof this.status?.connected!=='boolean')throw Error('invalid_stripe_status');this.statusKnown=true; }
+    try { this.status=await firstValueFrom(this.http.get<StripeOwnerStatus>(`/api/owners/${encodeURIComponent(this.ownerId)}/stripe/status`,{headers:await this.headers()}));if(typeof this.status?.connected!=='boolean')throw Error('invalid_stripe_status');this.statusKnown=true;this.advancePayments(); }
     catch(e:any) {this.handleStatusFailure(e);}
     finally {this.refreshing=false;this.loading=false;this.fixturePending=this.fixturePending&&!this.status.chargesEnabled;}
   }
@@ -183,7 +193,7 @@ export class OwnerPaymentsComponent implements OnInit {
     if(this.working||this.loading||!this.statusKnown)return;
     this.working=true; this.error='';
     try {
-      const r=await firstValueFrom(this.http.post<any>(`/api/owners/${encodeURIComponent(this.ownerId)}/stripe/connect`,{assetType:this.assetType,assetId:this.assetId,returnOrigin:window.location.origin,replaceExisting,expectedAccountId:this.status.accountId}, {headers:await this.headers()}));
+      const r=await firstValueFrom(this.http.post<any>(`/api/owners/${encodeURIComponent(this.ownerId)}/stripe/connect`,{assetType:this.assetType,assetId:this.assetId,returnOrigin:window.location.origin,gdGuide:this.route.snapshot.queryParamMap.get('gdGuide')==='stripe',replaceExisting,expectedAccountId:this.status.accountId}, {headers:await this.headers()}));
       if(r?.url){window.location.assign(r.url);return;}
       this.error='Stripe onboarding URL was not returned.';
     } catch(e:any) {this.handleStatusFailure(e);}

@@ -1,7 +1,8 @@
+import {godirectHostnameMode as gdMode11o} from './deployment-config.js';
 import {createHash as gd8Hash} from 'node:crypto';
 import {randomUUID} from 'node:crypto';
 import {ASSET_TYPES} from './asset-paths.service.js';
-import {ownerSitePrefix,prefixTaken,renameOwnerSite} from './asset-prefix.js';
+import {ownerSitePrefix,prefixTaken,renameOwnerSite,validPrefix} from './asset-prefix.js';
 import {platformManagement} from './asset-delegation.js';
 import {messageContext,threadKey,messageParticipants} from './messaging-policy.js';
 import {queueNotification} from './email-notifications.js';
@@ -95,12 +96,13 @@ export async function submitSite(store:FirebaseService,uid:string,part:Part,inpu
  const pin=()=>{};
  ref.on('value',pin);
  try{
-  // Read the existing authorization and routing context. Never transact on it.
-  const source=(await store.db.ref().once('value')).val();
-  if(!source)throw uncertain();
-  const prior=source.siteModeration?.[uid]?.[part];
-  const prefix=ownerSitePrefix(source,uid);
   const thread=gd8Hash('sha256').update('gd-support/'+uid).digest('hex');
+  const read9=async(k:string)=>(await store.db.ref(k).once('value')).val();
+  const [assets,backendusers,assetPrefixes,bnFleet,resources,owner,prior,box9]=await Promise.all(
+   ['assets','backendusers','assetPrefixes','bnFleet','resources','owners/'+uid,name,'messageThreads/'+thread].map(read9));
+  const source:any={assets,backendusers,assetPrefixes,bnFleet,resources,owners:{[uid]:owner},
+   siteModeration:{[uid]:{[part]:prior}},messageThreads:{[thread]:box9}};
+  const prefix=ownerSitePrefix(source,uid);
   const draft:any={...source,siteModeration:{[uid]:{[part]:prior}},
    messageThreads:{[thread]:source.messageThreads?.[thread]?{...source.messageThreads[thread]}:null},
    messageMessages:{},messageSignals:{},notificationEvents:{},notificationQueue:{},notificationPushQueue:{}};
@@ -215,7 +217,7 @@ export async function reviewSite(store:FirebaseService,user:any,body:any){
  // Same single-process owner queue as submitSite. Prefix allocation also needs global uniqueness.
  return gd8qLocked(ownerId,async()=>{
   try{
-   if(part==='prefix'&&decision==='approved')return await gd8sPrefix(store,user,body);
+   if(part==='prefix'&&decision==='approved')return await gd8yPrefix(store,user,body);
    const db=store.db, path='siteModeration/'+ownerId+'/'+part;
    const read=async(k:string)=>(await db.ref(k).once('value')).val();
    const reason=String(body.reason||'').trim();
@@ -282,13 +284,127 @@ export async function reviewSite(store:FirebaseService,user:any,body:any){
   }
  });
 }
-async function gd8sPrefix(store:FirebaseService,user:any,body:any){
- const key=store.db.ref('messageMessages').push().key!;
- const ref=store.db.ref();await ref.once('value');
- const result=await ref.transaction((root:any)=>{
-  if(root===null)return null;
-  decideSite(root,user,body,key);return root;
- },undefined,false);
- if(!result.committed||!result.snapshot.val())throw fail(409,'site_revision_changed');
- return {ok:true};
+// A lease coordinates the owner wizard and prefix review. Each new alias
+// is reserved separately, without making it routable before the atomic update.
+async function gd8yPrefix(store:FirebaseService,user:any,body:any){
+ const {ownerId,revision}=body,reason=String(body.reason||'').trim();
+ const db=store.db,path='siteModeration/'+ownerId+'/prefix',owner='owners/'+ownerId;
+ const read=async(k:string)=>(await db.ref(k).once('value')).val();
+ const lease='gdListingCreateLocks/'+ownerId,nonce=randomUUID();
+ const busy=()=>fail(409,'site_prefix_busy');
+ const conflict=()=>fail(409,'site_revision_changed');
+ const taken=()=>fail(409,'asset_prefix_unavailable');
+ const uncertain=()=>fail(503,'site_review_uncertain');
+ const disconnected=(err:any)=>[err?.message,err?.code].some(v=>/^disconnect(ed)?$/i.test(String(v)));
+ const same=(r:any)=>r?.revision===revision&&r.status==='approved'&&r.reviewedBy===user.uid&&r.reason===reason;
+ const reserved:string[]=[];
+ let stage='read',locked=false;
+ const verify=async(expected?:string)=>{
+  const [record,history,prefix]=await Promise.all([read(path),read('siteModerationHistory/'+revision),read(owner+'/sitePrefix')]);
+  if(!same(record)||history?.ownerId!==ownerId||history.part!=='prefix'||history.decision!=='approved'||
+     history.reviewedBy!==user.uid||!validPrefix(prefix||'')||(expected&&prefix!==expected))return false;
+  return (await read('assetPrefixes/'+prefix))?.ownerId===ownerId;
+ };
+ try{
+  const [record,operator]=await Promise.all([read(path),read('backendusers/'+user.uid)]);
+  if(!platformManagement({backendusers:{[user.uid]:operator}},user.uid,user))throw fail(403,'platform_admin_required');
+  if(user.uid===ownerId)throw fail(403,'self_review_forbidden');
+  if(same(record)){if(await verify())return {ok:true};throw uncertain();}
+  if(record?.revision!==revision||record.status!=='pending')throw conflict();
+  if(typeof record.value!=='string'||!validPrefix(record.value))throw taken();
+  const target=record.value;
+  if(process.env.FIREBASE_WEB_CONFIG_FILE&&gdMode11o(target+'.godirect.fr')!==process.env.STRIPE_OWNER_MODE)
+   throw fail(409,'site_prefix_environment_mismatch');
+  stage='owner-lock';
+  const lock=await db.ref(lease).transaction((v:any)=>!v||v.until<Date.now()?{nonce,until:Date.now()+90000}:undefined,undefined,false);
+  if(!lock.committed)throw busy();
+  locked=true;
+  stage='routing';
+  const [assets,aliases,bnFleet,resources,backendusers,previous]=await Promise.all(
+   ['assets','assetPrefixes','bnFleet','resources','backendusers',owner+'/sitePrefix'].map(read));
+  const root:any={assets,assetPrefixes:{...aliases},bnFleet,resources,backendusers,owners:{[ownerId]:{sitePrefix:previous}},
+    siteModeration:{[ownerId]:{prefix:{...record}}},messageThreads:{},messageMessages:{},messageSignals:{}};
+  for(const [slug,info] of Object.entries<any>(root.assetPrefixes))
+   if(info?.gd8yClaim&&info.until<Date.now())delete root.assetPrefixes[slug];
+  const a=anchor(root,ownerId);
+  if(!a)throw fail(409,'site_prefix_requires_asset');
+  const current=ownerSitePrefix(root,ownerId);
+  if(current===target&&root.assetPrefixes[target]?.ownerId!==ownerId)throw taken();
+  const scope=messageContext(root,{kind:'subscription',type:a.type,assetId:a.assetId,audience:'management'});
+  const thread=scope?threadKey(scope):'';
+  const existing=thread?await read('messageThreads/'+thread):null;
+  if(existing){
+   if(existing.ownerId!==ownerId||existing.kind!==scope.kind||existing.assetId!==a.assetId||
+      existing.type!==a.type||existing.audience!==scope.audience)throw fail(409,'site_thread_conflict');
+   root.messageThreads[thread]={...existing};
+  }
+  const key=db.ref('messageMessages').push().key!;
+  const rows=ASSET_TYPES.flatMap(t=>Object.entries<any>(assets?.[t]||{}).filter(([,v])=>v?.ownerId===ownerId&&!v.deletedAt)
+    .map(([id,v])=>({t,id,old:v.prefix})));
+  const before={...root.assetPrefixes};
+  decideSite(root,user,body,key);
+  const decided=root.siteModeration[ownerId].prefix;
+  delete decided.gd8qDispatch;
+  const patch:Record<string,any>={[path]:decided,['siteModerationHistory/'+revision]:root.siteModerationHistory[revision],
+    [owner+'/sitePrefix']:target};
+  for(const {t,id,old} of rows){
+   if(old!==target)patch['assets/'+t+'/'+id+'/prefix']=target;
+  }
+  if(thread&&root.messageMessages[thread]?.[key]){
+   patch['messageMessages/'+thread+'/'+key]=root.messageMessages[thread][key];
+   for(const [field,v] of Object.entries(root.messageThreads[thread]))
+    if(!existing||['updatedAt','lastSenderId','lastMessageId','preview','previewDeleted'].includes(field))
+     patch['messageThreads/'+thread+'/'+field]=v;
+   for(const [uid,v] of Object.entries(root.messageSignals))patch['messageSignals/'+uid]=v;
+  }
+  stage='alias-lock';
+  for(const [slug,value] of Object.entries<any>(root.assetPrefixes)){
+   if(before[slug]===value)continue;
+   if(before[slug]||value.ownerId!==ownerId||!validPrefix(slug))throw taken();
+   const k='assetPrefixes/'+slug;
+   reserved.push(k);
+   const claim=await db.ref(k).transaction((v:any)=>v==null||(v.gd8yClaim&&v.until<Date.now())?
+    {gd8yClaim:nonce,until:Date.now()+90000}:undefined,undefined,false);
+   if(!claim.committed)throw taken();
+   patch[k]=value;
+  }
+  if(!reserved.includes('assetPrefixes/'+target)&&before[target]?.ownerId!==ownerId)throw taken();
+  stage='revision';
+  const [fresh,guard,admin,latestPrefix,alias]=await Promise.all([read(path),read(lease),read('backendusers/'+user.uid),read(owner+'/sitePrefix'),read('assetPrefixes/'+target)]);
+  if(!platformManagement({backendusers:{[user.uid]:admin}},user.uid,user))throw fail(403,'platform_admin_required');
+  if(guard?.nonce!==nonce||guard.until<=Date.now())throw busy();
+  if(alias?.gd8yClaim!==nonce&&alias?.ownerId!==ownerId)throw taken();
+  if(fresh?.revision!==revision||fresh.status!=='pending'||fresh.value!==target||previous!==latestPrefix)throw conflict();
+  await Promise.all(rows.map(async ({t,id,old})=>{
+   const live=await read('assets/'+t+'/'+id);
+   if(live?.ownerId!==ownerId||live.deletedAt||live.prefix!==old)throw conflict();
+  }));
+  await Promise.all(reserved.map(async k=>{
+   const v=await read(k);
+   if(v?.gd8yClaim!==nonce||v.until<=Date.now())throw busy();
+  }));
+  stage='update';
+  try{await db.ref().update(patch);}
+  catch(e:any){
+   if(!disconnected(e))throw e;
+   stage='verify';
+   if(!await verify(target))throw uncertain();
+  }
+  console.info('[GoDirect 8y] prefix approved',stage);
+  return {ok:true};
+ }catch(e:any){
+  if(disconnected(e)||e?.status===503){
+   console.warn('[GoDirect 8y] prefix interrupted',stage);
+   if(stage==='update'||stage==='verify')throw uncertain();
+   throw fail(503,'site_review_interrupted');
+  }
+  throw e;
+ }finally{
+  const release=async(k:string,field:string)=>{
+   try{await db.ref(k).transaction((v:any)=>v?.[field]===nonce?null:undefined,undefined,false);}
+   catch{console.warn('[GoDirect 8y] temporary reservation cleanup pending');}
+  };
+  await Promise.all(reserved.map(k=>release(k,'gd8yClaim')));
+  if(locked)await release(lease,'nonce');
+ }
 }

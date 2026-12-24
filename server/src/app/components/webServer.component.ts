@@ -1,5 +1,7 @@
+import {socialPreview11h} from '../services/social-preview11h.js';
 import {gdTowns} from '../services/gd-postcodes.js';
 import {gdActiveTypes} from '../services/asset-paths.service.js';
+import {guestPreview11} from '../services/listing-import.js';
 import {gdContactResponse} from '../services/gd-contacts.js';
 import {offerEnabled as gdScheduleAvailable} from '../services/booking-offer.js';
 import {gdChangeEmail} from '../services/gd-change-email.js';
@@ -163,6 +165,7 @@ export class WebServerComponent {
       res.type('html').send('<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GoDirect · Solde</title><body style="font:18px/1.5 system-ui;color:#153e37;background:#f8f7f2;margin:10vh auto;padding:24px;max-width:480px"><h1>GoDirect</h1><p>'+message+'</p><p>Vous pouvez fermer cette page.</p></body></html>');
     });
     this.app.get('/api/account/password-reset/return/:site',passwordResetReturn);
+    this.app.post('/api/public/listing-preview',express.json({limit:'8kb'}),this.asyncRoute(guestPreview11));
     this.app.post('/api/account/password-reset',this.asyncRoute(createPasswordResetHandler(this.accounts.store)));
     this.app.use('/api',async (req:Request,res:Response,next:NextFunction)=>{
       const token=/^Bearer\s+(.+)$/i.exec(String(req.headers.authorization||''))?.[1];
@@ -409,6 +412,7 @@ export class WebServerComponent {
           dev: entry, test: entry, prod: entry,
         });
       });
+      this.app.use(socialPreview11h(this.accounts.store,frontendIndex));
       this.app.use(express.static(frontendPath, { index: 'index.html' }));
 
       // SPA fallback: / and every non-API GET route return Angular index.html.
@@ -435,6 +439,12 @@ export class WebServerComponent {
 
     // Error handler must be last.
     this.app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+      if ([(err as any)?.message,(err as any)?.code].some(v=>/^disconnect(ed)?$/i.test(String(v)))) {
+        if(res.headersSent)return _next(err);
+        const reading=['GET','HEAD'].includes(_req.method);
+        console.warn('[GoDirect 9] disconnect',_req.method,_req.route?.path||'unknown');
+        return res.status(503).json({error:reading?'connection_interrupted':'operation_uncertain'});
+      }
       console.error('[HTTP]', err);
       if (err instanceof ZodError) {
         return res.status(400).json({ error: 'validation_error', issues: err.issues });

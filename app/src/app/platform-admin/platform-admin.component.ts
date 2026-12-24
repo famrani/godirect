@@ -15,6 +15,83 @@ import {ActivatedRoute} from '@angular/router';import {Subscription} from 'rxjs'
 import {Component,OnInit,OnDestroy} from '@angular/core';import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {RouterModule} from '@angular/router';import {HttpClient} from '@angular/common/http';import {firstValueFrom,timeout} from 'rxjs';import {ReservationAuthService} from '../services/reservation-auth.service';import {SiteContentService} from '../home/site-content-service/site-content.service';import {LanguageService} from '../services/language.service';import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout.component';import {PLATFORM_ADMIN_TEXT} from './platform-admin.text';
 @Component({selector:'app-platform-admin',standalone:true,imports:[SiteSummaryComponent,AdminSuccessComponent,MessageLinkComponent,AssetListFiltersComponent,AssetCalendarLinkComponent,ListingDescriptionComponent,SiteTextPipe,CommonModule,FormsModule,RouterModule,PlatformLayoutComponent],templateUrl:'./platform-admin.component.html',styleUrls:['./platform-admin.component.scss']})
 export class PlatformAdminComponent implements OnInit,OnDestroy{
+ item11t:any=null;
+ items11t:any=null;
+ text11t='';accept11t=false;status11t='';search11t='';
+ get threads11t(){
+  const q=this.search11t.trim().toLowerCase();
+  return (this.items11t?.threads||[]).filter((x:any)=>(x.title+' '+x.id).toLowerCase().includes(q));
+ }
+ async manage11t(dialog:HTMLDialogElement,kind:string,x:any=null){
+  if(this.working)return;
+  this.working=true;this.status11t='';
+  const a=this.item11t;
+  const post=async(body:any)=>firstValueFrom(this.http.post<any>('/api/platform/admin/operations',body,{headers:await this.auth.headers()}).pipe(timeout(120000)));
+  try{
+   if(kind==='list'){this.items11t=await post({action:'itemList'});return}
+   if(kind==='confirm'||kind==='retry'){
+    const result=await post(kind==='retry'?{action:'itemRetry',job:x}:{...a.q,action:'itemConfirm',token:a.token,phrase:this.text11t,accept:this.accept11t});
+    dialog.close();this.item11t=null;
+    this.status11t=result.pending?'Données supprimées. Ouvrez Conversations et fichiers pour terminer le nettoyage.':'Suppression terminée.';
+    this.items11t=null;
+    await this.refresh();
+    return;
+   }
+   const q={kind,id:kind==='site'?x.uid:x.id,type:kind==='asset'?x.assetType:kind==='trip'?x.type:'',key:kind==='trip'?x.key:''};
+   const title=kind==='site'?'Site · '+(x.prefix||x.name):kind==='asset'?'Bien · '+x.name:kind==='trip'?'Réservation · '+x.asset+' · '+x.customer:'Conversation · '+x.title;
+   const r=await post({...q,action:'itemPreview'});
+   if(this.destroyed)return;
+   this.item11t={...r,q,title};this.text11t='';this.accept11t=false;
+   this.gdFinanceChange.detectChanges();dialog.showModal();dialog.scrollTop=0;
+  }catch(e:any){
+   if(dialog.open)dialog.close();
+   this.item11t=null;
+   this.status11t=e.status===409?'Données absentes, modifiées ou ambiguës, stockage indisponible ou aperçu expiré. Actualisez avant de réessayer.':'Opération non confirmée. Actualisez la liste pour vérifier le résultat.';
+  }finally{this.working=false;if(!this.destroyed)this.gdFinanceChange.markForCheck()}
+ }
+ toggle11t(d:HTMLDialogElement){if(this.items11t)this.items11t=null;else void this.manage11t(d,'list')}
+ purgeAcknowledged11s=false;
+ purge11q:any=null;
+ purgeTrip11r(issue:any){
+  if(!issue.key||issue.legacy)return null;
+  const matches=(this.data?.trips||[]).filter((x:any)=>x.key===issue.key&&(!issue.id||issue.id===x.id)&&(!issue.type||issue.type===x.type));
+  return matches.length===1?matches[0]:null;
+ }
+ async openTrip11r(trip:any,dialog:HTMLDialogElement){
+  dialog.close();this.purge11q=null;this.purgeText11q='';
+  await this.gdRouter.navigate(['/platform/admin'],{queryParams:{tab:'trips',purgeBooking:trip.key}});
+  this.select('trips');this.gdArchive=this.gdPast(trip);this.gdFilter=trip.key;this.gdBrowse();
+  this.gdFinanceChange.markForCheck();
+ }
+ purgeText11q='';
+ purgeStatus11q='';
+ async runPurge11q(action:'purgePreview'|'purgeConfirm'|'purgeRetry',uid:string,dialog:HTMLDialogElement,name='',force=false){
+  if(this.working)return;
+  const preview=this.purge11q;
+  if(action==='purgeConfirm'&&(!preview||preview.uid!==uid||preview.blocks.length||(preview.force&&!this.purgeAcknowledged11s)||this.purgeText11q!==preview.phrase))return;
+  this.working=true;this.purgeStatus11q='';this.error='';
+  try{
+   const body:any={action,uid,force};
+   if(action==='purgeConfirm'){body.force=preview.force===true;body.testData=this.purgeAcknowledged11s;body.token=preview.token;body.phrase=this.purgeText11q;}
+   const r=await firstValueFrom(this.http.post<any>('/api/platform/admin/operations',body,{headers:await this.auth.headers()}).pipe(timeout(120000)));
+   if(this.destroyed)return;
+   if(action==='purgePreview'){
+    this.purgeAcknowledged11s=false;this.purge11q={...r,name};this.purgeText11q='';
+    this.gdFinanceChange.detectChanges();if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
+   }else{
+    if(dialog.open)dialog.close();
+    this.purge11q=null;this.gdPerson='';this.gdFilter='';
+    this.purgeStatus11q=r.pending?'Données GoDirect retirées. La suppression de la connexion ou des fichiers reste à terminer.':'Suppression terminée dans GoDirect.';
+    await this.refresh();
+   }
+  }catch(e:any){
+   if(dialog.open)dialog.close();this.purge11q=null;
+   this.purgeStatus11q=e.status===403?'Suppression interdite. Vérifiez le compte et vos droits.':
+    e.status===409?'Les données ont changé ou la confirmation a expiré. Vérifiez la liste avant de recommencer.':
+    'Résultat non confirmé. Actualisez la liste et vérifiez les suppressions à terminer.';
+   if(action!=='purgePreview')await this.refresh();
+  }finally{this.working=false;if(!this.destroyed)this.gdFinanceChange.markForCheck();}
+ }
  gdOpenListing(a:any,id:string):string {
   const site=this.data?.sites?.find((x:any)=>x.uid===a.ownerId);
   return gdListingHref(a,id,site?.prefix||a.prefix,true);
@@ -29,6 +106,7 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
  if(this.tab==='trips'&&p.get('review')==='damage'){
   this.gdClaims=true;this.gdFilter=p.get('bookingId')||'';
  }
+ if(this.tab==='trips'&&p.get('purgeBooking'))this.gdFilter=p.get('purgeBooking')||'';
  if(p.get('review')==='pending'){
   if(this.tab==='assets')this.gdAssetState='pending';
   if(this.tab==='sites')this.gdSiteFilter='pending';
@@ -63,7 +141,12 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
    if(!this.destroyed)await this.refresh();
   }catch(e:any){
    if(e.status===409&&!this.destroyed)await this.refresh();
-   this.error=e.status===409?'Demande modifiée ou adresse indisponible. Vérifiez la dernière version.':'Décision non confirmée. Actualisez les demandes.';
+   const code=e?.error?.error;
+   this.error=code==='site_review_uncertain'||e?.name==='TimeoutError'||e?.status===0?'Décision non confirmée. Actualisez la liste et vérifiez le statut avant de réessayer.':
+    code==='site_review_interrupted'?'Connexion interrompue avant la publication. Actualisez les demandes puis réessayez.':
+    code==='site_prefix_busy'?'Une mise à jour est en cours. Actualisez la liste dans quelques instants.':
+    code==='asset_prefix_unavailable'?'Cette adresse est indisponible. Demandez au propriétaire un autre préfixe.':
+    e.status===409?'Demande modifiée ou adresse indisponible. Vérifiez la dernière version.':'Décision non confirmée. Actualisez les demandes.';
   }finally{this.working=false;}
  }
   private gdRouter=gdInject(GdRouter);

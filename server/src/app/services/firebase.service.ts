@@ -11,6 +11,29 @@ export class FirebaseService {
   private initialized = false;
   public db!: admin.database.Database;
   public auth!: admin.auth.Auth;
+  private gd9Global?:admin.database.Database;
+  // No automatic re-execution here. Only Firebase performs its native conflict handling.
+  gd9Root(label:string){
+    const ref=(this.gd9Global||this.db).ref();
+    return new Proxy(ref,{
+      get(target,key){
+        if(key==='transaction')return async(...args:any[])=>{
+          const started=Date.now();
+          try{
+            const r=await (target.transaction as any)(...args);
+            if(Date.now()-started>2000)console.warn('[GoDirect 9] slow root',label,Date.now()-started);
+            return r;
+          }catch(e:any){
+            const interrupted=[e?.message,e?.code].some(v=>/^disconnect(ed)?$/i.test(String(v)));
+            console.warn('[GoDirect 9] root failed',label,interrupted?'disconnect':'other',Date.now()-started);
+            throw e;
+          }
+        };
+        const value=Reflect.get(target,key,target);
+        return typeof value==='function'?value.bind(target):value;
+      }
+    });
+  }
 
   constructor(private readonly utils = new UtilsService()) {}
 
@@ -37,6 +60,12 @@ export class FirebaseService {
     }
     this.db = admin.database();
     this.auth = admin.auth();
+    if(process.env.GD_ISOLATE_ROOT_TX==='true'){
+      const name='gd-root-transactions';
+      const other=admin.apps.find(app=>app?.name===name)||admin.initializeApp(admin.app().options,name);
+      this.gd9Global=other.database();
+      console.info('[GoDirect 9] root connection isolated');
+    }
 
     // Force a real RTDB operation before the web server starts.
     await this.db.ref('.info/connected').once('value');

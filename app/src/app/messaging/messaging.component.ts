@@ -710,7 +710,12 @@ export class MessagingComponent implements OnInit,OnDestroy{
  readVisible(){this.scheduleRead();}
  private mayRead(threadId:string){if(this.deleting)return false;const e=this.stream?.nativeElement,rect=e?.getBoundingClientRect();return readAllowed({url:this.pageUrl(),visible:typeof document!=='undefined'&&document.visibilityState==='visible',focused:typeof document!=='undefined'&&document.hasFocus(),threadId,selectedId:this.selected?.id||'',streamVisible:!!e&&e.getClientRects().length>0&&!!rect&&rect.bottom>0&&rect.top<window.innerHeight&&rect.right>0&&rect.left<window.innerWidth,atBottom:!!e&&e.scrollHeight-e.scrollTop-e.clientHeight<100});}
  private async markVisibleRead(){const t=this.selected,last=this.messages[this.messages.length-1],seq=this.selection;if(!t||!last||!this.mayRead(t.id))return;const key=this.uid+'|'+t.id;if(this.readCursors.get(key)===last.id||this.reading===key+'|'+last.id)return;this.reading=key+'|'+last.id;
- try{const opts=await this.options();if(this.destroyed||seq!==this.selection||!this.mayRead(t.id))return;await firstValueFrom(this.http.post(`/api/messaging/threads/${t.id}/read`,{lastMessageId:last.id},opts));if(this.destroyed||seq!==this.selection)return;this.readCursors.set(key,last.id);const item=this.threads.find(x=>x.id===t.id);if(item)item.unread=false;void this.notifications.refresh();}catch{/* Keep unread badge when acknowledgement fails. */}finally{if(this.reading===key+'|'+last.id)this.reading='';}}
+ try{const opts=await this.options();if(this.destroyed||seq!==this.selection||!this.mayRead(t.id))return;await firstValueFrom(this.http.post(`/api/messaging/threads/${t.id}/read`,{lastMessageId:last.id},opts));if(this.destroyed||seq!==this.selection){void this.notifications.refresh();return;}this.readCursors.set(key,last.id);const item=this.threads.find(x=>x.id===t.id);if(item&&(!item.lastMessageId||this.messages.some(m=>m.id===item.lastMessageId))&&this.messages[this.messages.length-1]?.id===last.id){
+ item.unread=false;
+ item.unreadCount=0;
+ this.changeDetector?.markForCheck();
+}
+void this.notifications.refresh();}catch{/* Keep unread badge when acknowledgement fails. */}finally{if(this.reading===key+'|'+last.id)this.reading='';}}
  older(){if(!this.deleting)void this.history(true);}
  onDraftEnter(event: Event): void {
   if (!(event instanceof KeyboardEvent)) return;

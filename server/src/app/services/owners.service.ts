@@ -32,6 +32,7 @@ export class OwnersService {
       paymentPath=req.body?.resumeWizard===true?'/owner/listings?'+new URLSearchParams({editType:assetType,editId:assetId,wizard:'stripe'}).toString():`/${assetType}/${assetId}/owner/payments`;
     }
     if(req.body?.resumeWizard===true&&paymentPath==='/owner/payments')return res.status(400).json({error:'wizard_asset_required'});
+    if(paymentPath==='/owner/payments'&&req.body?.gdGuide===true)paymentPath+='?gdGuide=stripe';
     const querySeparator=paymentPath.includes('?')?'&':'?';
     if(ownerStripeTestMode()){
       const existing=ownerStripeAccountId(owner);
