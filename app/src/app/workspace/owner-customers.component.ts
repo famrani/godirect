@@ -1,3 +1,4 @@
+import {installed11y4} from '../services/pwa11y4';
 import {Router as GdContactRouter} from '@angular/router';
 import {inject as gdInject} from '@angular/core';
 import {Component,OnInit} from '@angular/core';import {CommonModule} from '@angular/common';import {FormsModule} from '@angular/forms';import {RouterModule,ActivatedRoute} from '@angular/router';import {HttpClient} from '@angular/common/http';import {firstValueFrom} from 'rxjs';
@@ -5,6 +6,8 @@ import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout
 import {OWNER_CUSTOMERS_TEXT} from '../services/owner-customers-text';
 @Component({selector:'app-owner-customers',standalone:true,imports:[CommonModule,FormsModule,RouterModule,PlatformLayoutComponent],templateUrl:'./owner-customers.component.html',styleUrls:['./owner-customers.component.scss']})
 export class OwnerCustomersComponent implements OnInit{
+ readonly pwa11y4=installed11y4;
+
  private gdRouter=gdInject(GdContactRouter);
  gdPhotos:Record<string,string>={};
  gdPicker='';gdListings:any[]=[];gdContactError='';

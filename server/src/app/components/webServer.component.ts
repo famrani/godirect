@@ -87,12 +87,16 @@ export class WebServerComponent {
       }
       next();
     });
+    const gdDatabase11y1 = (process.env.FIREBASE_DATABASE_URL || '').trim().replace(/\/+$/, '');
+    const gdFirebaseLp11y1 = ['https://ailla-poc-europe.europe-west1.firebasedatabase.app', 'https://adn-dev-4d05d-europe.europe-west1.firebasedatabase.app']
+      .filter(origin => origin === gdDatabase11y1).map(origin => origin + '/.lp');
+    if (gdDatabase11y1 === 'https://adn-dev-4d05d-europe.europe-west1.firebasedatabase.app') gdFirebaseLp11y1.push('https://s-gke-euw1-nssi2-2.europe-west1.firebasedatabase.app/.lp');
     this.app.use(helmet({
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'unsafe-eval'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://ailla-poc-europe.europe-west1.firebasedatabase.app/.lp', 'https://js.stripe.com'],
-          scriptSrcElem: ["'self'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', 'https://ailla-poc-europe.europe-west1.firebasedatabase.app/.lp', 'https://js.stripe.com'],
+          scriptSrc: ["'self'", "'unsafe-eval'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', ...gdFirebaseLp11y1, 'https://js.stripe.com'],
+          scriptSrcElem: ["'self'", 'https://cdn.jsdelivr.net', 'https://apis.google.com', 'https://www.gstatic.com', 'https://www.google.com/recaptcha/', 'https://www.recaptcha.net/recaptcha/', 'https://ailla-poc-default-rtdb.firebaseio.com', 'https://*.firebaseio.com/.lp', ...gdFirebaseLp11y1, 'https://js.stripe.com'],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net', 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com', 'https://cdn.jsdelivr.net'],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],

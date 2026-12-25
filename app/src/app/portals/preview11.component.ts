@@ -10,7 +10,7 @@ import {stash11} from '../services/preview11';
  <a routerLink="/">← GoDirect</a>
  <h1>{{t('Découvrez votre futur site','Preview your booking site')}}</h1>
  <form (ngSubmit)="load()" *ngIf="!result()">
-  <label>{{t('Lien de votre annonce Airbnb ou Click&Boat','Your Airbnb or Click&Boat listing URL')}}
+  <label>{{t('Lien de votre annonce Airbnb, Booking.com, Abritel, Vrbo, SamBoat ou Click&Boat','Your Airbnb, Booking.com, Abritel, Vrbo, SamBoat or Click&Boat listing URL')}}
    <input type="url" required name="link" maxlength="4096" [(ngModel)]="url" placeholder="https://…" [disabled]="busy()">
   </label>
   <label class="rights"><input type="checkbox" name="rights" [(ngModel)]="rights" [disabled]="busy()">
@@ -31,6 +31,7 @@ import {stash11} from '../services/preview11';
    <section><small>{{r.draft.assetType==='boat'?t('BATEAU','BOAT'):t('LOGEMENT','ACCOMMODATION')}}</small>
    <h3>{{r.draft.name}}</h3>
    <p>{{r.draft.description | slice:0:320}}{{r.draft.description.length>320?'…':''}}</p>
+   <p *ngIf="r.draft.reviewScore as rating">★ {{rating.score}} / {{rating.maximum}} · {{rating.count}} {{t('avis externes','external reviews')}}</p>
    <div class="photos" *ngIf="r.draft.photos.length>1">
     <button *ngFor="let photo of r.draft.photos; index as i" (click)="cover(i)" [attr.aria-pressed]="i===0" [attr.aria-label]="t('Couverture ','Cover ')+(i+1)">
      <img [src]="photo" (error)="broken(photo)" loading="lazy" referrerpolicy="no-referrer" alt="">
@@ -93,11 +94,11 @@ export class Preview11Component{
     if(r.error==='import_page_unavailable'){
      this.manual=true;this.issue.set(this.t('La plateforme ne fournit pas le contenu. Saisissez votre titre et votre description pour créer l’aperçu.','Listing unavailable. Enter your own title and description below.'));
      this.title='';this.intro='';
-     this.result.set({sourceUrl:this.url.split(/[?#]/)[0],draft:{assetType:new URL(this.url).hostname.endsWith('clickandboat.com')?'boat':'property',name:'',description:'',photos:[],location:{}}});return;
+     this.result.set({sourceUrl:this.url.split(/[?#]/)[0],draft:{assetType:/(?:^|\.)(?:clickandboat\.com|samboat\.(?:fr|com))$/.test(new URL(this.url).hostname)?'boat':'property',name:'',description:'',photos:[],location:{}}});return;
     }
-    this.issue.set(response.status===429?this.t('Trop de demandes. Réessayez dans une minute.','Please try again in a minute.'):this.t('Vérifiez le lien public complet de l’annonce Airbnb ou Click&Boat.','Check the full public Airbnb or Click&Boat listing link.'));return;
+    this.issue.set(response.status===429?this.t('Trop de demandes. Réessayez dans une minute.','Please try again in a minute.'):this.t('Vérifiez le lien public complet de l’annonce Airbnb, Booking.com, Abritel, Vrbo, SamBoat ou Click&Boat.','Check the full public Airbnb, Booking.com, Abritel, Vrbo, SamBoat or Click&Boat listing link.'));return;
    }
-   this.title=r.draft.name.split(/ (?:-|–|·) (?:Airbnb|Click&Boat)/i)[0].slice(0,100);const text=r.draft.description.replace(/\s+/g,' ').trim();
+   this.title=r.draft.name.split(/ (?:-|–|·) (?:Airbnb|Click&Boat|Booking\.com|SamBoat|Abritel|Vrbo)/i)[0].slice(0,100);const text=r.draft.description.replace(/\s+/g,' ').trim();
    this.intro=text.length>220?text.slice(0,219).replace(/\s+\S*$/,'')+'…':text;
    this.result.set(r);
   }catch{this.issue.set(this.t('Import interrompu. Réessayez ou créez votre annonce manuellement.','Try again or create your listing manually.'));}

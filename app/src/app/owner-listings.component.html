@@ -1,4 +1,5 @@
 <main class="listings-shell">
+  <p *ngIf="status11v" role="status">{{status11v}}</p>
   <app-owner-identity *ngIf="!adminScope" (gdIdGate)="gdIdGate=$event"
     [context]="creationChoice || creating ? 'new_listing' : 'listings'"></app-owner-identity>
   <p *ngIf="error" class="error" role="alert">{{error | siteText}}</p>
@@ -26,7 +27,7 @@
       </button>
     </div>
     <details class="gd8-import"><summary>{{prefixText('Importer une annonce existante','Import an existing listing')}}</summary>
-    <p>{{ix('introExpanded')}}</p>
+    <p>{{ix('introExpanded')}} · SamBoat · Abritel · Vrbo · Booking.com</p>
     <form (ngSubmit)="previewImport()"><fieldset [disabled]="importBusy">
       <label>{{ix('url')}}<input type="url" name="importUrl" [(ngModel)]="importUrl" required maxlength="2048" placeholder="https://…"></label>
       <label>{{ix('assetType')}}<select name="importAssetType" [(ngModel)]="importAssetType"><option value="">{{ix('automaticType')}}</option><option *ngFor="let type of enabledTypes" [value]="type">{{('ui.assetTypes.'+type) | siteText:type}}</option></select><small>{{ix('typeHint')}}</small></label>
@@ -36,6 +37,8 @@
     </fieldset></form>
     <p *ngIf="importBusy" role="status">{{ix('loading')}}</p><p class="error" role="alert" *ngIf="importError">{{importError}}</p>
     <section *ngIf="importResult" class="import-review"><h3>{{ix('preview')}}</h3><p *ngIf="importResult.needsManualInput">{{ix('incomplete')}}</p>
+      <p *ngIf="importResult.draft.reviewScore as r">★ {{r.score}} / {{r.maximum}} · {{r.count}} {{prefixText('avis sur la plateforme source','reviews on the original platform')}}</p>
+      <p *ngIf="importResult.draft.comments?.length">{{importResult.draft.comments.length}} {{prefixText('commentaires disponibles à la prochaine étape','comments available at the next step')}}</p>
       <h4>{{importResult.draft.name}}</h4><p class="import-description">{{importResult.draft.description}}</p><p>{{importResult.draft.location.city}} {{importResult.draft.location.country}}</p>
       <p *ngIf="importResult.draft.referencePrice">{{ix('referencePrice')}} : {{importResult.draft.referencePrice.amount}} {{importResult.draft.referencePrice.currency}}</p><p>{{ix('priceNoticeExpanded')}}</p>
       <fieldset [disabled]="importBusy"><legend>{{ix('photos')}}</legend><p>{{ix('photosHint')}}</p><p *ngIf="!importPreviews.length">{{ix('noPhotos')}}</p>
@@ -63,6 +66,15 @@
       <progress [value]="step+1" [max]="steps.length" [attr.aria-label]="prefixText('Étape actuelle de l’assistant','Current wizard step')"></progress>
       <progress *ngIf="busy || stripeLoading" [attr.aria-label]="prefixText('Chargement en cours','Loading')"></progress>
     </div>
+    <section *ngIf="reviews11v && reviews11v.type===form.assetType">
+      <a [href]="reviews11v.url" target="_blank" rel="noopener noreferrer">{{prefixText('Voir les avis à la source','View original reviews')}}</a>
+      <p *ngIf="reviews11v.rating as r">★ {{r.score}} / {{r.maximum}} · {{r.count}} {{prefixText('avis','reviews')}}</p>
+      <details *ngIf="reviews11v.comments.length">
+        <summary>{{prefixText('Lire les commentaires disponibles','Read available comments')}} ({{reviews11v.comments.length}})</summary>
+        <p *ngFor="let c of reviews11v.comments">{{c.date}} · {{c.text}}</p>
+      </details>
+      <label><input type="checkbox" [(ngModel)]="publish11v" [disabled]="busy"> {{prefixText('Je confirme mes droits et souhaite publier la note et les avis publics disponibles sur mon site.','I have permission and want to publish the available rating and public reviews on my site.')}}</label>
+    </section>
     <nav class="steps" [attr.aria-label]="wx('steps')"><button *ngFor="let key of steps;let i=index" type="button" [class.current]="step===i" [attr.aria-current]="step===i?'step':null" [disabled]="busy || documentBusy || stripeConnecting" (click)="goToStep(i)"><span>{{i+1}}</span>{{key==='stripe'?sx('step'):wx(key)}}</button></nav>
     <form *ngIf="step<3" (ngSubmit)="create()" (input)="wizardDirty=true" (change)="wizardDirty=true">
       <fieldset [disabled]="busy">
@@ -137,7 +149,7 @@
         </div>
         <div *ngIf="step===2">
           <label *ngIf="!editing && !adminScope" style="display:flex;align-items:center;gap:.65rem">
-           <input type="checkbox" name="gd8tAuto" [(ngModel)]="gd8tAuto" style="width:auto;min-width:1.2rem">
+           <input type="checkbox" name="gd8tAuto" [disabled]="draft11y" [ngModel]="draft11y?false:gd8tAuto" (ngModelChange)="gd8tAuto=$event" style="width:auto;min-width:1.2rem">
            {{prefixText('Mettre en ligne automatiquement après validation','Publish automatically after approval')}}
           </label>
           <h3>{{wx('pricing')}}</h3>
@@ -166,11 +178,10 @@
           <fieldset style="border:1px solid #b9d1c9;border-radius:12px;padding:1rem;min-width:0">
  <legend>Répartition du prix de la location</legend>
  <p *ngIf="splitReady()===null">Vérification du service de paiement…</p>
- <p *ngIf="splitReady()===false" role="alert">Échéancier indisponible sur ce serveur. Contactez GoDirect avant de modifier les conditions de paiement.</p>
- <p *ngIf="!form.terms.enabled">Conditions actuelles conservées. Pour les prochaines réservations, choisissez la part en ligne et le mode de règlement sur place.</p>
- <button type="button" *ngIf="!form.terms.enabled" [disabled]="!splitReady()" (click)="form.terms.enabled=true">Définir les paiements en ligne et sur place</button>
- <button *ngIf="!editing && form.terms.enabled && splitReady()===false" type="button" (click)="form.terms.enabled=false">Conserver le règlement standard sans échéancier</button>
+ <button type="button" *ngIf="!form.terms.enabled" (click)="form.terms.enabled=true;accept11y=false">Définir les paiements en ligne et sur place</button>
+ <label *ngIf="!editing && !form.terms.enabled">Acompte standard (%)<input type="number" name="standardPercent11x" required min="0" max="100" step="1" [(ngModel)]="form.depositPercent" (ngModelChange)="form.terms.percent=$event"></label>
  <div *ngIf="form.terms.enabled">
+ <p *ngIf="draft11y" role="status">Vous pouvez enregistrer cette répartition. Elle restera en attente et ne sera pas appliquée aux paiements. Les conditions actuelles restent en vigueur.</p>
  <p>Les réservations existantes conservent leurs conditions. Les frais GoDirect de 5 % sont payés en ligne par le locataire.</p>
  <label>Part du loyer à payer en ligne à la réservation (%)<input type="number" min="0" max="100" step="1" required name="splitPercent"
    #gdPercentField #gdPercentModel="ngModel"
@@ -195,6 +206,12 @@
  </div>
  <label style="display:flex;align-items:center;gap:.55rem"><input style="width:auto;margin:0" type="checkbox" name="splitCard"  [(ngModel)]="form.terms.card"> Demander une carte pour la caution à la réservation</label>
  <small>{{form.terms.card?'Carte enregistrée sans débit ni blocage de fonds.':'Vous gérez vous-même la caution, sa collecte et sa restitution.'}}</small>
+ <section *ngIf="draft11y" style="padding:1rem;background:#fff3dc;color:#553200;border-radius:12px">
+  <strong>Répartition en attente d’activation</strong>
+  <p *ngIf="!editing">La publication automatique est désactivée. Le règlement standard reste à {{form.depositPercent}} % d’acompte tant que cette répartition est en attente.</p>
+  <label style="display:flex;align-items:center;gap:.6rem"><input style="width:auto" type="checkbox" name="accept11y" [(ngModel)]="accept11y"> Enregistrer mes choix sans les appliquer aux encaissements</label>
+  <button *ngIf="!editing" type="button" (click)="standard11x();accept11y=false">Utiliser plutôt le règlement standard avec {{form.terms.percent}} % d’acompte</button>
+ </section>
  </div></fieldset><label>{{'ui.labels.t83e815fcfbdc' | siteText:'Montant maximal de caution (EUR)'}}<input name="security" type="number" min="0" max="1000000" step="0.01" [(ngModel)]="form.securityDeposit"><small *ngIf="!form.terms.enabled||form.terms.card">{{wx('warrantyHint')}}</small></label>
           <ng-container *ngIf="editing"><ng-container *ngTemplateOutlet="impactWarning"></ng-container></ng-container>
         </div>
@@ -231,16 +248,16 @@
   <ng-template #impactWarning><div class="reservation-warning" *ngIf="impact"><strong *ngIf="impact.active>0">{{lx('warning')}}</strong><p>{{lx('pending')}} {{impact.pending}} · {{lx('confirmed')}} {{impact.confirmed}}</p><p>{{lx('preserve')}}</p><p *ngIf="impact.subscriptionContinues && deleting">{{lx('subscription')}}</p><label class="checkbox" *ngIf="deleting || impact.active>0"><input type="checkbox" [(ngModel)]="acknowledged" [ngModelOptions]="{standalone:true}" [disabled]="busy">{{lx('acknowledge')}}</label></div><button class="quiet" type="button" *ngIf="!impact" (click)="reloadImpact()" [disabled]="busy">{{lx('review')}}</button></ng-template>
 
   <ng-container *ngIf="!adminScope && !creating && !deleting">
-  <nav class="list-toolbar desktop-list-toolbar" *ngIf="visibleRows.length || gd8Draft || error">
+  <nav class="list-toolbar" [class.desktop-list-toolbar]="!pwa11y4" *ngIf="visibleRows.length || gd8Draft || error">
     <button *ngIf="!creationChoice && !editing && (visibleRows.length || gd8Draft)" type="button" (click)="toggleCreate()" [disabled]="busy || (!creating && !gdIdGate)">{{accountText('registerListing')}}</button>
-    <button class="quiet" type="button" (click)="refresh()" [disabled]="busy">{{'ui.labels.t9d3b2a7d8b0d' | siteText:'Actualiser'}}</button></nav>
+    <button *ngIf="!pwa11y4 || error" class="quiet" type="button" (click)="refresh()" [disabled]="busy">{{'ui.labels.t9d3b2a7d8b0d' | siteText:'Actualiser'}}</button></nav>
   <section class="gd-rental-welcome" *ngIf="!busy && !error && !visibleRows.length && !gdIdGate">
     <h2>{{prefixText('Votre première location','Your first rental')}}</h2>
     <p>{{gdIdGate ? prefixText('Préparez vos photos, vos tarifs et vos justificatifs. GoDirect vous propose une adresse de réservation modifiable.','Gather your photos, rates and documents. GoDirect suggests a booking address you can customise.') : prefixText('Terminez les vérifications du compte pour créer votre première annonce.','Complete account checks to create your first listing.')}}</p>
     <p>{{prefixText('Après validation, vos clients pourront vous écrire, consulter vos disponibilités et réserver depuis le lien de votre annonce.','After approval, customers can message you, check dates and book through your listing link.')}}</p>
     <button *ngIf="gdIdGate" type="button" (click)="toggleCreate()">{{prefixText('Mettre mon bien en location','List my rental')}}</button>
   </section>
-  <article class="owner-listing-card" *ngFor="let a of visibleRows">
+  <article [class.tight11y3]="compact11y3 && !adminScope && !a.deletedAt" class="owner-listing-card" *ngFor="let a of visibleRows">
     <a class="listing-card-top listing-reservations-link" routerLink="/owner/activity/reservations"
       [queryParams]="{type:a.assetType,id:a.id}"
       [attr.aria-label]="prefixText('Réservations de','Reservations for')+' '+a.name">
@@ -249,12 +266,54 @@
         <h2>{{a.name}}</h2>
         <div class="listing-labels">
           <span>{{label(a.assetType) | siteText}}</span>
-          <span [class.online]="a.public">{{a.public?('ui.labels.t2810e213c9b3' | siteText:'En ligne'):('ui.labels.t2b3e7dcedd58' | siteText:'Hors ligne')}}</span>
+          <span *ngIf="!compact11y3 || adminScope || a.deletedAt || !ready11y3(a)" [class.online]="a.public">{{a.public?('ui.labels.t2810e213c9b3' | siteText:'En ligne'):('ui.labels.t2b3e7dcedd58' | siteText:'Hors ligne')}}</span>
           <span *ngIf="carOffer(a) as offer">{{offer}}</span>
         </div>
         <p *ngIf="a.location?.city" class="listing-location">{{a.location.city}} · {{a.location.country}}</p>
       </header>
     </a>
+    <section class="mobile11y3" *ngIf="compact11y3 && !adminScope && !a.deletedAt; else full11y3">
+      <div *ngIf="ready11y3(a); else pending11y3" class="ok11y3">✓ {{prefixText('Réservations activées','Bookings enabled')}}</div>
+      <ng-template #pending11y3>
+        <div class="todo11y3">
+          <strong>{{prefixText('Réservations non activées','Bookings not enabled')}}</strong>
+          <span *ngIf="!a.public && !(a.paymentPolicy?.pendingTerms11y && a.gd8tIntent===false)">{{gd8tReason(a)}}</span>
+          <a *ngIf="!reservationDocuments(a)" [routerLink]="['/owner/listings',a.assetType,a.id,'documents']">{{wx('documents')}} · {{reservationDocumentLabel(a)}}</a>
+          <span *ngIf="a.moderation?.status!=='approved' && (a.public || a.moderation?.reason)">{{a.moderation?.reason || (a.moderation?.status==='pending'?prefixText('Annonce en cours de validation','Under review'):prefixText('Annonce à valider','Approval required'))}}</span>
+          <a *ngIf="reservationStripe!=='ready'" routerLink="/owner/payments">Stripe · {{reservationStripeLabel()}}</a>
+          <button *ngIf="!gd8tHide(a)" type="button" [disabled]="busy" (click)="action(a,'publication')">{{prefixText('Mettre en ligne','Publish')}}</button>
+        </div>
+      </ng-template>
+      <p *ngIf="a.paymentPolicy?.pendingTerms11y" class="todo11y3">{{prefixText('Répartition en attente. Les conditions de paiement précédentes restent actives.','Payment changes pending. Previous terms still apply.')}}</p>
+    <p class="reservation-warning listing-reservations" *ngIf="a.reservationSummary?.active>0">{{lx('pending')}} {{a.reservationSummary.pending}} · {{lx('confirmed')}} {{a.reservationSummary.confirmed}}</p>
+
+      <div class="quick11y3">
+        <a [routerLink]="['/asset-calendar',a.assetType,a.id]"><i class="bi bi-calendar-event" aria-hidden="true"></i>{{prefixText('Calendrier','Calendar')}}</a>
+        <button type="button" [disabled]="busy" (click)="prepare(a,'edit')"><i class="bi bi-pencil" aria-hidden="true"></i>{{lx('edit')}}</button>
+      </div>
+      <div class="share11y3" *ngIf="gdPublicLink(a)">
+        <button type="button" (click)="gdCopyLink(a)"><i class="bi bi-link-45deg" aria-hidden="true"></i>{{prefixText('Copier le lien','Copy link')}}</button>
+        <span *ngIf="gdShareId===a.id" role="status">{{gdShareText}}</span>
+      </div>
+      <details class="more11y3">
+        <summary>{{prefixText('Plus d’actions','More actions')}}</summary>
+        <div class="links11y3">
+          <a *ngIf="reservationDocuments(a)" [routerLink]="['/owner/listings',a.assetType,a.id,'documents']">{{wx('documents')}} · {{reservationDocumentLabel(a)}}</a>
+    <div class="listing-rating-links" *ngIf="!a.deletedAt && !adminScope">
+      <a *ngIf="!a.ratings?.goDirect" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{language.currentLanguage==='fr'?'Voir les avis':'View reviews'}}</a>
+      <a *ngIf="a.ratings?.goDirect as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · GoDirect · {{score.count}} {{language.currentLanguage==='fr'?'avis':'reviews'}}</a>
+      <a *ngIf="a.ratings?.clickAndBoat as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · Click&amp;Boat · {{score.count}} {{language.currentLanguage==='fr'?'résumés':'summaries'}}</a>
+    </div>
+    <p *ngIf="showSiteLink(a.prefix)"><a [href]="'/b/'+a.prefix" target="_blank" rel="noopener" (click)="adminScope ? null : openManagedLink($event,a)">{{a.prefix}}.godirect.fr</a></p>
+
+          <a routerLink="/messages" [queryParams]="{kind:'subscription',type:a.assetType,assetId:a.id,audience:'management',open:'1'}">{{prefixText('Contacter GoDirect pour ce bien','Contact GoDirect about this listing')}}</a>
+          <ng-container *ngTemplateOutlet="import11y3"></ng-container>
+          <button *ngIf="gd8tHide(a)" type="button" [disabled]="busy" (click)="action(a,'publication')">{{prefixText('Masquer l’annonce','Hide listing')}}</button>
+          <button type="button" class="remove" [disabled]="busy" (click)="prepare(a,'delete')">{{lx('remove')}}</button>
+        </div>
+      </details>
+    </section>
+    <ng-template #full11y3>
     <section class="reservation-activation" *ngIf="!adminScope && !a.deletedAt">
       <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1rem">
         <span *ngIf="!a.public" role="status" style="flex:1 1 16rem">{{gd8tReason(a)}}</span>
@@ -287,6 +346,7 @@
         </li>
       </ul>
     </section>
+    <p *ngIf="a.paymentPolicy?.pendingTerms11y" role="status">Répartition enregistrée en attente · Les paiements utilisent encore les conditions précédentes.</p>
     <div class="listing-rating-links" *ngIf="!a.deletedAt && !adminScope">
       <a *ngIf="!a.ratings?.goDirect" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{language.currentLanguage==='fr'?'Voir les avis':'View reviews'}}</a>
       <a *ngIf="a.ratings?.goDirect as score" routerLink="/owner/activity/ratings" [queryParams]="{type:a.assetType,id:a.id}">★ {{score.average | number:'1.1-1'}} / 5 · GoDirect · {{score.count}} {{language.currentLanguage==='fr'?'avis':'reviews'}}</a>
@@ -308,21 +368,25 @@
         </ng-container>
       </div>
     </div>
+    <ng-container *ngTemplateOutlet="import11y3"></ng-container>
+    </ng-template>
+    <ng-template #import11y3>
     <details *ngIf="!adminScope && !a.deletedAt" (toggle)="$any($event.target).open && reviewImportAsset?.id!==a.id && openReviewImport(a)">
       <summary>{{prefixText('Importer les avis d’une autre plateforme','Import reviews from another platform')}}</summary>
       <form *ngIf="reviewImportAsset?.id===a.id" (ngSubmit)="importExternalReviews(a)">
         <fieldset [disabled]="reviewImportBusy">
-          <label>{{prefixText('URL publique de votre annonce (Click&Boat, Airbnb, Booking.com…)','Public URL of your listing (Click&Boat, Airbnb, Booking.com…)')}}
+          <label>{{prefixText('URL publique de votre annonce (Click&Boat, Airbnb, Booking.com, SamBoat, Abritel, Vrbo)','Public URL of your listing (Click&Boat, Airbnb, Booking.com, SamBoat, Abritel, Vrbo)')}}
             <input name="reviewUrl" type="url" [(ngModel)]="reviewImportUrl" required maxlength="2048" placeholder="https://…">
           </label>
           <label><input name="reviewRights" type="checkbox" [(ngModel)]="reviewImportRights" required>
-            {{prefixText('Cette annonce correspond à mon bien et je suis autorisé à afficher sa note.','This listing is for my property and I am authorized to display its rating.')}}
+            {{prefixText('Cette annonce correspond à mon bien et je suis autorisé à publier la note et les commentaires disponibles.','This listing is for my property and I am authorized to publish its rating and available comments.')}}
           </label>
-          <button type="submit" [disabled]="!reviewImportRights || !reviewImportUrl.trim()">{{prefixText('Récupérer la note et le lien vers les avis','Retrieve the rating and review link')}}</button>
+          <button type="submit" [disabled]="!reviewImportRights || !reviewImportUrl.trim()">{{prefixText('Importer la note et les avis disponibles','Import rating and available reviews')}}</button>
         </fieldset>
         <p *ngIf="reviewImportStatus" role="status">{{reviewImportStatus}}</p>
       </form>
     </details>
+    </ng-template>
   </article>
 </ng-container>
 </main>

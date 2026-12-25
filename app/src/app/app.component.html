@@ -50,6 +50,6 @@
   </div>
 </dialog>
 
-<a class="gd-guide10" *ngIf="gdGuideReturn" routerLink="/owner/dashboard">← {{gdMenuLanguage.currentLanguage==='fr'?'Tableau de bord':'Dashboard'}}</a>
+<a class="gd-guide10" *ngIf="gdGuideReturn && gdAccess.isConcierge" routerLink="/owner/dashboard">← {{gdMenuLanguage.currentLanguage==='fr'?'Tableau de bord':'Dashboard'}}</a>
 
 <gd-install11j [reminder]="true"></gd-install11j>

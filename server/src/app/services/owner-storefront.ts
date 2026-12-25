@@ -20,10 +20,15 @@ function storefrontRatings(sources:any,uid:string,hasClickAndBoat:boolean){
  const ratings=[];
  for(const [provider,row] of Object.entries<any>(sources||{})){
   if(row?.ownerId!==uid||(provider==='clickandboat'&&hasClickAndBoat))continue;
-  if(!Number.isFinite(row.score)||!Number.isFinite(row.maximum)||row.score<=0||row.score>row.maximum||!Number.isSafeInteger(row.count)||row.count<1)continue;
+  const rated=Number.isFinite(row.score)&&Number.isFinite(row.maximum)&&row.score>0&&row.score<=row.maximum&&Number.isSafeInteger(row.count)&&row.count>0;
+  const comments=Array.isArray(row.comments)?row.comments.slice(0,20).filter((v:any)=>typeof v?.text==='string'&&v.text.trim()).map((v:any)=>({
+   text:v.text.slice(0,2000),date:typeof v.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.date)?v.date:'',
+   score:Number.isFinite(v.score)&&v.score>0&&v.score<=v.maximum?v.score:null,maximum:Number.isFinite(v.maximum)?v.maximum:null
+  })):[];
+  if(!rated&&!comments.length)continue;
   try{
    const source=listingUrl(row.sourceUrl);
-   if(source.provider===provider)ratings.push({provider,sourceUrl:source.url.href,score:row.score,maximum:row.maximum,count:row.count});
+   if(source.provider===provider)ratings.push({provider,sourceUrl:source.url.href,comments,...(rated?{score:row.score,maximum:row.maximum,count:row.count}:{})});
   }catch{/* Ignore obsolete or invalid review sources. */}
  }
  return ratings;

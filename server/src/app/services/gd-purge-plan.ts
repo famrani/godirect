@@ -153,7 +153,7 @@ export function purgeRows(r:any,paths:string[]){
 // Targeted operations never schedule account, authentication or user-folder removal.
 export function itemPlan(r:any,q:any){
  const {kind,id,type,key}=q;
- const bad=():never=>{throw rejectPurge(409,'item_changed')};
+ const bad=():never=>{throw rejectPurge(409,'item_scope_conflict')};
  if(!safeKey(id)||!['asset','trip','site','thread'].includes(kind))bad();
  const paths=new Set<string>(),moves:any={},book=new Set<string>(),threads=new Set<string>(),pay=new Set<string>();
  const counts={bookings:0,threads:0,messages:0,payments:0,aliases:0};
@@ -201,7 +201,7 @@ export function itemPlan(r:any,q:any){
  const linked=(v:any)=>byAsset(v)||book.has(v.bookingId)||book.has(v.linkedBookingId)||paths.has(v.bookingPath);
  if(asset||trip){
   const bs=r.bookings?.[type]?.[id];
-  if(trip&&!bs?.[key])bad();
+  if(trip&&!bs?.[key])throw rejectPurge(409,'trip_not_found');
   function add(k:string,b:any){
    book.add(k);if(b.id)book.add(b.id);counts.bookings++;
   }
@@ -212,9 +212,9 @@ export function itemPlan(r:any,q:any){
   for(const [k,b] of rows(r.bnBookings))if(byAsset(b)){
    add(k,b);drop('bnBookings/'+k);
   }
-  for(const [k,b] of rows(r.bnBookings))if((book.has(k)||book.has(b.id))&&!paths.has('bnBookings/'+k))bad();
+  for(const [k,b] of rows(r.bnBookings))if((book.has(k)||book.has(b.id))&&!paths.has('bnBookings/'+k))throw rejectPurge(409,'trip_legacy_conflict');
   for(const [t,g] of rows(r.bookings))for(const [i,h] of rows(g))for(const [k,b] of rows(h))
-   if((book.has(k)||book.has(b.id))&&!paths.has('bookings/'+t+'/'+i+'/'+k))bad();
+   if((book.has(k)||book.has(b.id))&&!paths.has('bookings/'+t+'/'+i+'/'+k))throw rejectPurge(409,'trip_duplicate');
   function index(p:string,n:any){
    for(const [k,v] of rows(n)){
     if(typeof v==='string'&&paths.has(v.replace(/^\//,'')))drop(p+'/'+k);
@@ -243,5 +243,10 @@ export function itemPlan(r:any,q:any){
  counts.threads=threads.size;counts.payments=pay.size;
  const ordered=[...paths].sort();
  if(!ordered.length)bad();
- return {paths:ordered,moves,counts,rev:fingerprint([q,ordered.map(p=>[p,read(p)]),moves,counts])};
+ function stable(x:any):any{
+  if(Array.isArray(x))return x.map(stable);
+  if(!x||typeof x!=='object')return x;
+  return Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])]));
+ }
+ return {paths:ordered,moves,counts,rev:fingerprint(stable([q,ordered.map(p=>[p,read(p)]),moves,counts]))};
 }

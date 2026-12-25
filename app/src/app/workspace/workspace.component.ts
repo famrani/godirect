@@ -1,3 +1,4 @@
+import {installed11y4} from '../services/pwa11y4';
 import {GdAddressComponent} from '../shared/gd-address.component';
 import {ViewChild as GdAddressChild} from '@angular/core';
 import {gdActiveTypes} from '../services/runtime-firebase';
@@ -15,6 +16,8 @@ import {CommonModule} from '@angular/common';import {FormsModule} from '@angular
 import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout.component';import {ReservationAuthService} from '../services/reservation-auth.service';import {AssetAccessService} from '../services/asset-access.service';import {LanguageService} from '../services/language.service';import {accountHeaderText} from '../services/account-header';import {assetLink,ownedAssets} from '../services/workspace-navigation';
 @Component({selector:'app-workspace',standalone:true,imports:[GdAddressComponent,GdAccessSettings,OwnerIdentityComponent,MessageLinkComponent,CommonModule,FormsModule,RouterModule,PlatformLayoutComponent,ProfileRolesComponent],templateUrl:'./workspace.component.html',styleUrls:['./workspace.component.scss']})
 export class WorkspaceComponent implements OnInit,OnDestroy{
+ readonly pwa11y4=installed11y4;
+
  @GdAddressChild(GdAddressComponent) gdAddress7?:GdAddressComponent;
 
  @ViewChild(OwnerIdentityComponent) private ownerIdentity?: OwnerIdentityComponent;

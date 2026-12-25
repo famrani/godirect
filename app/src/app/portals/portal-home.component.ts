@@ -32,7 +32,7 @@ export class PortalHomeComponent implements OnInit,OnDestroy {
   return (labels[type]||labels['other'])[this.fr?0:1];
  }
  reviewProvider(provider:string):string {
-  const labels:Record<string,string>={clickandboat:'Click&Boat',airbnb:'Airbnb',booking:'Booking.com',lacentrale:'La Centrale',leboncoin:'Leboncoin',seloger:'SeLoger'};
+  const labels:Record<string,string>={clickandboat:'Click&Boat',airbnb:'Airbnb',booking:'Booking.com',samboat:'SamBoat',abritel:'Abritel',vrbo:'Vrbo',lacentrale:'La Centrale',leboncoin:'Leboncoin',seloger:'SeLoger'};
   return labels[provider]||provider;
  }
  formatPrice(price:{amount:number;currency:string}):string {

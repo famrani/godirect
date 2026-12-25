@@ -70,9 +70,19 @@
             </ul>
             <a [href]="external.sourceUrl" target="_blank" rel="noopener noreferrer">{{fr?'Voir les avis originaux sur Click&Boat':'Read the original reviews on Click&Boat'}}</a>
           </details>
-          <a *ngFor="let external of a.externalRatings" class="listing-action" [href]="external.sourceUrl" target="_blank" rel="noopener noreferrer">
-            ★ {{external.score | number:'1.0-2'}} / {{external.maximum}} · {{reviewProvider(external.provider)}} · {{fr?'Voir les avis':'Read reviews'}} ({{external.count}})
-          </a>
+          <ng-container *ngFor="let external of a.externalRatings">
+            <details *ngIf="external.comments?.length">
+              <summary>{{reviewProvider(external.provider)}} · {{external.comments.length}} {{fr?'avis importés':'imported reviews'}}</summary>
+              <article *ngFor="let comment of external.comments">
+                <small>{{comment.date}} <span *ngIf="comment.score && comment.maximum">★ {{comment.score}} / {{comment.maximum}}</span></small>
+                <p style="overflow-wrap:anywhere">{{comment.text}}</p>
+              </article>
+            </details>
+            <a class="listing-action" [href]="external.sourceUrl" target="_blank" rel="noopener noreferrer">
+              <span *ngIf="external.count">★ {{external.score | number:'1.0-2'}} / {{external.maximum}} · {{external.count}} {{fr?'avis':'reviews'}} · </span>
+              {{fr?'Voir sur':'View on'}} {{reviewProvider(external.provider)}}
+            </a>
+          </ng-container>
           <p class="listing-no-reviews" *ngIf="!a.rating && !a.clickAndBoat && !a.externalRatings?.length">{{fr?'Aucun avis pour le moment':'No reviews yet'}}</p>
           </div>
           <p *ngIf="a.city" class="listing-location">{{a.city}}</p>
@@ -100,7 +110,7 @@
   <p class="gx-lead">{{fr?'Votre site de réservation, votre messagerie et vos paiements dans une seule appli. Sans abonnement.':'Your booking website, messages and payments in one app. No subscription.'}}</p>
   <div class="gx-actions">
    <ng-container *ngIf="!access.isAuthenticated">
-        <a class="gx-cta" routerLink="/apercu-site">{{fr?'Importer une annonce Airbnb ou Click&Boat':'Import from Airbnb or Click&Boat'}} →</a>
+        <a class="gx-cta" routerLink="/apercu-site">{{fr?'Importer mon annonce':'Import my listing'}} →</a>
     <a routerLink="/account/signup"  [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Créer mon site de location':'Create my booking site'}} <span aria-hidden="true">↗</span></a>
     <a routerLink="/account/login" [queryParams]="{role:'assetOwner',returnUrl:'/owner/listings'}">{{fr?'Me connecter':'Sign in'}}</a>
    </ng-container>

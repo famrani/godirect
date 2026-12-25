@@ -1,3 +1,4 @@
+import {installed11y4,minimal11y4,openBookings11y5} from '../services/pwa11y4';
 import {ShareSite11gComponent} from './share-site11g.component';
 import {Component,HostListener,inject,signal} from '@angular/core';
 import {CommonModule} from '@angular/common';
@@ -34,14 +35,16 @@ function localDraft(uid:string):Promise<boolean>{
 @Component({
  standalone:true,selector:'gd-owner-dashboard',imports:[ShareSite11gComponent,CommonModule,RouterModule,Install11jComponent],
  template:`
- <section class="guide" [attr.aria-busy]="busy()">
-  <div class="top">
+ <section [class.compact11y5]="compact11y5" class="guide" [attr.aria-busy]="busy()">
+  <div class="top" *ngIf="!compact11y5 || failed() || plan?.partial">
    <div><small>{{t('ESPACE PROPRIÉTAIRE','OWNER SPACE')}}</small>
    <h1>{{t('Bonjour','Hello')}} {{access.displayName}}</h1></div>
-   <button type="button" (click)="load()" [disabled]="busy()">{{busy()?t('Chargement…','Loading…'):t('Actualiser','Refresh')}}</button>
+   <button *ngIf="!pwa11y4 || failed() || plan?.partial" type="button" (click)="load()" [disabled]="busy()">{{busy()?t('Chargement…','Loading…'):t('Actualiser','Refresh')}}</button>
   </div>
   <p role="alert" *ngIf="failed()">{{t('Impossible de vérifier le compte. Actualisez pour réessayer.','Cannot check your account. Refresh to try again.')}}</p>
+  <p *ngIf="compact11y5 && busy() && !plan" role="status">{{t('Chargement…','Loading…')}}</p>
   <ng-container *ngIf="plan as d">
+   <a *ngIf="compact11y5 && canSkip11y5(d)" routerLink="/owner/activity/reservations">{{t('Mes réservations','My bookings')}}</a>
    <p role="status" *ngIf="notice()" class="gd10c">{{notice()}}</p>
    <div *ngIf="previewName11" class="gd10c">{{t('Brouillon privé','Private draft')}} · {{previewName11}}
     <button type="button" (click)="forget11()">{{t('Retirer cet import','Remove this import')}}</button>
@@ -56,7 +59,7 @@ function localDraft(uid:string):Promise<boolean>{
       <p *ngIf="stripeError11i()" role="alert">{{stripeError11i()}}</p>
      </div>
     </ng-template>
-<section class="banner" aria-live="polite">
+<section *ngIf="!compact11y5 || !d.ready" class="banner" aria-live="polite">
     <div><small>{{t('VOTRE PROGRESSION','YOUR PROGRESS')}}</small>
      <h2>{{d.ready?t('Votre espace est configuré','Your setup is complete'):d.next?d.next.title:
       d.partial?t('Vérification incomplète','Incomplete check'):d.hidden?t('Votre annonce reste masquée','Your listing stays hidden'):
@@ -70,15 +73,16 @@ function localDraft(uid:string):Promise<boolean>{
      <ng-template #next11i><a [routerLink]="next.path" [queryParams]="guidedParams(next)">{{t('Continuer','Continue')}} →</a></ng-template></ng-container>
     <ng-template #other>
      <button *ngIf="d.partial" type="button" (click)="load()" [disabled]="busy()">{{t('Réessayer','Retry')}}</button>
-     <a *ngIf="!d.partial" [routerLink]="d.ready?'/owner/activity/reservations':'/owner/listings'">{{d.ready?t('Mes réservations','My bookings'):t('Mes biens','My listings')}} →</a>
+     <a *ngIf="!d.partial && !pwa11y4" [routerLink]="d.ready?'/owner/activity/reservations':'/owner/listings'">{{d.ready?t('Mes réservations','My bookings'):t('Mes biens','My listings')}} →</a>
     </ng-template>
    </section>
-   <gd-install11j [embedded]="true" style="margin-bottom:20px"></gd-install11j>
+   <gd-install11j *ngIf="!pwa11y4" [embedded]="true" style="margin-bottom:20px"></gd-install11j>
    <div class="grid">
-    <section class="box">
+    <section class="box" *ngIf="!compact11y5 || !canSkip11y5(d)">
+     <ng-container *ngIf="!compact11y5 || !d.ready">
      <h2>{{t('Configurer mon espace','Set up my workspace')}}</h2>
      <ol>
-      <li *ngFor="let s of d.steps; index as i" [attr.data-state]="s.state">
+      <li *ngFor="let s of d.steps; index as i" [hidden]="compact11y5 && s.state==='done'" [attr.data-state]="s.state">
        <ng-container *ngIf="direct11i(s); else normal11i">
         <div class="row11i"><b aria-hidden="true">{{i+1}}</b><strong>{{s.title}}</strong><small>{{s.label}}</small></div>
         <ng-container *ngIf="!direct11i(d.next)" [ngTemplateOutlet]="stripe11i"></ng-container>
@@ -89,7 +93,7 @@ function localDraft(uid:string):Promise<boolean>{
         <small>{{s.label}}</small>
        </a></ng-template>
        <div class="wizard10g" *ngIf="s.key==='site' && d.storefront.known && s.state!=='locked'">
-       <div *ngFor="let field of d.storefront.fields" [attr.data-state]="field.state">
+       <div *ngFor="let field of d.storefront.fields" [hidden]="compact11y5 && field.state==='done'" [attr.data-state]="field.state">
         <a class="field10" [routerLink]="field.state==='locked'?null:d.web.path" [queryParams]="field.params" [attr.aria-disabled]="field.state==='locked'?true:null">
          <span><strong>{{field.name}}</strong><em *ngIf="field.note && field.note!==d.storefront.address">{{field.note}}</em></span>
          <small>{{field.label}}</small>
@@ -97,22 +101,22 @@ function localDraft(uid:string):Promise<boolean>{
        </div>
        </div>
       </li>
-     </ol>
-     <section *ngIf="d.hasListing" class="later10h">
+     </ol></ng-container>
+     <section *ngIf="d.hasListing && (!compact11y5 || d.proof.state!=='done' || d.review.state!=='done')" class="later10h">
       <h2>{{t('Suivi du bien','Listing status')}}</h2>
-      <div [attr.data-state]="d.proof.state">
+      <div *ngIf="!compact11y5 || d.proof.state!=='done'" [attr.data-state]="d.proof.state">
        <strong>{{d.proof.title}}</strong> · <small>{{d.proof.label}}</small>
        <p>{{d.proof.note}}</p>
        <a *ngIf="d.proof.state!=='done'" [routerLink]="d.proof.path" [queryParams]="{gdGuide:'review'}">{{t('Gérer les justificatifs','Manage documents')}} →</a>
       </div>
-      <div [attr.data-state]="d.review.state">
+      <div *ngIf="!compact11y5 || d.review.state!=='done'" [attr.data-state]="d.review.state">
        <strong>{{d.review.title}}</strong> · <small>{{d.review.label}}</small>
        <p>{{d.review.note}}</p>
        <a [routerLink]="d.review.path" [queryParams]="{gdGuide:'review'}">{{t('Voir mon bien','View listing')}} →</a>
       </div>
      </section>
     </section>
-    <div>
+    <div *ngIf="!compact11y5">
      <section class="box site10" *ngIf="d.storefront as site">
       <h2>{{t('Aperçu de mon site','Website preview')}}</h2>
       <p *ngIf="!site.known" role="status">{{t('Réglages indisponibles. Cliquez sur Actualiser.','Site settings unavailable. Refresh to try again.')}}</p>
@@ -129,7 +133,7 @@ function localDraft(uid:string):Promise<boolean>{
        <small *ngIf="!site.address">{{t('Vérifiez votre adresse dans Configuration du site.','Check your address in Site settings.')}}</small>
       </ng-container>
      </section>
-     <section class="box tools">
+     <section class="box tools" *ngIf="!pwa11y4">
       <h2>{{t('Gérer mon activité','Manage rentals')}}</h2>
       <a routerLink="/owner/listings">{{t('Mes biens','My listings')}} <span *ngIf="d.online!==null">{{d.online}} {{t('en ligne','online')}}</span></a>
       <a routerLink="/messages">{{t('Messagerie','Messages')}} <span>→</span></a>
@@ -141,6 +145,11 @@ function localDraft(uid:string):Promise<boolean>{
   </ng-container>
  </section>`,
  styles:[`
+ .compact11y5 [hidden]{display:none!important}
+ .compact11y5 .grid{grid-template-columns:minmax(0,1fr)}
+ .compact11y5 .box .later10h{margin:0;padding:12px}
+ .compact11y5 li a small{white-space:nowrap;overflow-wrap:normal}
+
  .later10h{margin-top:20px;padding:18px;border-radius:14px;background:#f4f8f6}
  .later10h div{border-top:1px solid #dfe7df;margin-top:12px;padding-top:12px}
  .later10h small{padding:4px 8px;border-radius:9px;display:inline-block}
@@ -186,6 +195,8 @@ function localDraft(uid:string):Promise<boolean>{
  `]
 })
 export class OwnerDashboardComponent {
+ readonly pwa11y4=installed11y4;
+
  readonly stripeBusy11i=signal(false);
  readonly stripeConsent11i=signal('');
  readonly stripeError11i=signal('');
@@ -248,6 +259,10 @@ export class OwnerDashboardComponent {
  private guideRouter=inject(Router);
  private guideRoute=inject(ActivatedRoute);
  readonly notice=signal('');
+ readonly canSkip11y5=openBookings11y5;
+ get compact11y5(){
+  return minimal11y4(this.access)&&this.access.isOwner&&this.access.viewMode==='owner'&&this.guideRoute.snapshot.queryParamMap.get('setup')!=='full';
+ }
  private after=this.guideRoute.snapshot.queryParamMap.get('gdAfter')||'';
  readonly access=inject(AssetAccessService);
  private lang=inject(LanguageService);
@@ -301,6 +316,11 @@ export class OwnerDashboardComponent {
    if(!valid())throw Error('session_changed');
    this.data.set({uid,identity,rows,site,stripe,draft});
    const after=this.after,plan=this.plan;
+   if(plan&&valid()&&this.compact11y5&&openBookings11y5(plan)&&!this.previewName11&&
+      !this.guideRoute.snapshot.queryParamMap.keys.some(k=>!['pwa','source','utm_source'].includes(k))&&!this.guideRouter.getCurrentNavigation()){
+    await this.guideRouter.navigateByUrl('/owner/activity/reservations',{replaceUrl:true}).catch(()=>false);
+    return;
+   }
    if(after&&plan&&valid()&&this.guideRoute.snapshot.queryParamMap.get('gdAfter')===after){
     this.after='';
     const sitePart=plan.storefront.fields.find(f=>after==='site-'+f.key);

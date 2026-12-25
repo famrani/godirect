@@ -1,3 +1,5 @@
+import {minimal11y4} from '../../services/pwa11y4';
+import {HostListener as Resize11y3} from '@angular/core';
 import {gdOwnerDestination} from '../../services/login-destination';
 import { gdText } from '../../services/gd-text-size';
 import {isTestSite} from '../../services/portal-policy';
@@ -24,6 +26,23 @@ import {boatPath} from '../../services/boat-routing';
 /** Platform navigation for owner pages, independent of any asset's branding. */
 @Component({selector:'app-shared-header',standalone:true,imports: [PushButtonComponent,MessageBadgeComponent,SiteTextPipe,CommonModule,FormsModule,RouterModule],templateUrl:'./shared-header.component.html',styleUrls:['./platform-layout.component.scss']})
 export class SharedHeaderComponent implements OnInit {
+ small11y3=typeof window!=='undefined'&&window.matchMedia('(max-width: 700px)').matches;
+ @Resize11y3('window:resize')
+ resize11y3(){this.small11y3=window.matchMedia('(max-width: 700px)').matches;}
+ get compact11y3(){return this.small11y3&&/^\/owner\/listings\/?(?:[?#]|$)/.test(this.router.url);}
+ @Resize11y3('document:click',['$event'])
+ outside11y3(event:Event){
+   if(this.simple11y4&&event.target instanceof Element&&!event.target.closest('.minimal11y4 details')){
+    document.querySelector('.minimal11y4 details[open]')?.removeAttribute('open');
+    this.settings11y4=false;
+   }
+   if(this.compact11y3&&event.target instanceof Element&&!event.target.closest('.mode11y3')){
+    document.querySelector('.slim11y3 .mode11y3[open]')?.removeAttribute('open');
+   }
+ }
+ settings11y4=false;
+ get simple11y4(){return minimal11y4(this.access);}
+ get home11y4(){const path=this.router.url.split(/[?#;]/)[0];return path===(this.managementMenu?'/owner/dashboard':this.access.onOwnerSite?'/':'/locations');}
  readonly textSettings = gdText;
  showTextSettings = false;
  closeAfterLink(event:MouseEvent){
@@ -36,6 +55,7 @@ export class SharedHeaderComponent implements OnInit {
  get footerSection(): 'home'|'assets'|'bookings'|'account'|null {
   const path=this.router.url.split(/[?#;]/,1)[0].replace(/\/$/,'')||'/';
   if(path==='/')return 'home';
+  if(this.simple11y4 && ['/owner/customers','/owner/site-settings','/owner/activity/ratings','/owner/activity/payments','/account/payments','/account/ratings'].includes(path))return 'account';
   if(/^\/(owner\/activity\/(reservations|ratings|payments)|account\/(bookings|ratings|payments)|messages)(\/|$)/.test(path)||
     /\/(admin\/(reservations|calendar)|my-bookings)(\/|$)/.test(path))return 'bookings';
   if(/^\/(account|owner\/payments)(\/|$)/.test(path))return 'account';
@@ -87,7 +107,8 @@ export class SharedHeaderComponent implements OnInit {
    this.pages=[this.router.url];this.pageIndex=0;
    this.router.events.subscribe(event=>{
     if(!(event instanceof NavigationEnd)||this.replaying||this.pages[this.pageIndex]===event.urlAfterRedirects)return;
-    this.pages=this.pages.slice(0,this.pageIndex+1);
+    if(this.simple11y4){this.settings11y4=false;document.querySelector('.minimal11y4 details[open]')?.removeAttribute('open');}
+   this.pages=this.pages.slice(0,this.pageIndex+1);
     this.pages.push(event.urlAfterRedirects);
     if(this.pages.length>50)this.pages.shift();
     this.pageIndex=this.pages.length-1;

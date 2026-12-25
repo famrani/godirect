@@ -126,6 +126,11 @@ async function gdItem(store:FirebaseService,actor:string,p:any){
  const auth=await store.auth.getUser(actor);
  const allowed=(r:any)=>!auth.disabled&&platformManagement(r,actor,{...auth.customClaims,uid:actor});
  const ref=store.gd9Root('item11t');
+ // Keep the complete snapshot cached from the read through the conditional write.
+ const pin=()=>{};
+ const confirming=p.action==='itemConfirm';
+ if(confirming)ref.on('value',pin);
+ try{
  const root=(await ref.once('value')).val();
  if(!root||!allowed(root))throw fail(403,'platform_admin_required');
  const jobPath='gdItemFiles11t';
@@ -168,20 +173,27 @@ async function gdItem(store:FirebaseService,actor:string,p:any){
   return {token,mode,phrase,counts:{...plan.counts,files:files.length},reassigned:Object.keys(plan.moves).length};
  }
  const token=itemTokens.get(p.token);
- if(!token||token.hash!==hash||token.until<=now||p.phrase!==phrase||p.accept!==true)throw fail(409,'item_changed');
+ if(!token||token.until<=now)throw fail(409,'item_preview_expired');
+ if(token.hash!==hash)throw fail(409,'item_preview_changed');
+ if(p.phrase!==phrase||p.accept!==true)throw fail(409,'item_confirmation_invalid');
  itemTokens.delete(p.token);
  const k=randomUUID(),job={asset,files,mode,bucket:storeBucket()};
+ let conflict='item_transaction_aborted';
  const tx=await ref.transaction((r:any)=>{
-  if(!r||!allowed(r))return;
+  if(!r){conflict='item_cache_empty';return}
+  if(!allowed(r)){conflict='item_admin_changed';return}
   const fresh=itemPlan(r,q);
-  if(fresh.rev!==plan.rev)return;
+  if(fresh.rev!==plan.rev){conflict='item_concurrent_change';return}
   purgeRows(r,fresh.paths);
   for(const [alias,v] of Object.entries(fresh.moves))r.assetPrefixes[alias]=v;
   (r.managementAudit??={})[k]={action:'itemDelete',kind:q.kind,subject:fingerprint(q),by:actor,at:now,mode,counts:plan.counts};
   if(files.length)(r[jobPath]??={})[k]=job;
   return r;
  },undefined,false);
- if(!tx.committed)throw fail(409,'item_changed');
+ if(!tx.committed)throw fail(409,conflict);
  if(files.length)try{return await finishFiles(k,job)}catch{return {pending:true}}
  return {ok:true};
+ }finally{
+  if(confirming)ref.off('value',pin);
+ }
 }

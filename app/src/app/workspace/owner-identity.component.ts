@@ -1,11 +1,12 @@
+import {requestPhone11w} from '../services/phone-captcha11w';
 import {Router as GdIdentityRouter} from '@angular/router';
 import {Output as GdOutput,EventEmitter as GdEvent,inject as gdInject,ChangeDetectorRef as GdRef} from '@angular/core';
 import {signupConfirmation} from '../services/signup-confirmation';
-import {linkWithCredential, PhoneAuthProvider, RecaptchaVerifier, updatePhoneNumber} from 'firebase/auth';
+import {linkWithCredential, PhoneAuthProvider, updatePhoneNumber} from 'firebase/auth';
 import {StoreDbService} from 'godigital-lib';
 import {CommonModule} from '@angular/common';
 import {HttpClient} from '@angular/common/http';
-import {Component, Input, OnInit, OnDestroy, ViewChild, ElementRef} from '@angular/core';
+import {Component, Input, OnInit, OnDestroy} from '@angular/core';
 import {Router as GdGuideRouter,RouterModule} from '@angular/router';
 import {firstValueFrom} from 'rxjs';
 import {LanguageService} from '../services/language.service';
@@ -57,7 +58,6 @@ type Status = 'not_started' | 'requires_input' | 'processing' | 'verified' | 'ca
       <p *ngIf="error" role="alert">{{error}}</p>
       <p *ngIf="notice" role="status">{{notice}}</p>
       <p *ngIf="next11f==='sms'">{{copy('Vérifiez votre numéro dans les informations personnelles avant de demander le code.', 'Check your phone number in your personal information first.')}}</p>
-      <div #phoneRecaptcha></div>
       <div class="actions" data-gd="gd-identity-11f1">
         <label [hidden]="next11f!=='confirm'">{{copy('Code SMS','SMS code')}} <input #smsCode type="text" inputmode="numeric" autocomplete="one-time-code"></label>
         <button *ngIf="next11f" type="button" [disabled]="busy" (click)="run11f(smsCode.value)">{{label11f}}</button>
@@ -88,11 +88,9 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
   }
   @Input() context: 'profile' | 'new_listing' | 'listings' = 'listings';
   @Input() profilePhone = '';
-  @ViewChild('phoneRecaptcha') private phoneRecaptcha?: ElementRef<HTMLElement>;
   checks?: {nameVerified: boolean; emailVerified: boolean; phoneVerified: boolean};
   notice = '';
   verificationId = '';
-  private verifier?: RecaptchaVerifier;
   private verificationUid = '';
   status?: Status;
   available?: boolean;
@@ -140,7 +138,8 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
     }finally{this.gdRef.markForCheck();}
   }
   ngOnInit() { void this.refresh(); }
-  ngOnDestroy() { this.verifier?.clear(); }
+  private gone11w=false;
+  ngOnDestroy(){this.gone11w=true;}
 
   async verifyEmail() {
     this.busy=true;
@@ -160,8 +159,7 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
       this.error=this.copy('Saisissez un numéro au format international (+33…).', 'Enter a phone number in international format (+33…).');
       return;
     }
-    const host=this.phoneRecaptcha?.nativeElement;
-    if(!host)return;
+    if(this.gone11w||this.busy)return;
     this.busy=true;
     this.error='';
     this.notice='';
@@ -169,12 +167,16 @@ export class OwnerIdentityComponent implements OnInit, OnDestroy {
     try {
       const user=await this.auth.user();
       const firebaseAuth=this.store.firebaseauth;
-      this.verifier?.clear();
-      this.verifier=new RecaptchaVerifier(firebaseAuth,host,{size:'invisible'});
-      this.verificationId=await new PhoneAuthProvider(firebaseAuth).verifyPhoneNumber(phone,this.verifier);
+      if(this.gone11w)return;
+      const id=await requestPhone11w(firebaseAuth,phone);
+      if(this.gone11w)return;
+      if(firebaseAuth.currentUser?.uid!==user.uid)throw Error('account_changed');
+      this.verificationId=id;
       this.verificationUid=user.uid;
-    } catch {
+    } catch(e:any) {
+      if(this.gone11w)return;
       this.error=this.copy('Impossible d’envoyer le SMS. Vérifiez le numéro ou contactez GoDirect.', 'Could not send the SMS. Check the number or contact GoDirect.');
+      if(/^auth\/[a-z0-9-]+$/.test(e?.code||''))this.error+=' ('+e.code+')';
     } finally { this.busy=false; }
   }
 

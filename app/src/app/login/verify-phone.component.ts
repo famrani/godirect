@@ -1,12 +1,13 @@
+import {requestPhone11w} from '../services/phone-captcha11w';
 import {AssetAccessService} from '../services/asset-access.service';
 import {portalFor} from '../services/portal-policy';
 import {gdPhonePolicy} from '../services/gd-phone-policy';
 import {CommonModule} from '@angular/common';
 import {HttpClient} from '@angular/common/http';
-import {Component, ElementRef, OnDestroy, OnInit, ViewChild} from '@angular/core';
+import {Component, OnDestroy, OnInit} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
-import {linkWithCredential, PhoneAuthProvider, RecaptchaVerifier, updatePhoneNumber} from 'firebase/auth';
+import {linkWithCredential, PhoneAuthProvider, updatePhoneNumber} from 'firebase/auth';
 import {StoreDbService} from 'godigital-lib';
 import {firstValueFrom} from 'rxjs';
 import {PlatformLayoutComponent} from '../layout/platform-layout/platform-layout.component';
@@ -25,7 +26,6 @@ import {siteReturn} from '../services/site-return';
       <p *ngIf="emailSent">{{copy('Vérifiez aussi votre boîte mail pour confirmer votre adresse.','Check your inbox to confirm your email address as well.')}}</p>
       <p *ngIf="error" role="alert">{{error}}</p>
       <p *ngIf="notice" role="status">{{notice}}</p>
-      <div #captcha></div>
       <form *ngIf="ready && !verified" (ngSubmit)="send()">
         <label for="verification-phone">{{copy('Numéro de téléphone','Phone number')}}</label>
         <input id="verification-phone" name="phone" type="tel" autocomplete="tel" placeholder="+33 6 12 34 56 78"
@@ -54,9 +54,7 @@ import {siteReturn} from '../services/site-return';
   `]
 })
 export class VerifyPhoneComponent implements OnInit, OnDestroy {
-  @ViewChild('captcha', {static:true}) captcha!: ElementRef<HTMLElement>;
   private readonly url='/api/me/phone-verification';
-  private verifier?: RecaptchaVerifier;
   private uid='';
   private requestedPhone='';
   private destroyed=false;
@@ -79,12 +77,7 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
     private route:ActivatedRoute, private router:Router, private language:LanguageService){}
   copy(fr:string,en:string){return this.language.currentLanguage==='fr'?fr:en;}
   ngOnInit(){void this.load();}
-  ngOnDestroy(){this.destroyed=true;this.clearCaptcha();}
-  private clearCaptcha(){
-    this.verifier?.clear();
-    this.verifier=undefined;
-    this.captcha.nativeElement.replaceChildren();
-  }
+  ngOnDestroy(){this.destroyed=true;}
   resetCode(){this.verificationId='';this.code='';this.notice='';this.error='';}
   async load(){
     if(this.busy)return;
@@ -127,12 +120,9 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
       const store:any=this.store;
       const auth=store.firebaseauth||store.firebaseAuth||store.auth;
       auth.languageCode=this.language.currentLanguage;
-      this.clearCaptcha();
-      const challenge=document.createElement('div');
-      this.captcha.nativeElement.appendChild(challenge);
-      this.verifier=new RecaptchaVerifier(auth,challenge,{size:'invisible'});
-      const id=await new PhoneAuthProvider(auth).verifyPhoneNumber(phone,this.verifier);
+      const id=await requestPhone11w(auth,phone);
       if(this.destroyed)return;
+      if(auth.currentUser?.uid!==this.uid)throw Error('session_changed');
       this.requestedPhone=phone;
       this.verificationId=id;
       this.lastSentAt=Date.now();
@@ -149,7 +139,6 @@ export class VerifyPhoneComponent implements OnInit, OnDestroy {
         this.error=this.copy('Le navigateur n’a pas pu lancer la vérification SMS (erreur locale).','The browser could not start SMS verification (local error).');
       }
     }finally{
-      this.clearCaptcha();
       this.busy=false;
     }
   }

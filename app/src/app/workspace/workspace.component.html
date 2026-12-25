@@ -3,8 +3,9 @@
   {{fr('Booking reference','Numéro de réservation')}}
   <input type="search" [(ngModel)]="bookingReferenceSearch" placeholder="GD-12345678" autocomplete="off" spellcheck="false">
 </label>
-<button type="button" (click)="refresh()" [disabled]="loading">{{t('refresh')}}</button></div></header>
-<nav class="review-access" *ngIf="kind==='ratings' && access.isAuthenticated && !concierge && !access.isPlatformAdmin">
+<a class="card-action" *ngIf="pwa11y4 && ownerReservations && !concierge && !createForClient && !needsLogin && uid" routerLink="/owner/activity/reservations" [queryParams]="{create:1}">+ {{fr('Book for a customer','Réserver pour un client')}}</a>
+<button *ngIf="!pwa11y4 || error" type="button" (click)="refresh()" [disabled]="loading">{{t('refresh')}}</button></div></header>
+<nav class="review-access" *ngIf="!pwa11y4 && kind==='ratings' && access.isAuthenticated && !concierge && !access.isPlatformAdmin">
  <a *ngIf="kind==='ratings'" [routerLink]="owner?'/owner/activity/reservations':'/account/bookings'" [queryParams]="reviewFilter">{{fr('My bookings','Mes réservations')}}</a>
 </nav>
 <ng-container *ngIf="!owner && kind==='bookings'"><p>{{bookingScopeLabel}}</p></ng-container>

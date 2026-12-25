@@ -1,6 +1,8 @@
-<div *ngIf="gdTest11o" class="gd-test11o" role="note">ENVIRONNEMENT DE TEST · Focus 11t</div>
-<header class="platform-header" [class.gd-welcome]="compactWelcome"><div class="platform-header-inner" (click)="closeAfterLink($event)">
+<div *ngIf="gdTest11o" class="gd-test11o" role="note">ENVIRONNEMENT DE TEST · Focus 11y5</div>
+<header [class.slim11y3]="compact11y3 || simple11y4" [class.app11y4]="simple11y4" class="platform-header" [class.gd-welcome]="compactWelcome"><div class="platform-header-inner" (click)="closeAfterLink($event)">
+    <button class="back11y4" type="button" *ngIf="simple11y4 && canGoBack && !home11y4" (click)="moveHistory(-1)" [attr.aria-label]="language.currentLanguage==='fr'?'Retour':'Back'">←</button>
     <a class="platform-brand" [href]="access.siteHomeHref" (click)="access.rememberSiteMode()" title="goDirect | locations sans commissions" aria-label="goDirect | locations sans commissions"><span class="brand-mark" aria-hidden="true">G↗</span><span>GoDirect<span class="brand-dot">.</span></span></a>
+    <ng-container *ngIf="!compact11y3 && !simple11y4; else slimActions11y3">
     <span class="account-identity" *ngIf="access.isAuthenticated"><strong class="account-name"><img *ngIf="access.avatarUrl" [src]="access.avatarUrl" alt="" referrerpolicy="no-referrer"><span>{{access.displayName}}</span></strong><small>{{accountText(access.gdIdentityRole)}}</small><button type="button" *ngIf="access.gdContextFailed" (click)="access.refresh()">{{language.currentLanguage==='fr'?'Réessayer la vérification':'Retry verification'}}</button><small *ngIf="access.canSwitchView && !site">{{accountText(access.viewMode==='client'?'renterMode':(access.accountMode==='concierge'?'conciergeView':'ownerViewMode'))}}</small></span><a *ngIf="access.siteManagerMode" class="site-preview-link" routerLink="/"
        [queryParams]="{preview: access.sitePreview ? 'off' : 'renter'}"
        [attr.aria-label]="access.sitePreview ? accountText('exitRenterPreview') : accountText('renterPreview')">
@@ -10,6 +12,26 @@
        class="workspace-view-switch gd-mode11m gd-market11n" [href]="marketplaceHref + '?view=client'"
        style="text-decoration:none">⇄ {{accountText('enterRenterMode')}}</a>
     <button class="workspace-view-switch gd-mode11m" type="button" *ngIf="access.canSwitchView" (click)="access.switchView()" [disabled]="access.switchingView">⇄ {{modeSwitchLabel}}</button>
+    </ng-container>
+    <ng-template #slimActions11y3>
+      <a routerLink="/messages" class="inbox11y3" [attr.aria-label]="messageLabel()"><i class="bi bi-envelope" aria-hidden="true"></i><app-message-badge></app-message-badge></a>
+      <a class="peek11y4" *ngIf="simple11y4 && access.siteManagerMode" routerLink="/" [queryParams]="{preview:'renter'}">{{language.currentLanguage==='fr'?'Aperçu':'Preview'}}</a>
+      <details *ngIf="!simple11y4" class="mode11y3" #views11y3 (keydown.escape)="views11y3.open=false">
+       <summary>Options ▾</summary>
+       <div class="panel11y3">
+        <button type="button" *ngIf="canGoBack" (click)="views11y3.open=false;moveHistory(-1)">← {{language.currentLanguage==='fr'?'Page précédente':'Back'}}</button>
+    <span class="account-identity" *ngIf="access.isAuthenticated"><strong class="account-name"><img *ngIf="access.avatarUrl" [src]="access.avatarUrl" alt="" referrerpolicy="no-referrer"><span>{{access.displayName}}</span></strong><small>{{accountText(access.gdIdentityRole)}}</small><button type="button" *ngIf="access.gdContextFailed" (click)="access.refresh()">{{language.currentLanguage==='fr'?'Réessayer la vérification':'Retry verification'}}</button><small *ngIf="access.canSwitchView && !site">{{accountText(access.viewMode==='client'?'renterMode':(access.accountMode==='concierge'?'conciergeView':'ownerViewMode'))}}</small></span><a *ngIf="access.siteManagerMode" class="site-preview-link" routerLink="/"
+       [queryParams]="{preview: access.sitePreview ? 'off' : 'renter'}"
+       [attr.aria-label]="access.sitePreview ? accountText('exitRenterPreview') : accountText('renterPreview')">
+      {{access.sitePreview ? (language.currentLanguage==='fr'?'Quitter l’aperçu':'Exit preview') : (language.currentLanguage==='fr'?'Aperçu de mon site':'Preview my site')}}
+    </a><label class="header-language"><span class="sr-only">{{ "ui.pages.t62d442269a5e" | siteText }}</span><select [ngModel]="language.currentLanguage" (ngModelChange)="setLanguage($event)"><option *ngFor="let lang of languages" [value]="lang">{{lang.toUpperCase()}}</option></select></label>
+    <a *ngIf="access.onOwnerSite && access.isAuthenticated && (access.siteManagerMode || access.isOwner) && !access.sitePreview"
+       class="workspace-view-switch gd-mode11m gd-market11n" [href]="marketplaceHref + '?view=client'"
+       style="text-decoration:none">⇄ {{accountText('enterRenterMode')}}</a>
+    <button class="workspace-view-switch gd-mode11m" type="button" *ngIf="access.canSwitchView && !(access.onOwnerSite && access.isAuthenticated && (access.siteManagerMode || access.isOwner) && !access.sitePreview)" (click)="access.switchView();views11y3.open=false" [disabled]="access.switchingView">⇄ {{modeSwitchLabel}}</button>
+       </div>
+      </details>
+    </ng-template>
     <ng-template #navigation let-mobile="mobile"><a *ngIf="!mobile && showMarketplaceSearch && !compactWelcome" routerLink="/locations">{{language.currentLanguage==='fr'?'Trouver une location':'Find a rental'}}</a><ng-container *ngIf="!authenticated"><a class="reservation-entry" *ngIf="site" [routerLink]="assetActionPath"><i *ngIf="mobile" class="bi bi-calendar-plus" aria-hidden="true"></i><span>{{language.currentLanguage==='fr'?'Réserver':'Book'}}</span></a><ng-container *ngIf="!mobile && !site"><ng-container *ngIf="!compactWelcome"><a href="/owner/start">{{language.currentLanguage==='fr'?'Propriétaires':'Owners'}}</a><a href="/concierge-role">Concierges</a></ng-container></ng-container></ng-container><a *ngIf="!mobile && authenticated && !access.isOwner && !access.isPlatformAdmin && !access.firstListingView" class="workspace-view-switch" routerLink="/owner/start">{{language.currentLanguage==='fr'?'Mettre mon bien en location':'List my property'}}</a><a *ngIf="!mobile && authenticated && !access.isManager && access.firstListingView" class="workspace-view-switch" [href]="marketplaceHref">{{accountText('enterRenterMode')}}</a>
       
       <details #assetMenu class="platform-account" [class.footer-current]="mobile && footerSection==='assets'" *ngIf="authenticated && access.isManager && access.viewMode==='owner'"><summary><i *ngIf="mobile" class="bi bi-grid" aria-hidden="true"></i><span>{{access.isPlatformAdmin&&!access.onOwnerSite?adminLabel:accountText('assets')}}</span></summary><div class="account-options" (click)="assetMenu.open=false"><ng-container *ngIf="access.isPlatformAdmin&&!access.onOwnerSite; else ownedLinks"><a routerLink="/platform/admin/documents">{{ 'ui.documents.adminTitle' | siteText }}</a><a routerLink="/platform/admin/notifications">{{language.currentLanguage==='fr'?'Notifications email':'Email notifications'}}</a><a routerLink="/platform/admin" [queryParams]="{tab:'owners'}">{{adminNav('owners')}}</a><a routerLink="/platform/admin" [queryParams]="{tab:'assets'}">{{adminNav('assets')}}</a><a routerLink="/platform/admin" [queryParams]="{tab:'subscriptions'}">{{adminNav('subscriptions')}}</a><a routerLink="/platform/admin" [queryParams]="{tab:'requests'}">{{adminNav('requests')}}</a></ng-container><ng-template #ownedLinks><a *ngIf="access.isOwner" routerLink="/owner/listings">{{t('listings')}}</a><a *ngIf="access.isConcierge" routerLink="/concierge">{{accountText('concierge')}}</a><a *ngIf="authenticated && access.isOwner && !access.isPlatformAdmin && access.viewMode==='owner'" routerLink="/owner/listings" [queryParams]="{create:1}">{{accountText('registerListing')}}</a><a *ngIf="mobile && access.isOwner && !access.isPlatformAdmin" [routerLink]="access.onOwnerSite ? '/' : '/owner/listings'" [queryParams]="{refreshListings:1}">{{accountText('refresh')}}</a><a *ngIf="access.isOwner" routerLink="/owner/delegations">{{accountText('delegations')}}</a></ng-template></div></details>
@@ -32,7 +54,7 @@
             <a [routerLink]="site ? assetActionPath : access.onOwnerSite ? '/' : '/locations'">{{language.currentLanguage==='fr'?'Nouvelle réservation':'New booking'}}</a>
             <a routerLink="/account/payments">{{accountText('payments')}}</a>
           </ng-template>
-          <a routerLink="/messages"><span style="position:relative;display:inline-flex;margin-right:12px">{{messageLabel()}}<app-message-badge></app-message-badge></span></a>
+          <a *ngIf="!compact11y3" routerLink="/messages"><span style="position:relative;display:inline-flex;margin-right:12px">{{messageLabel()}}<app-message-badge></app-message-badge></span></a>
         </div>
       </details>
       <details #accountMenu class="platform-account" [class.footer-current]="mobile && footerSection==='account'"><summary><i *ngIf="mobile" class="bi bi-person-circle" aria-hidden="true"></i><span>{{accountText('account')}}</span></summary><div class="account-options" (click)="accountMenu.open=false">
@@ -59,12 +81,47 @@
         <a *ngIf="mobile && !access.isManager" routerLink="/owner/start">{{language.currentLanguage==='fr'?'Mettre mon bien en location':'List my property'}}</a><a *ngIf="access.isOwner && !access.isPlatformAdmin && access.viewMode==='owner'" routerLink="/owner/site-settings">{{language.currentLanguage==='fr'?'Paramètres de mon site':'My site settings'}}</a><a *ngIf="access.isPlatformAdmin" routerLink="/messages" [queryParams]="site &amp;&amp; (!access.isManager || access.viewMode==='client') ? {contactType:site?.assetType,contactAsset:site?.assetId} : {}"><span style="position:relative;display:inline-flex;margin-right:12px">{{messageLabel()}}<app-message-badge></app-message-badge></span></a><app-push-button (click)="$event.stopPropagation()"></app-push-button><a *ngIf="managementMenu && access.isOwner && !access.isPlatformAdmin" routerLink="/owner/payments">{{accountText('stripe')}}</a><button type="button" (click)="logout()" [disabled]="leaving">{{t('logout')}}</button></ng-container><ng-container *ngIf="!authenticated"><button type="button" (click)="authenticate('login')">{{t('login')}}</button><button type="button" (click)="authenticate('signup')">{{t('signup')}}</button></ng-container><a routerLink="/account/about">{{language.currentLanguage==='fr'?'À propos':'About'}}</a></div></details>
 
 
-    </ng-template><div class="platform-controls wide-controls"><ng-container *ngTemplateOutlet="navigation"></ng-container></div><nav class="mobile-bottom-nav" [attr.aria-label]="language.currentLanguage==='fr'?'Navigation principale':'Main navigation'">
+    </ng-template>    <nav *ngIf="simple11y4" class="mobile-bottom-nav minimal11y4" [attr.aria-label]="language.currentLanguage==='fr'?'Navigation principale':'Main navigation'">
+      <a *ngIf="!managementMenu" [routerLink]="access.onOwnerSite?'/':'/locations'" [class.footer-current]="home11y4" [attr.aria-current]="home11y4?'page':null">
+        <i class="bi bi-house" aria-hidden="true"></i>{{access.onOwnerSite?(language.currentLanguage==='fr'?'Accueil':'Home'):(language.currentLanguage==='fr'?'Explorer':'Explore')}}
+      </a>
+      <a *ngIf="managementMenu && access.isOwner" routerLink="/owner/listings" routerLinkActive="footer-current" ariaCurrentWhenActive="page">
+        <i class="bi bi-grid" aria-hidden="true"></i>{{accountText('assets')}}
+      </a>
+      <a [routerLink]="bookingPath" routerLinkActive="footer-current" ariaCurrentWhenActive="page">
+        <i class="bi bi-calendar-event" aria-hidden="true"></i>{{accountText('reservations')}}
+      </a>
+      <details class="platform-account" #profile11y4 (keydown.escape)="profile11y4.open=false" [class.footer-current]="footerSection==='account'">
+        <summary><i class="bi bi-person-circle" aria-hidden="true"></i>{{accountText('account')}}</summary>
+        <div class="account-options">
+          <a routerLink="/account/profile">{{t('profile')}}</a>
+          <a [routerLink]="managementMenu?'/owner/activity/payments':'/account/payments'">{{accountText('payments')}}</a>
+          <a *ngIf="managementMenu" routerLink="/owner/customers">{{accountText('customers')}}</a>
+          <a *ngIf="managementMenu" routerLink="/owner/site-settings">{{language.currentLanguage==='fr'?'Mon site':'My website'}}</a>
+          <a *ngIf="access.onOwnerSite && (access.siteManagerMode || access.isOwner)" [href]="marketplaceHref+'?view=client'">{{accountText('enterRenterMode')}}</a>
+          <button *ngIf="access.canSwitchView && !(access.onOwnerSite && (access.siteManagerMode || access.isOwner))" type="button" [disabled]="access.switchingView" (click)="profile11y4.open=false;access.switchView()">{{modeSwitchLabel}}</button>
+          <button type="button" [attr.aria-expanded]="settings11y4" (click)="settings11y4=!settings11y4">{{language.currentLanguage==='fr'?'Réglages':'Settings'}} {{settings11y4?'−':'+'}}</button>
+          <div class="prefs11y4" *ngIf="settings11y4">
+            <a *ngIf="managementMenu" routerLink="/owner/dashboard" [queryParams]="{setup:'full'}">{{language.currentLanguage==='fr'?'Configuration de mon espace':'Workspace setup'}}</a>
+            <a [routerLink]="managementMenu?'/owner/activity/ratings':'/account/ratings'">{{accountText('ratings')}}</a>
+            <a *ngIf="managementMenu" routerLink="/owner/payments">{{accountText('stripe')}}</a>
+            <a *ngIf="!access.isManager" routerLink="/owner/start">{{language.currentLanguage==='fr'?'Mettre un bien en location':'List a property'}}</a>
+            <label>{{language.currentLanguage==='fr'?'Langue':'Language'}}<select [ngModel]="language.currentLanguage" (ngModelChange)="setLanguage($event)"><option *ngFor="let lang of languages" [value]="lang">{{lang.toUpperCase()}}</option></select></label>
+            <label>{{language.currentLanguage==='fr'?'Taille du texte':'Text size'}}<select #size11y4 (change)="textSettings.select(size11y4.value)">
+              <option *ngFor="let size of ['small','medium','large'];let i=index" [value]="size" [selected]="textSettings.size===size">{{(language.currentLanguage==='fr'?['Petite','Moyenne','Grande']:['Small','Medium','Large'])[i]}}</option>
+            </select></label>
+            <app-push-button></app-push-button>
+          </div>
+          <button type="button" (click)="profile11y4.open=false;logout()" [disabled]="leaving">{{t('logout')}}</button>
+        </div>
+      </details>
+    </nav>
+<ng-container *ngIf="!simple11y4"><div class="platform-controls wide-controls"><ng-container *ngTemplateOutlet="navigation"></ng-container></div><nav class="mobile-bottom-nav" [attr.aria-label]="language.currentLanguage==='fr'?'Navigation principale':'Main navigation'">
       <a [href]="access.siteHomeHref" (click)="access.rememberSiteMode()"
         [class.footer-current]="footerSection==='home'" [attr.aria-current]="footerSection==='home' ? 'page' : null"><i class="bi bi-house" aria-hidden="true"></i><span>{{language.currentLanguage==='fr'?'Accueil':'Home'}}</span></a>
       <ng-container *ngTemplateOutlet="navigation; context: {mobile: true}"></ng-container>
     </nav>
-  </div><div class="pwa-history" role="group" [attr.aria-label]="language.currentLanguage==='fr'?'Historique de navigation':'Navigation history'">
+  </ng-container></div><div *ngIf="!simple11y4" class="pwa-history" role="group" [attr.aria-label]="language.currentLanguage==='fr'?'Historique de navigation':'Navigation history'">
 <button type="button" [disabled]="!canGoBack" (click)="moveHistory(-1)" [attr.aria-label]="language.currentLanguage==='fr'?'Précédent':'Back'">←</button>
 <button type="button" [disabled]="!canGoForward" (click)="moveHistory(1)" [attr.aria-label]="language.currentLanguage==='fr'?'Suivant':'Forward'">→</button>
 </div>

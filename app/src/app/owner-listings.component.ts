@@ -1,3 +1,5 @@
+import {installed11y4} from './services/pwa11y4';
+import {HostListener as Resize11y3} from '@angular/core';
 import {gdPublicPrefix11o,gdSameEnvironment11o} from './services/portal-policy';
 import {uploadPhoto} from './services/direct-photo-upload';
 import {gd8TestStripeText,STRIPE_TEST_FIXTURE_TEXT} from './services/stripe-test-fixture-text';
@@ -37,6 +39,13 @@ import {firstValueFrom} from 'rxjs';
 import {ReservationAuthService} from './services/reservation-auth.service';
 @Component({selector:'app-owner-listings',standalone:true,imports:[GdAddressComponent,OwnerIdentityComponent,MessageLinkComponent,AssetCalendarLinkComponent,ListingDescriptionEditorComponent,AssetDocumentsComponent,CommonModule,FormsModule,RouterModule,SiteTextPipe],templateUrl:'./owner-listings.component.html',styleUrls:['./owner-listings.component.scss']})
 export class OwnerListingsComponent implements OnInit,OnDestroy{
+ readonly pwa11y4=installed11y4;
+
+ compact11y3=typeof window!=='undefined'&&window.matchMedia('(max-width: 700px)').matches;
+ @Resize11y3('window:resize')
+ resize11y3(){this.compact11y3=window.matchMedia('(max-width: 700px)').matches;}
+ ready11y3(a:any){return a.public&&this.reservationDocuments(a)&&a.moderation?.status==='approved'&&this.reservationStripe==='ready';}
+
  readonly gd8BoatFr=[
   "Bateau à moteur",
   "Voilier monocoque",
@@ -250,6 +259,9 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
  creationChoice=false;importBusy=false;readonly enabledTypes=gdActiveTypes;importUrl='';importAssetType='';importText='';importRights=false;importResult:any=null;importError='';importPhotoChoices:boolean[]=[];importPreviews:Array<{url:string,file?:File,state:'loading'|'ready'|'error'}>=[];importPreviewsLoading=false;private importPreviewRequest=0;
  reviewImportAsset:any=null;
  reviewImportUrl='';
+ reviews11v:any=null;
+ publish11v=false;
+ status11v='';
  reviewImportRights=false;
  reviewImportBusy=false;
  reviewImportStatus='';
@@ -266,8 +278,8 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
   this.reviewImportStatus='';
   try{
    const path='/api/owner/listings/'+encodeURIComponent(asset.assetType)+'/'+encodeURIComponent(asset.id)+'/external-reviews';
-   await firstValueFrom(this.http.post(path,{url:this.reviewImportUrl.trim(),rightsConfirmed:true},{headers:await this.auth.headers()}));
-   this.reviewImportStatus=this.prefixText('Note et lien vers les avis enregistrés.','Rating and review link saved.');
+   const result=await firstValueFrom(this.http.post<any>(path,{url:this.reviewImportUrl.trim(),rightsConfirmed:true,includeComments:true},{headers:await this.auth.headers()}));
+   this.reviewImportStatus=this.prefixText('Source enregistrée. Commentaires importés → ','Source saved. Imported comments → ')+(result.comments?.length||0);
   }catch{
    this.reviewImportStatus=this.prefixText('Impossible de récupérer une note publique. Vérifiez le lien direct de l’annonce.','Unable to retrieve a public rating. Check the direct listing link.');
   }finally{this.reviewImportBusy=false;}
@@ -303,6 +315,8 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
    if(!this.prefixValid())return this.prefixLoading?this.prefixText('Vérification du lien…','Checking your link…'):this.prefixText('Choisissez une adresse de réservation disponible.','Choose an available booking address.');
   }
   if(this.step===2&&!(f.pricing?.basePrice>0))return this.prefixText('Indiquez un tarif supérieur à zéro.','Enter a rate above zero.');
+  if(this.step===2&&f.terms?.enabled&&this.splitReady()===false&&!this.accept11y)
+   return this.prefixText('Confirmez l’enregistrement de la répartition en attente ou choisissez le règlement standard.','Confirm saving the proposed payment plan or select standard payment.');
   return this.stepValid(this.step)?'':this.prefixText('Vérifiez les valeurs de cette étape avant de continuer.','Check the values in this step to continue.');
  }
  private async gd8Store(key:string,op:'read'|'write'|'remove',value?:any):Promise<any>{
@@ -411,8 +425,12 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
  async previewImport(){if(this.importBusy||!this.importRights||!this.importUrl.trim())return;this.clearImportPreviews();const request=this.importPreviewRequest;this.importBusy=true;this.importError='';this.importResult=null;try{const result=await firstValueFrom(this.http.post<any>('/api/owner/listing-import/preview',{url:this.importUrl,text:this.importText,assetType:this.importAssetType,rightsConfirmed:true},{headers:await this.auth.headers()}));if(request!==this.importPreviewRequest)return;if(!gdActiveTypes.includes(result?.draft?.assetType)){this.importError=this.prefixText('Ce type de bien est indisponible.','This listing type is unavailable.');return;}this.importResult=result;this.importPhotoChoices=(result.draft.photos||[]).map(()=>false);this.importPreviews=(result.draft.photos||[]).map(()=>({url:'',state:'loading' as const}));}catch{if(request===this.importPreviewRequest)this.importError=this.ix('failed');}finally{this.importBusy=false;}if(request===this.importPreviewRequest&&this.importResult)void this.loadImportPreviews();}
  async loadImportPreviews(){if(this.importPreviewsLoading||this.importBusy||!this.importResult||!this.importRights)return;const request=this.importPreviewRequest;const sources=this.importResult.draft.photos||[];this.importPreviewsLoading=true;try{const headers=await this.auth.headers();for(let i=0;i<sources.length;i++){if(request!==this.importPreviewRequest)return;const photo=this.importPreviews[i];if(photo.file)continue;photo.state='loading';try{const blob=await firstValueFrom(this.http.post('/api/owner/listing-import/photo',{url:sources[i],rightsConfirmed:true},{headers,responseType:'blob'}));if(request!==this.importPreviewRequest)return;const extension=blob.type==='image/png'?'png':blob.type==='image/webp'?'webp':'jpg';const file=new File([blob],'import-'+(i+1)+'.'+extension,{type:blob.type});if(!listingPhotoFileValid(file))throw Error('invalid_photo');photo.file=file;photo.url=URL.createObjectURL(file);photo.state='ready';this.importPhotoChoices[i]=true;}catch{if(request===this.importPreviewRequest){photo.state='error';this.importPhotoChoices[i]=false;}}}}catch{if(request===this.importPreviewRequest)for(const photo of this.importPreviews)if(photo.state==='loading')photo.state='error';}finally{if(request===this.importPreviewRequest)this.importPreviewsLoading=false;}}
  importPreviewFailed(index:number){const photo=this.importPreviews[index];if(!photo)return;if(photo.url)URL.revokeObjectURL(photo.url);photo.url='';photo.file=undefined;photo.state='error';this.importPhotoChoices[index]=false;}
- async applyImport(){if(this.importBusy||!this.importResult||!this.importRights)return;this.importBusy=true;const draft=this.importResult.draft;const files:File[]=[];let failed=0;try{for(let i=0;i<(draft.photos||[]).length;i++){if(!this.importPhotoChoices[i])continue;const preview=this.importPreviews[i];if(preview?.state==='ready'&&preview.file)files.push(preview.file);else failed++;}
- this.startManual();this.form.assetType=draft.assetType;this.changeType();this.form.name=draft.name||'';this.form.description=[draft.description,...(draft.amenities||[])].filter(Boolean).join('\n\n').slice(0,10000);this.form.location={city:draft.location?.city||'',postcode:draft.location?.postcode||'',area:draft.location?.area||'',country:draft.location?.country||'France'};this.form.properties={...(draft.properties||{})};this.form.pricing.basePrice=null;for(const file of files)this.photos.push({file,preview:URL.createObjectURL(file)});this.photosDirty=files.length>0;this.wizardDirty=true;this.message=this.ix(failed?'partialPhotos':'reviewNotice');this.importResult=null;
+ async applyImport(){if(this.importBusy||!this.importResult||!this.importRights)return;this.importBusy=true;const source11v=this.importResult.sourceUrl;const draft=this.importResult.draft;const files:File[]=[];let failed=0;try{for(let i=0;i<(draft.photos||[]).length;i++){if(!this.importPhotoChoices[i])continue;const preview=this.importPreviews[i];if(preview?.state==='ready'&&preview.file)files.push(preview.file);else failed++;}
+ this.startManual();
+ if(['samboat','booking','vrbo','abritel'].includes(draft.provider)&&source11v&&(draft.reviewScore||draft.comments?.length)){
+  this.reviews11v={url:source11v,type:draft.assetType,rating:draft.reviewScore,comments:draft.comments||[]};
+ }
+ this.form.assetType=draft.assetType;this.changeType();this.form.name=draft.name||'';this.form.description=[draft.description,...(draft.amenities||[])].filter(Boolean).join('\n\n').slice(0,10000);this.form.location={city:draft.location?.city||'',postcode:draft.location?.postcode||'',area:draft.location?.area||'',country:draft.location?.country||'France'};this.form.properties={...(draft.properties||{})};this.form.pricing.basePrice=null;for(const file of files)this.photos.push({file,preview:URL.createObjectURL(file)});this.photosDirty=files.length>0;this.wizardDirty=true;this.message=this.ix(failed?'partialPhotos':'reviewNotice');this.importResult=null;
  }finally{this.importBusy=false;}}
  sitePrefix='';
  prefixInput='';prefixChoices:string[]=[];prefixLoading=false;prefixError='';prefixTaken=false;prefixChecked='';prefixTouched=false;private prefixTimer:any;private prefixRequest=0;
@@ -527,11 +545,25 @@ export class OwnerListingsComponent implements OnInit,OnDestroy{
  documentsUpdated(summary:any){this.documentsSummary=summary;}
  step=0;get steps(){return this.adminScope?LISTING_WIZARD_STEPS:[...LISTING_WIZARD_STEPS,'stripe'];}photos:Array<{path?:string,file?:File,preview:string}>=[];photosLoaded=true;photosDirty=false;wizardDirty=false;uploadProgress='';
  wx(key:string){const lang=this.language.currentLanguage;return this.text('ui.listingWizard.'+key,LISTING_WIZARD_TEXT[lang]?.[key]||LISTING_WIZARD_TEXT.en[key]||key);}
+ accept11y=false;
+ get draft11y(){return !!this.form.terms.enabled&&this.splitReady()===false;}
+ standard11x(){
+  if(this.editing||this.busy||this.splitReady()!==false)return;
+  const f=this.form;
+  if(!f.terms.enabled)return;
+  const n=f.terms.percent;
+  if(!Number.isInteger(n)||n<0||n>100)return;
+  f.depositType='percentage';
+  f.depositPercent=n;
+  f.terms.enabled=false;
+  this.wizardDirty=true;
+ }
  stepValid(n:number){
   if(n===2&&!this.gd8wValid())return false;
+  if(n===2&&!this.editing&&!this.form.terms.enabled&&this.splitReady()===false&&!Number.isInteger(this.form.depositPercent))return false;
   if(n===0&&this.gdAddress7?.invalid)return false;
   const t=this.form.terms;
-  if(n===2&&t?.enabled&&(this.splitReady()!==true||!this.splitExample.valid||!Number.isInteger(t.percent)||t.percent<0||t.percent>100||
+  if(n===2&&t?.enabled&&(this.splitReady()===null||(this.draft11y&&!this.accept11y)||!this.splitExample.valid||!Number.isInteger(t.percent)||t.percent<0||t.percent>100||
    (Object.values(t).includes('other')&&!t.other.trim())))return false;
   if(n===4)return true;if(n===3)return this.documentsReady;return listingStepValid(this.form,n)&&(n!==0||this.prefixValid());}
  nextStep(){if(this.stepValid(this.step)){this.step=Math.min(2,this.step+1);this.focusWizard();}}
@@ -650,13 +682,13 @@ if(this.route.snapshot.data['firstListing']&&!this.adminScope)this.creationChoic
  }catch(e:any){this.error=this.err(e);}finally{this.busy=false;}void this.refreshReservationStripe();await this.applyDeepLink();}
  private async applyDeepLink(){if(this.deepLinkHandled||this.error||!this.rows.length)return;const params=new URLSearchParams(window.location.search),id=params.get('asset'),action=params.get('action');if(!id||!action)return;const asset=this.visibleRows.find(a=>a.id===id);if(!asset)return;this.deepLinkHandled=true;if(action==='edit')await this.prepare(asset,'edit');}
  changeType(){this.form.properties={};this.form.pricing.pricingUnit=this.form.assetType==='property'?'night':'day';}
- closeEditor(force=false):boolean{if(!force&&this.stripeConnecting)return false;const hadEditor=this.creating||!!this.editing;if(!force&&this.wizardDirty&&typeof window!=='undefined'&&!window.confirm(this.wx('discard')))return false;this.stripeRequest++;this.stripeKnown=false;this.stripeLoading=false;this.stripeStatus=null;this.stripeError='';this.submittedDocumentFingerprint='';clearTimeout(this.prefixTimer);this.prefixRequest++;this.prefixInput='';this.prefixChoices=[];this.prefixLoading=false;this.prefixError='';this.prefixTaken=false;this.prefixChecked='';this.prefixTouched=false;this.clearPhotoPreviews();this.gd8wDays=false;this.gd8wKey="";this.gd8tAuto=true;this.gd8Resumed=false;this.creating=false;this.editing=null;this.deleting=null;this.impact=null;this.acknowledged=false;this.step=0;this.documentsSummary=null;this.documentBusy=false;this.photosLoaded=true;this.photosDirty=false;this.wizardDirty=false;this.form=this.empty();if(this.adminScope&&!force&&hadEditor)this.editorClosed.emit();return true;}
+ closeEditor(force=false):boolean{if(!force&&this.stripeConnecting)return false;const hadEditor=this.creating||!!this.editing;if(!force&&this.wizardDirty&&typeof window!=='undefined'&&!window.confirm(this.wx('discard')))return false;this.accept11y=false;this.reviews11v=null;this.publish11v=false;this.stripeRequest++;this.stripeKnown=false;this.stripeLoading=false;this.stripeStatus=null;this.stripeError='';this.submittedDocumentFingerprint='';clearTimeout(this.prefixTimer);this.prefixRequest++;this.prefixInput='';this.prefixChoices=[];this.prefixLoading=false;this.prefixError='';this.prefixTaken=false;this.prefixChecked='';this.prefixTouched=false;this.clearPhotoPreviews();this.gd8wDays=false;this.gd8wKey="";this.gd8tAuto=true;this.gd8Resumed=false;this.creating=false;this.editing=null;this.deleting=null;this.impact=null;this.acknowledged=false;this.step=0;this.documentsSummary=null;this.documentBusy=false;this.photosLoaded=true;this.photosDirty=false;this.wizardDirty=false;this.form=this.empty();if(this.adminScope&&!force&&hadEditor)this.editorClosed.emit();return true;}
  toggleCreate(){if(this.importBusy)return;if(this.creating||this.editing||this.deleting){this.closeEditor();return;}this.clearImportPreviews();this.creationChoice=!this.creationChoice;this.importResult=null;this.importError='';}
  async prepare(a:any,mode:'edit'|'delete'){
   if(this.busy||a.deletedAt)return;if(!this.closeEditor())return;this.error='';this.message='';
   if(mode==='edit'){this.editing=a;this.form={...this.empty(),terms:{...this.empty().terms,enabled:false,
    percent:a.paymentPolicy?.bookingDeposit?.type==='percentage'?Number(a.paymentPolicy.bookingDeposit.value):30,
-   rental:a.properties?.acceptCash?'cash':'online',...(a.paymentPolicy?.terms||{})},prefix:a.prefix||'',assetType:a.assetType,name:a.name||'',headline:a.headline||'',description:a.description||'',location:{city:'',area:'',country:'France',...(a.location||{})},pricing:{...this.empty().pricing,...(a.pricing||{}),fees:{...this.empty().pricing.fees,...(a.pricing?.fees||{})}},properties:{...(a.properties||{})},depositType:a.paymentPolicy?.bookingDeposit?.type||'fixed',depositPercent:Number(a.paymentPolicy?.bookingDeposit?.value||0),securityDeposit:Number(a.paymentPolicy?.securityDeposit?.value||0),fullRefundNoticeHours:a.paymentPolicy?.fullRefundNoticeHours??0};this.prefixInput=a.prefix||'';this.prefixChoices=a.prefix?[a.prefix]:[];this.prefixChecked=a.prefix||'';this.creating=true;this.photos=assetPhotoPaths(a,a.assetType,a.id).map(raw=>{const path=mediaObjectPath(raw)||raw;return {path,preview:mediaObjectUrl(path)};});}
+   rental:a.properties?.acceptCash?'cash':'online',...(a.paymentPolicy?.pendingTerms11y||a.paymentPolicy?.terms||{})},prefix:a.prefix||'',assetType:a.assetType,name:a.name||'',headline:a.headline||'',description:a.description||'',location:{city:'',area:'',country:'France',...(a.location||{})},pricing:{...this.empty().pricing,...(a.pricing||{}),fees:{...this.empty().pricing.fees,...(a.pricing?.fees||{})}},properties:{...(a.properties||{})},depositType:a.paymentPolicy?.bookingDeposit?.type||'fixed',depositPercent:Number(a.paymentPolicy?.bookingDeposit?.value||0),securityDeposit:Number(a.paymentPolicy?.securityDeposit?.value||0),fullRefundNoticeHours:a.paymentPolicy?.fullRefundNoticeHours??0};this.prefixInput=a.prefix||'';this.prefixChoices=a.prefix?[a.prefix]:[];this.prefixChecked=a.prefix||'';this.creating=true;this.photos=assetPhotoPaths(a,a.assetType,a.id).map(raw=>{const path=mediaObjectPath(raw)||raw;return {path,preview:mediaObjectUrl(path)};});}
   else this.deleting=a;
   await this.reloadImpact();if(mode==='edit')await this.loadWizardPhotos(a);if(typeof document!=='undefined'){const el=document.getElementById(mode==='delete'?'listing-delete':'listing-editor');el?.scrollIntoView({block:'start',behavior:'smooth'});el?.focus({preventScroll:true});}
  }
@@ -704,7 +736,7 @@ if(this.route.snapshot.data['firstListing']&&!this.adminScope)this.creationChoic
   if(this.busy)return;
   if(!this.photosLoaded){this.step=1;return;}
   if(!this.stepValid(0)){this.step=0;this.focusWizard();return;}
-  if(this.form.terms.enabled){
+  if(this.form.terms.enabled&&!this.draft11y){
    this.form.depositType='percentage';
    this.form.depositPercent=this.form.terms.percent;
    this.form.properties.acceptCash=false;
@@ -720,7 +752,7 @@ if(this.route.snapshot.data['firstListing']&&!this.adminScope)this.creationChoic
   try{
    const headers=await this.auth.headers();
    if(!this.editing){
-    const a=await firstValueFrom(this.http.post<any>('/api/owner/listings',{...sanitizedListingForm({...this.form,prefix:this.sitePrefix||this.form.prefix}),gd8tIntent:this.gd8tAuto,gd8wRequest:(this.gd8wKey ||= crypto.randomUUID())},{headers}));
+    const a=await firstValueFrom(this.http.post<any>('/api/owner/listings',{...sanitizedListingForm({...this.form,prefix:this.sitePrefix||this.form.prefix}),draft11y:this.draft11y,gd8tIntent:this.draft11y?false:this.gd8tAuto,gd8wRequest:(this.gd8wKey ||= crypto.randomUUID())},{headers}));
     this.sitePrefix=a.prefix;this.form.prefix=a.prefix;this.prefixInput=a.prefix;this.prefixChecked=a.prefix;this.prefixChoices=[a.prefix];this.editing=a;this.rows.unshift(a);
     
     this.impact=await firstValueFrom(this.http.get<any>(this.url(a)+'/impact',{headers}));
@@ -733,15 +765,27 @@ if(this.route.snapshot.data['firstListing']&&!this.adminScope)this.creationChoic
     const uploaded=await uploadPhoto(this.http,data,headers);
     if(!uploaded?.path)throw Error(this.wx('photoError'));photo.path=uploaded.path;
    }
-   const listing={...sanitizedListingForm(this.form),...(this.photosDirty?{photos:this.photos.map(p=>p.path)}:{})};
+   const listing={...sanitizedListingForm(this.form),draft11y:this.draft11y,...(this.photosDirty?{photos:this.photos.map(p=>p.path)}:{})};
    const saved=await firstValueFrom(this.http.patch<any>(this.url(a),{revision:this.impact.revision,acknowledgeReservations:this.acknowledged,listing},{headers}));
    if(this.form.prefix&&saved?.prefix!==this.form.prefix)throw Error(this.prefixText('Le serveur n’a pas confirmé l’enregistrement du préfixe. Mettez aussi le backend à jour puis réessayez.','The server did not confirm saving the prefix. Update the backend too, then retry.'));
    if(saved?.prefix)a.prefix=saved.prefix;
+   let reviewFailed11v=false;
+   if(this.reviews11v&&this.publish11v&&this.reviews11v.type===a.assetType&&!this.adminScope){
+    try{
+     const path='/api/owner/listings/'+encodeURIComponent(a.assetType)+'/'+encodeURIComponent(a.id)+'/external-reviews';
+     await firstValueFrom(this.http.post(path,{url:this.reviews11v.url,rightsConfirmed:true,includeComments:true},{headers}));
+     this.status11v=this.prefixText('Avis externes enregistrés.','External reviews saved.');
+    }catch{
+     reviewFailed11v=true;
+     this.status11v=this.prefixText('Bien enregistré. Réessayez l’import des avis depuis Mes biens.','Listing saved. Retry importing reviews from My listings.');
+    }
+    this.publish11v=false;this.reviews11v=null;
+   }
    if(this.gd8Resumed){this.gd8Resumed=false;await this.gd8Remove(true);}
    // Return only after photo uploads and the final PATCH both succeeded.
    const guide10=this.route.snapshot.queryParamMap.get('gdGuide');
    const first10=!!this.gd8wKey&&!this.visibleRows.some(row=>row.id!==a.id&&!row.archived&&row.status!=='deleted');
-   if(!this.adminScope&&!this.gd10cLeft&&(first10||guide10==='listing'||guide10==='review')){
+   if(!reviewFailed11v&&!this.adminScope&&!this.gd10cLeft&&(first10||guide10==='listing'||guide10==='review')){
     this.wizardDirty=false;this.photosDirty=false;
     const returned=await this.router.navigate(['/owner/dashboard'],{
      queryParams:{gdAfter:guide10==='review'?'review':'listing'},replaceUrl:true

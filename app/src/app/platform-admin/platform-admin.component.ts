@@ -46,7 +46,20 @@ export class PlatformAdminComponent implements OnInit,OnDestroy{
   }catch(e:any){
    if(dialog.open)dialog.close();
    this.item11t=null;
-   this.status11t=e.status===409?'Données absentes, modifiées ou ambiguës, stockage indisponible ou aperçu expiré. Actualisez avant de réessayer.':'Opération non confirmée. Actualisez la liste pour vérifier le résultat.';
+   const errors:Record<string,string>={
+    item_preview_expired:'Aperçu expiré ou déjà utilisé. Rouvrez la suppression.',
+    item_preview_changed:'Les données ont changé depuis l’aperçu. Vérifiez le nouveau bilan.',
+    item_confirmation_invalid:'Confirmation incorrecte. Recopiez le texte et cochez la case.',
+    item_concurrent_change:'Modification simultanée. Actualisez la réservation avant de réessayer.',
+    item_cache_empty:'Lecture Firebase incomplète. Aucune suppression effectuée.',
+    item_admin_changed:'Les droits administrateur ont changé.',
+    trip_not_found:'Réservation introuvable. Actualisez la liste.',
+    trip_duplicate:'Identifiant partagé par plusieurs réservations. Suppression bloquée.',
+    trip_legacy_conflict:'Identifiant également présent dans les anciennes réservations. Suppression bloquée.',
+    item_scope_conflict:'Impossible d’isoler les données à supprimer.'
+   };
+   const code=String(e.error?.error||'');
+   this.status11t=e.status===409&&Object.prototype.hasOwnProperty.call(errors,code)?errors[code]+' ('+code+')':e.status===409?'Données absentes, modifiées ou ambiguës, stockage indisponible ou aperçu expiré. Actualisez avant de réessayer.':'Opération non confirmée. Actualisez la liste pour vérifier le résultat.';
   }finally{this.working=false;if(!this.destroyed)this.gdFinanceChange.markForCheck()}
  }
  toggle11t(d:HTMLDialogElement){if(this.items11t)this.items11t=null;else void this.manage11t(d,'list')}
